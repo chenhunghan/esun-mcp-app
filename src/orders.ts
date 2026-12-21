@@ -7,7 +7,7 @@ import { Account } from "./account.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, NotConfiguredError } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
@@ -17,7 +17,7 @@ export const TICKET_TTL_MS = 10 * 60_000;
 
 export type Ticket =
   | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string }
-  | { kind: "change_price"; ref: OrderRef; price: number; description: string }
+  | { kind: "change_price"; ref: OrderRef; price: number; amountTwd: number; orderValueTwd: number; description: string }
   | { kind: "cancel"; ref: OrderRef; quantity: number; description: string };
 
 export interface Prepared {
@@ -73,8 +73,10 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
   await checkLimitBand(env, o.stockNo, price);
-  const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD`;
-  return saveTicket(env, origin, { kind: "change_price", ref: toOrderRef(o), price, description });
+  const { amountTwd, orderValueTwd } = priceChangeBooking(o, price);
+  const booked = amountTwd > 0 ? `; books ${amountTwd.toLocaleString("en-US")} TWD more against today's order limit` : "";
+  const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD${booked}`;
+  return saveTicket(env, origin, { kind: "change_price", ref: toOrderRef(o), price, amountTwd, orderValueTwd, description });
 }
 
 export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {
@@ -111,7 +113,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
   const sealed = await vault.takeTicket(id);
   if (!sealed) return untaken(env, id);
   const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, sealed);
-  const reservation = await vault.reserveOrder(ticket.kind === "place" ? ticket.amountTwd : 0);
+  const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined);
   if (!reservation.ok) {
     const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.` };
     await vault.settleTicket(id, JSON.stringify(outcome));
@@ -139,7 +141,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
       };
     } else {
       // Kept booked if this fails: the budget errs on the side of less
-      if (ticket.kind === "place") await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
+      if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
       outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }

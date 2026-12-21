@@ -190,6 +190,21 @@ export function openShares(o: ShareCounts): number {
 }
 
 /**
+ * What a new limit price books against the order limits: the open shares'
+ * rise in value, and the order's value after it for the per-order limit. A
+ * lower price books nothing and isn't held to the per-order limit, which may
+ * have been lowered since: it only makes the order smaller.
+ */
+export function priceChangeBooking(o: ShareCounts & Pick<OrderResult, "odPrice" | "avgPrice">, price: number): { amountTwd: number; orderValueTwd: number } {
+  const open = openShares(o);
+  const amountTwd = Math.max(0, notional({ shares: open, price }) - notional({ shares: open, price: o.odPrice }));
+  if (amountTwd === 0) return { amountTwd: 0, orderValueTwd: 0 };
+  // Shares that filled before a lower price filled above it; the limit price stands in when no average is given
+  const filledAt = Math.max(o.avgPrice, o.odPrice);
+  return { amountTwd, orderValueTwd: notional({ shares: o.matQtyShare, price: filledAt }) + notional({ shares: open, price }) };
+}
+
+/**
  * What modifyVolume takes to cancel `shares` of an order: lots in lot
  * sessions, shares otherwise. 0 cancels all that's left (E.SUN's meaning).
  */

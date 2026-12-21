@@ -290,7 +290,8 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     "esun_change_price",
     {
       title: "Change an order's price",
-      description: "Prepares a new limit price for one of today's open orders and has the user confirm it before it's sent.",
+      description:
+        "Prepares a new limit price for one of today's open orders and has the user confirm it before it's sent. A higher price books the increase against today's order limit and must keep the order within the per-order limit; a lower one books nothing.",
       inputSchema: z.object({ orderNo: z.string().min(1), price: z.number().positive() }),
       annotations: WRITE,
     },

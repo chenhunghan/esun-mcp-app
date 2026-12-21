@@ -1,6 +1,6 @@
 # Status (2026-12-21)
 
-On `main` in the private repo. Type check, lint, 385 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
+On `main` in the private repo. Type check, lint, 391 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
 
 ## Waiting on
 
@@ -43,9 +43,6 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
   - build a fixed-IP route: a CONNECT proxy through `cloudflare:sockets` plus `startTls`.
 
   Decide after the probe and a deployed test.
-- **Price changes against the limits.** A price change books nothing, so raising a buy order's price can take it past the per-order and daily limits. `verify/open/budget.tla.ts` shows it: buy 1 lot at 45 within a 50,000 TWD per-order limit, then change it to 55. Options:
-  - book the increase when the change is confirmed (and release nothing on a decrease, as the budget errs on the side of less);
-  - leave it, and say in the change tool's description that limits apply to new orders only.
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
 - **Releasing:** release PR [#1](https://github.com/chenhunghan/esun-mcp-app/pull/1) (0.1.0) is open. Merge it only when a deployable version is wanted: deployed copies update from its tags.
 - **Updater scripts in TypeScript?** `scripts/update-*.mjs` and `merge-wrangler.mjs` are still JavaScript (copied plumbing). Not decided whether to convert them.
@@ -67,10 +64,10 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
 - Order safety:
   - Tickets need the PIN (or confirmation in chat), and run at most once.
   - Never retried; lost answers are "unconfirmed".
-  - Limit orders only, within the limit band; budgets; orders off by default.
+  - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
 - OAuth with the PIN, a setup page, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - `npm run probe` for the first contact with E.SUN.
-- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws; all are fixed except price changes against the limits (above).
+- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed.
 
 ## Known gaps
 

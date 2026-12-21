@@ -2,7 +2,7 @@
 // flaw that waits on a decision: they must still fail, so a change that fixes
 // one is noticed and the model moves up to the ones that must hold.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const HOLDS = 0;
@@ -13,7 +13,7 @@ const TLA = join("node_modules", ".bin", "tla");
 const ARGS = ["-noTE", "-workers", "1"];
 
 const models = (dir) =>
-  readdirSync(dir)
+  (existsSync(dir) ? readdirSync(dir) : [])
     .filter((f) => f.endsWith(".tla.ts"))
     .sort()
     .map((f) => join(dir, f));

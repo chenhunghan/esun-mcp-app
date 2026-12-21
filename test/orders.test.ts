@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Account } from "../src/account.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
-import { execute, preparePlace, prepareCancel, ticketOutcome } from "../src/orders.js";
+import { execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { DEFAULT_SETTINGS } from "../src/vault.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -151,5 +151,75 @@ describe("an order ticket", () => {
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31 })).rejects.toThrow(/outside today's limit band for 2884 \(24\.95–30\.45 TWD\)/);
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String) });
+  });
+});
+
+describe("a price change", () => {
+  const ONE_LOT = { ...BUY, shares: 1000 };
+
+  it("books a higher price against today's budget, and a lower one books nothing", async () => {
+    const { env, account, owner } = await setup();
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, ONE_LOT)).id);
+    expect((await owner.budget()).usedTwd).toBe(25_000);
+    const up = await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 30);
+    expect(up.description).toContain("5,000 TWD more");
+    expect((await execute(env, account, up.id)).status).toBe("sent");
+    expect((await owner.budget()).usedTwd).toBe(30_000);
+    const down = await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 26);
+    expect((await execute(env, account, down.id)).status).toBe("sent");
+    expect((await owner.budget()).usedTwd).toBe(30_000);
+  });
+
+  it("won't raise an order past the per-order limit", async () => {
+    const { env, client, account, owner } = await setup();
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    const out = await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 25.5)).id);
+    expect(out).toMatchObject({ status: "refused" });
+    expect(out.message).toContain("limit for one order");
+    expect(client.calls).not.toContain("modifyPrice");
+    expect((await owner.budget()).usedTwd).toBe(50_000);
+  });
+
+  it("won't raise an order past today's budget", async () => {
+    const { env, client, account, owner } = await setup();
+    await owner.saveSettings({ ...DEFAULT_SETTINGS, orders: "on", dailyLimitTwd: 30_000 });
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, ONE_LOT)).id);
+    const out = await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 31)).id);
+    expect(out).toMatchObject({ status: "refused" });
+    expect(client.calls).not.toContain("modifyPrice");
+    expect((await owner.budget()).usedTwd).toBe(25_000);
+  });
+
+  it("books only the open shares, and counts filled ones at their price for the per-order limit", async () => {
+    const { env, client, account, owner } = await setup();
+    await owner.saveSettings({ ...DEFAULT_SETTINGS, orders: "on", perOrderLimitTwd: 60_000 });
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    client.placed[0]!.matQtyShare = 1000;
+    // 1,000 filled at 25 and 1,000 open at 35: 60,000 TWD
+    expect((await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 35)).id)).status).toBe("sent");
+    expect((await owner.budget()).usedTwd).toBe(60_000);
+    expect((await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 35.05)).id)).status).toBe("refused");
+  });
+
+  it("counts filled shares at what they filled at, after a lower price", async () => {
+    const { env, client, account } = await setup();
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    Object.assign(client.placed[0]!, { matQtyShare: 1000, avgPrice: 25 });
+    expect((await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 24)).id)).status).toBe("sent");
+    // 1,000 filled at 25 and 1,000 open at 25.05: 50,050 TWD, over the 50,000 limit
+    const out = await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 25.05)).id);
+    expect(out).toMatchObject({ status: "refused" });
+    expect(out.message).toContain("limit for one order");
+  });
+
+  it("gives the increase back when E.SUN refuses the change", async () => {
+    const client = new FakeEsun();
+    client.modifyPrice = async () => {
+      throw new EsunError("price refused", "E01");
+    };
+    const { env, account, owner } = await setup("on", client);
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, ONE_LOT)).id);
+    expect((await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 30)).id)).status).toBe("failed");
+    expect((await owner.budget()).usedTwd).toBe(25_000);
   });
 });

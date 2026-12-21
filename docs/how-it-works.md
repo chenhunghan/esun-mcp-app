@@ -183,6 +183,8 @@ sequenceDiagram
   W-->>A: "Buy 1,000 2330 at 30.45 …" + /approve/TICKET link<br/>(or the in-chat question, 4c)
 ```
 
+- **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing.
+
 ### 4b. Confirming on the approval page (the default, works in every app)
 
 ```mermaid
@@ -308,7 +310,7 @@ sequenceDiagram
 - **`verify/session.tla.ts`:** one new login per refused token per key, and a new key is tested with its own login. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
-- **`verify/open/`:** known flaws waiting on a decision. These must still fail, so a fix shows up.
+- **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
 
 ## What's not verified yet
 

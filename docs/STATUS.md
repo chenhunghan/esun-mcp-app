@@ -1,6 +1,6 @@
 # Status (2026-12-21)
 
-Branch `feat/typescript-client`, pushed to the private repo, not merged to `main`. Type check, lint and 366 tests pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
+On `main` in the private repo. Type check, lint and 366 tests pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
 
 ## Waiting on
 
@@ -44,7 +44,7 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
 
   Decide after the probe and a deployed test.
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
-- **Merging to `main`:** release-please and CI run there. The PR isn't opened yet.
+- **Releasing:** release-please will open a release PR on `main`. Merge it only when a deployable version is wanted: deployed copies update from its tags.
 - **Making the repo public:** remove `research/` first. Tests already use `test/fixtures/` only.
 
 ## Done

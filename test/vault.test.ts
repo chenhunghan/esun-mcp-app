@@ -67,22 +67,42 @@ describe("confirmations", () => {
     expect(await vault.takeTicket("t1")).toBeNull();
     expect(await vault.peekTicket("t1")).toBeNull();
   });
+
+  it("tells a taken ticket from an expired one in one read, whatever the time", async () => {
+    await vault.createTicket("t1", "sealed", 60_000);
+    await vault.createTicket("t2", "sealed", 60_000);
+    await vault.takeTicket("t1");
+    now += 60_001;
+    expect(await vault.ticketResult("t1")).toMatchObject({ state: "taken", expired: true });
+    expect(await vault.ticketResult("t2")).toMatchObject({ state: "pending", expired: true });
+  });
 });
 
 describe("PIN attempts", () => {
+  it("counts a guess before it's compared, so guesses sent together can't pass the lockout", async () => {
+    const tries = [];
+    for (let i = 0; i < 6; i++) tries.push(await vault.pinAttempt("1.2.3.4", "tag"));
+    expect(tries.map((t) => t.ok)).toEqual([true, true, true, true, true, false]);
+  });
+
   it("locks one client out after five wrong PINs, and a new PIN lifts it", async () => {
-    for (let i = 0; i < 5; i++) await vault.pinFailed("1.2.3.4");
-    expect((await vault.pinAllowed("1.2.3.4", "tag-a")).ok).toBe(true); // first sight of tag-a clears
-    for (let i = 0; i < 5; i++) await vault.pinFailed("1.2.3.4");
-    expect((await vault.pinAllowed("1.2.3.4", "tag-a")).ok).toBe(false);
-    expect((await vault.pinAllowed("5.6.7.8", "tag-a")).ok).toBe(true);
-    expect((await vault.pinAllowed("1.2.3.4", "tag-b")).ok).toBe(true);
+    for (let i = 0; i < 5; i++) expect((await vault.pinAttempt("1.2.3.4", "tag-a")).ok).toBe(true);
+    expect((await vault.pinAttempt("1.2.3.4", "tag-a")).ok).toBe(false);
+    expect((await vault.pinAttempt("5.6.7.8", "tag-a")).ok).toBe(true);
+    expect((await vault.pinAttempt("1.2.3.4", "tag-b")).ok).toBe(true);
+  });
+
+  it("doesn't count a right PIN", async () => {
+    for (let i = 0; i < 10; i++) {
+      const a = await vault.pinAttempt("1.2.3.4", "tag");
+      expect(a.ok).toBe(true);
+      if (a.ok) await vault.pinCorrect("1.2.3.4", a.at);
+    }
   });
 
   it("locks everyone out after twenty wrong PINs a day", async () => {
-    await vault.pinAllowed("x", "tag");
-    for (let i = 0; i < 20; i++) await vault.pinFailed(`client-${i}`);
-    expect((await vault.pinAllowed("someone-new", "tag")).ok).toBe(false);
+    for (let i = 0; i < 20; i++) expect((await vault.pinAttempt(`client-${i}`, "tag")).ok).toBe(true);
+    expect((await vault.pinAttempt("someone-new", "tag")).ok).toBe(false);
   });
 });
 
@@ -95,6 +115,16 @@ describe("events", () => {
     expect((await vault.events(1)).map((e) => e.eventId)).toEqual(["b"]);
   });
 
+  it("records changes only against the copy of today's orders they were found against", async () => {
+    const first = await vault.orderSnapshot();
+    expect(first).toEqual({ sealed: null, version: 0 });
+    const e = { eventId: "o1:filled:1000", name: "x", sealed: "s", at: now };
+    expect(await vault.commitOrderChanges(first.version, [e], "copy-1", 60_000)).toBe(true);
+    expect(await vault.commitOrderChanges(first.version, [{ ...e, eventId: "o1:filled:2000" }], "copy-stale", 60_000)).toBe(false);
+    expect(await vault.orderSnapshot()).toEqual({ sealed: "copy-1", version: 1 });
+    expect((await vault.events(0)).map((x) => x.eventId)).toEqual(["o1:filled:1000"]);
+  });
+
   it("keeps the last thousand", async () => {
     for (let i = 0; i < 1005; i++) await vault.appendEvent({ eventId: `e${i}`, name: "x", sealed: "", at: now });
     const kept = await vault.events(0, 2000);
@@ -104,6 +134,26 @@ describe("events", () => {
 });
 
 describe("cache", () => {
+  it("doesn't keep an answer that started before a drop", async () => {
+    const before = await vault.cacheLookup("orders");
+    await vault.cacheDrop("orders");
+    await vault.cachePut("orders", "old", 1000, before.generation);
+    expect(await vault.cacheGet("orders")).toBeNull();
+    const after = await vault.cacheLookup("orders");
+    await vault.cachePut("orders", "new", 1000, after.generation);
+    expect(await vault.cacheLookup("orders")).toEqual({ sealed: "new", generation: after.generation });
+  });
+
+
+  it("is dropped when a new key is saved, with answers still on their way", async () => {
+    await vault.cachePut("balance", "old account", 60_000);
+    const { generation } = await vault.cacheLookup("inventories");
+    await vault.saveCredentials("c", { account: "2", environment: "production", entry: "x" });
+    expect(await vault.cacheGet("balance")).toBeNull();
+    await vault.cachePut("inventories", "old account", 60_000, generation);
+    expect(await vault.cacheGet("inventories")).toBeNull();
+  });
+
   it("expires and is dropped with the credentials", async () => {
     await vault.cachePut("inventories", "s", 1000);
     expect(await vault.cacheGet("inventories")).toBe("s");
@@ -114,6 +164,15 @@ describe("cache", () => {
     await vault.clearCredentials();
     expect(await vault.cacheGet("balance")).toBeNull();
     expect(await vault.credentials()).toBeNull();
+  });
+});
+
+describe("credentials", () => {
+  it("never numbers a key saved after a removal like the removed one", async () => {
+    const info = { account: "1", environment: "simulation" as const, entry: "x" };
+    expect(await vault.saveCredentials("a", info)).toBe(1);
+    await vault.clearCredentials();
+    expect(await vault.saveCredentials("b", info)).toBe(2);
   });
 });
 

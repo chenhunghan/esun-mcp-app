@@ -25,7 +25,7 @@ const CREDS: Credentials = {
 /** A fake E.SUN answering with what the official SDK was given in the capture */
 function fakeEsun() {
   const calls: { path: string; method: string; body: string | null; auth: string | null }[] = [];
-  const overrides = new Map<string, () => Response>();
+  const overrides = new Map<string, () => Response | Promise<Response>>();
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url);
     const path = u.pathname.slice(BASE.length);
@@ -38,6 +38,14 @@ function fakeEsun() {
   });
   return { calls, overrides, fetch, logins: () => calls.filter((c) => c.path === "/User/Login").length };
 }
+
+/** Lets other calls run until `check` holds. */
+async function until(check: () => boolean) {
+  for (let i = 0; i < 1000 && !check(); i++) await new Promise((r) => setTimeout(r, 0));
+  if (!check()) throw new Error("timed out");
+}
+
+const answer = (path: string) => () => new Response(requests.find((r) => r.path === `/api/v1${path}`)!.response.body);
 
 let esun: ReturnType<typeof fakeEsun>;
 beforeEach(() => {
@@ -80,6 +88,72 @@ describe("the E.SUN session", () => {
     esun.overrides.set("/user/BankBalance", () => (refused++ === 0 ? new Response("", { status: 401 }) : new Response(requests.find((r) => r.path === "/api/v1/user/BankBalance")!.response.body)));
     await client.balance();
     expect(esun.logins()).toBe(2);
+  });
+
+  it("logs in again once for calls that held the same refused token", async () => {
+    const { client } = await setup();
+    await client.balance();
+    let balances = 0;
+    esun.overrides.set("/user/BankBalance", () => (++balances === 1 ? new Response("", { status: 401 }) : answer("/user/BankBalance")()));
+    let inventories = 0;
+    esun.overrides.set("/inventory/inventories", async () => {
+      if (++inventories > 1) return answer("/inventory/inventories")();
+      // Refused only after the balance read logged in again and went through
+      await until(() => balances === 2);
+      return new Response("", { status: 401 });
+    });
+    await Promise.all([client.balance(), client.inventories()]);
+    expect(esun.logins()).toBe(2);
+  });
+
+  it("after waking up, retries a refused token with a new login, not another copy of it", async () => {
+    const { env, storage } = await setup();
+    await new SessionClient(env).balance();
+    const before = esun.calls.length;
+    const sent = (path: string) => esun.calls.slice(before).filter((c) => c.path === path).length;
+    // Both calls read the stored login, the second finishing first, as when
+    // unsealing waits on another object
+    const get = storage.get.bind(storage);
+    let reading = 0;
+    storage.get = async <T,>(key: string) => {
+      if (key === "session" && ++reading === 1) await until(() => esun.calls.length > before);
+      return get<T>(key);
+    };
+    const woken = new EsunSession({ storage } as unknown as DurableObjectState, env);
+    (env as unknown as { ESUN: unknown }).ESUN = { idFromName: () => "owner", get: () => woken };
+    // E.SUN takes no token issued before a new login. The call that asked
+    // first is refused first, and the other once that one has asked again.
+    const refusedBeforeLogin = (path: string) => async () => {
+      await until(() => sent("/user/BankBalance") >= 1 && sent("/inventory/inventories") >= 1);
+      const first = esun.calls[before]!.path;
+      if (path !== first) await until(() => sent(first) >= 2);
+      return esun.logins() < 2 ? new Response("", { status: 401 }) : answer(path)();
+    };
+    esun.overrides.set("/user/BankBalance", refusedBeforeLogin("/user/BankBalance"));
+    esun.overrides.set("/inventory/inventories", refusedBeforeLogin("/inventory/inventories"));
+    const client = new SessionClient(env);
+    await Promise.all([client.balance(), client.inventories()]);
+    expect(esun.logins()).toBe(2);
+  });
+
+  it("tests a newly saved key with its own login, not one the old key started", async () => {
+    const { env, session, client } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    esun.overrides.set("/User/Login", async () => {
+      if (esun.logins() === 1) await held;
+      return answer("/User/Login")();
+    });
+    const reading = client.balance();
+    await until(() => esun.logins() === 1);
+    await saveCredentials(env, { ...CREDS, password: "newpw" });
+    const testing = session.reconfigure();
+    await until(() => esun.logins() === 2).catch(() => undefined);
+    release();
+    expect(await testing).toBeNull();
+    await reading;
+    const passwords = esun.calls.filter((c) => c.path === "/User/Login").map((c) => (JSON.parse(c.body!) as { password: string }).password);
+    expect(passwords).toEqual(["fakepw", "newpw"]);
   });
 
   it("signs orders with the certificate and E.SUN's view of our address", async () => {

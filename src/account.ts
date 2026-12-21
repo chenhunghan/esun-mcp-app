@@ -68,7 +68,7 @@ export class Account {
   private async cached<T>(kind: keyof typeof POLICIES, key: string, fetch: () => Promise<T>, force = false): Promise<Answer<T>> {
     const policy: Policy = POLICIES[kind];
     const name = `cache:${key}`;
-    const sealed = await this.vault.cacheGet(key);
+    const { sealed, generation } = await this.vault.cacheLookup(key);
     let hit: { data: T; at: number } | null = null;
     if (sealed) {
       try {
@@ -85,7 +85,7 @@ export class Account {
       throw new RateLimitedError(kind, room.retryAfterMs);
     }
     const data = await fetch();
-    await this.vault.cachePut(key, await this.sealer.seal(name, { data, at: now }), KEEP_MS);
+    await this.vault.cachePut(key, await this.sealer.seal(name, { data, at: now }), KEEP_MS, generation);
     return { data, asOf: now, stale: false };
   }
 

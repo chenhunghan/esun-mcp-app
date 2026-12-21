@@ -53,6 +53,8 @@ export const DEFAULT_SETTINGS: OrderSettings = {
 
 export type Limited = { ok: true } | { ok: false; retryAfterMs: number };
 
+export type PinAttempt = { ok: true; at: number } | { ok: false; retryAfterMs: number };
+
 export type Reservation =
   | { ok: true; id: string; day: string; amountTwd: number; usedTwd: number }
   | { ok: false; reason: "orders_off" | "per_order" | "daily" | "hourly"; message: string };
@@ -68,6 +70,7 @@ export interface StoredEvent {
 
 const PIN = { perClient: { limit: 5, windowMs: 15 * 60_000 }, all: { limit: 20, windowMs: 86_400_000 } };
 const KEEP_EVENTS = 1000;
+const ORDER_SNAPSHOT = "order-snapshot";
 
 /** The date in Taipei (UTC+8, no daylight saving), YYYY-MM-DD. */
 export function taipeiDay(now: number): string {
@@ -87,15 +90,18 @@ export class Vault {
   }
 
   async saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number> {
-    const prev = await this.credentials();
-    const version = (prev?.version ?? 0) + 1;
+    // Counted apart from the key, which a removal deletes: a login with a removed key can't pass for the next one's
+    const version = ((await this.storage.get<number>("credentials-version")) ?? (await this.credentials())?.version ?? 0) + 1;
+    await this.storage.put("credentials-version", version);
     await this.storage.put("credentials", { sealed, info: { ...info, savedAt: this.now() }, version });
+    // Answers for the old key may be for another account or environment
+    await this.cacheDrop();
     return version;
   }
 
   async clearCredentials(): Promise<void> {
     await this.storage.delete("credentials");
-    for (const key of (await this.storage.list({ prefix: "cache:" })).keys()) await this.storage.delete(key);
+    await this.cacheDrop();
   }
 
   async settings(): Promise<OrderSettings> {
@@ -109,13 +115,16 @@ export class Vault {
   // ---- Sliding-window rate limits ----
 
   async rateLimit(bucket: string, limit: number, windowMs: number): Promise<Limited> {
+    const room = await this.peek(bucket, limit, windowMs);
+    if (room.ok) await this.hit(bucket, this.now(), windowMs);
+    return room;
+  }
+
+  private async hit(bucket: string, at: number, windowMs: number): Promise<void> {
     const key = `rate:${bucket}`;
-    const now = this.now();
-    const hits = ((await this.storage.get<number[]>(key)) ?? []).filter((t) => now - t < windowMs);
-    if (hits.length >= limit) return { ok: false, retryAfterMs: windowMs - (now - hits[0]!) };
-    hits.push(now);
+    const hits = ((await this.storage.get<number[]>(key)) ?? []).filter((t) => at - t < windowMs);
+    hits.push(at);
     await this.storage.put(key, hits);
-    return { ok: true };
   }
 
   /** Whether the bucket has room, without using it. */
@@ -126,22 +135,37 @@ export class Vault {
   }
 
   /**
-   * Whether this client may try the PIN now. `pinTag` names the current
-   * OWNER_PIN (an HMAC, never the PIN): setting a new PIN clears the lockout.
+   * Counts a try of the PIN before it's compared, so tries sent together can't
+   * all slip under the lockout; `pinCorrect` takes a right one back. `pinTag`
+   * names the current OWNER_PIN (an HMAC, never the PIN): setting a new PIN
+   * clears the lockout.
    */
-  async pinAllowed(client: string, pinTag: string): Promise<Limited> {
+  async pinAttempt(client: string, pinTag: string): Promise<PinAttempt> {
     if ((await this.storage.get<string>("pin-tag")) !== pinTag) {
       for (const key of (await this.storage.list({ prefix: "rate:pin" })).keys()) await this.storage.delete(key);
       await this.storage.put("pin-tag", pinTag);
     }
-    const all = await this.peek("pin", PIN.all.limit, PIN.all.windowMs);
-    if (!all.ok) return all;
-    return this.peek(`pin:${client}`, PIN.perClient.limit, PIN.perClient.windowMs);
+    const buckets = [
+      { bucket: "pin", ...PIN.all },
+      { bucket: `pin:${client}`, ...PIN.perClient },
+    ];
+    for (const { bucket, limit, windowMs } of buckets) {
+      const room = await this.peek(bucket, limit, windowMs);
+      if (!room.ok) return room;
+    }
+    const at = this.now();
+    for (const { bucket, windowMs } of buckets) await this.hit(bucket, at, windowMs);
+    return { ok: true, at };
   }
 
-  async pinFailed(client: string): Promise<void> {
-    await this.rateLimit(`pin:${client}`, Number.MAX_SAFE_INTEGER, PIN.perClient.windowMs);
-    await this.rateLimit("pin", Number.MAX_SAFE_INTEGER, PIN.all.windowMs);
+  async pinCorrect(client: string, at: number): Promise<void> {
+    for (const bucket of ["pin", `pin:${client}`]) {
+      const hits = (await this.storage.get<number[]>(`rate:${bucket}`)) ?? [];
+      const i = hits.indexOf(at);
+      if (i === -1) continue;
+      hits.splice(i, 1);
+      await this.storage.put(`rate:${bucket}`, hits);
+    }
   }
 
   // ---- Sealed cache of E.SUN answers (E.SUN's own rate limits are tight) ----
@@ -151,12 +175,24 @@ export class Vault {
     return hit && hit.until > this.now() ? hit.sealed : null;
   }
 
-  async cachePut(key: string, sealed: string, ttlMs: number): Promise<void> {
+  /** The cached answer, and the cache's generation: every drop starts a new one. */
+  async cacheLookup(key: string): Promise<{ sealed: string | null; generation: number }> {
+    return { sealed: await this.cacheGet(key), generation: await this.cacheGeneration() };
+  }
+
+  /** With `generation` from cacheLookup, an answer asked for before a drop isn't kept: it may predate an order. */
+  async cachePut(key: string, sealed: string, ttlMs: number, generation?: number): Promise<void> {
+    if (generation !== undefined && generation !== (await this.cacheGeneration())) return;
     await this.storage.put(`cache:${key}`, { sealed, until: this.now() + ttlMs });
   }
 
   async cacheDrop(prefix = ""): Promise<void> {
+    await this.storage.put("cache-generation", (await this.cacheGeneration()) + 1);
     for (const key of (await this.storage.list({ prefix: `cache:${prefix}` })).keys()) await this.storage.delete(key);
+  }
+
+  private async cacheGeneration(): Promise<number> {
+    return (await this.storage.get<number>("cache-generation")) ?? 0;
   }
 
   // ---- Order budget ----
@@ -227,9 +263,10 @@ export class Vault {
     if (t) await this.storage.put(`ticket:${id}`, { ...t, state: "done", result });
   }
 
-  async ticketResult(id: string): Promise<{ state: string; result?: string } | null> {
-    const t = await this.storage.get<{ state: string; result?: string }>(`ticket:${id}`);
-    return t ? { state: t.state, ...(t.result ? { result: t.result } : {}) } : null;
+  /** State and expiry in one read: a ticket taken just before it expired is still being sent. */
+  async ticketResult(id: string): Promise<{ state: string; expired: boolean; result?: string } | null> {
+    const t = await this.storage.get<{ state: string; until: number; result?: string }>(`ticket:${id}`);
+    return t ? { state: t.state, expired: t.until <= this.now(), ...(t.result ? { result: t.result } : {}) } : null;
   }
 
   // ---- Order and fill events ----
@@ -250,6 +287,23 @@ export class Vault {
       }
     }
     return seq;
+  }
+
+  /** The sealed copy of today's orders that changes were last found against, and its version. */
+  async orderSnapshot(): Promise<{ sealed: string | null; version: number }> {
+    return { sealed: await this.cacheGet(ORDER_SNAPSHOT), version: (await this.storage.get<number>("order-snapshot-version")) ?? 0 };
+  }
+
+  /**
+   * Records changes found against snapshot `version` with the copy they lead
+   * to, unless another check recorded since: false means compare again with its copy.
+   */
+  async commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number): Promise<boolean> {
+    if (((await this.storage.get<number>("order-snapshot-version")) ?? 0) !== version) return false;
+    for (const e of events) await this.appendEvent(e);
+    await this.cachePut(ORDER_SNAPSHOT, sealed, ttlMs);
+    await this.storage.put("order-snapshot-version", version + 1);
+    return true;
   }
 
   async events(afterSeq: number, limit = 100): Promise<StoredEvent[]> {

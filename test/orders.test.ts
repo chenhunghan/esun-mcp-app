@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Account } from "../src/account.js";
-import { EsunError } from "../src/esun/client.js";
+import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { execute, preparePlace, prepareCancel, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
@@ -27,11 +27,34 @@ describe("an order ticket", () => {
     const first = await execute(env, account, p.id);
     expect(first.status).toBe("sent");
     expect(first.orderNo).toBe("F0001");
+    // A second click gets the first one's answer, not "nothing was sent"
     const again = await execute(env, account, p.id);
-    expect(again.status).toBe("refused");
+    expect(again).toEqual(first);
     expect(client.calls.filter((c) => c === "placeOrder")).toHaveLength(1);
     expect((await owner.budget()).usedTwd).toBe(50_000);
     expect(await ticketOutcome(env, p.id)).toMatchObject({ state: "done", outcome: { status: "sent" } });
+  });
+
+  it("never tells a second confirmation that nothing was sent while the first is sending", async () => {
+    const client = new FakeEsun();
+    const place = client.placeOrder.bind(client);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    client.placeOrder = async (...args: Parameters<FakeEsun["placeOrder"]>) => {
+      await held;
+      return place(...args);
+    };
+    const { env, account } = await setup("on", client);
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    const first = execute(env, account, p.id);
+    for (let i = 0; i < 1000 && (await ticketOutcome(env, p.id)).state !== "running"; i++) await new Promise((r) => setTimeout(r, 0));
+    const second = await execute(env, account, p.id);
+    expect(second.status).toBe("unconfirmed");
+    expect(second.message).not.toMatch(/nothing was sent/i);
+    expect(second.message).toContain("check today's orders");
+    release();
+    expect((await first).status).toBe("sent");
+    expect(client.calls.filter((c) => c === "placeOrder")).toHaveLength(1);
   });
 
   it("is refused while orders are off, and nothing is sent", async () => {
@@ -60,6 +83,39 @@ describe("an order ticket", () => {
     expect(out.status).toBe("unconfirmed");
     expect(out.message).toContain("check today's orders");
     expect((await owner.budget()).usedTwd).toBe(50_000);
+  });
+
+  it("keeps the budget booked when the call to the session object is lost after it sent the order", async () => {
+    const client = new FakeEsun();
+    client.placeOrder = async () => {
+      throw new Error("Network connection lost.");
+    };
+    const { env, account, owner } = await setup("on", client);
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    const out = await execute(env, account, p.id);
+    expect(out.status).toBe("unconfirmed");
+    expect((await owner.budget()).usedTwd).toBe(50_000);
+  });
+
+  it("says nothing was sent when no key is set up", async () => {
+    const client = new FakeEsun();
+    client.placeOrder = async () => {
+      throw new NotConfiguredError();
+    };
+    const { env, account, owner } = await setup("on", client);
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    expect((await execute(env, account, p.id)).status).toBe("failed");
+    expect((await owner.budget()).usedTwd).toBe(0);
+  });
+
+  it("reports and records what E.SUN said even when a later step fails", async () => {
+    const { env, account } = await setup();
+    account.changed = async () => {
+      throw new Error("Durable Object reset because its code was updated.");
+    };
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    expect((await execute(env, account, p.id)).status).toBe("sent");
+    expect(await ticketOutcome(env, p.id)).toMatchObject({ state: "done", outcome: { status: "sent" } });
   });
 
   it("gives the budget back when E.SUN refuses", async () => {

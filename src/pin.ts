@@ -34,13 +34,13 @@ export async function checkPin(env: Env, request: Request, input: string): Promi
   const client = await clientKey(request);
   // Names the current PIN without revealing it, so a new PIN clears old lockouts
   const tag = (await sha256Hex(`esun-mcp-app:pin-tag:${await encryptionKey(env)}:${pin}`)).slice(0, 32);
-  const allowed = await vault.pinAllowed(client, tag);
-  if (!allowed.ok) {
-    return { ok: false, message: `Too many wrong PINs. Try again in ${Math.ceil(allowed.retryAfterMs / 60_000)} minutes, or set a new OWNER_PIN in Cloudflare.` };
+  const attempt = await vault.pinAttempt(client, tag);
+  if (!attempt.ok) {
+    return { ok: false, message: `Too many wrong PINs. Try again in ${Math.ceil(attempt.retryAfterMs / 60_000)} minutes, or set a new OWNER_PIN in Cloudflare.` };
   }
-  if (await constantTimeEqual(input, pin)) return { ok: true };
-  await vault.pinFailed(client);
-  return { ok: false, message: "That PIN isn't right." };
+  if (!(await constantTimeEqual(input, pin))) return { ok: false, message: "That PIN isn't right." };
+  await vault.pinCorrect(client, attempt.at);
+  return { ok: true };
 }
 
 /** A form post from one of this server's own pages, not another site. */

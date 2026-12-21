@@ -6,7 +6,7 @@
 import { Account } from "./account.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError } from "./esun/client.js";
+import { EsunError, NotConfiguredError } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
@@ -88,6 +88,12 @@ export async function prepareCancel(env: Env, origin: string, account: Account, 
   return saveTicket(env, origin, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
 }
 
+/** A write's error as E.SUN's: anything else came between us and E.SUN, so the order may exist. */
+function writeError(err: unknown): EsunError {
+  if (err instanceof EsunError) return err;
+  return new EsunError(String((err as Error)?.message ?? err), undefined, !(err instanceof NotConfiguredError));
+}
+
 /** The ticket's description, to show before confirming; null when it's gone, used or expired. */
 export async function describeTicket(env: Env, id: string): Promise<{ description: string; state: string } | null> {
   const t = await vaultOf(env).peekTicket(id);
@@ -103,7 +109,7 @@ export async function describeTicket(env: Env, id: string): Promise<{ descriptio
 export async function execute(env: Env, account: Account, id: string): Promise<Outcome> {
   const vault = vaultOf(env);
   const sealed = await vault.takeTicket(id);
-  if (!sealed) return { status: "refused", message: "This order was already confirmed, cancelled or has expired. Nothing was sent to E.SUN." };
+  if (!sealed) return untaken(env, id);
   const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, sealed);
   const reservation = await vault.reserveOrder(ticket.kind === "place" ? ticket.amountTwd : 0);
   if (!reservation.ok) {
@@ -124,7 +130,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
       outcome = { status: "sent", message: `E.SUN accepted the cancel: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
     }
   } catch (err) {
-    const e = err instanceof EsunError ? err : new EsunError(String((err as Error)?.message ?? err));
+    const e = writeError(err);
     if (e.maybeSent) {
       // Booked against the budget: it may exist at E.SUN
       outcome = {
@@ -132,20 +138,42 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
         message: `E.SUN's answer didn't come back (${e.message}). The order may or may not have gone through: check today's orders before trying again. Don't send it again until then.`,
       };
     } else {
-      if (ticket.kind === "place") await vault.releaseOrder(reservation.day, reservation.amountTwd);
+      // Kept booked if this fails: the budget errs on the side of less
+      if (ticket.kind === "place") await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
       outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }
+  // From here nothing may throw: the caller would say nothing was sent. A
+  // ticket left unsettled reads as "may have gone through".
+  await vault.settleTicket(id, JSON.stringify(outcome)).catch(() => undefined);
   if (outcome.status !== "failed") wakeStream(env).catch(() => undefined);
-  await account.changed();
-  await vault.settleTicket(id, JSON.stringify(outcome));
+  await account.changed().catch(() => undefined);
   return outcome;
 }
 
-/** What happened to a ticket: pending, done (with its outcome) or unknown. */
-export async function ticketOutcome(env: Env, id: string): Promise<{ state: "pending" | "running" | "done" | "unknown"; outcome?: Outcome }> {
+/**
+ * The answer for a ticket that can't be taken. Another confirmation may have
+ * taken it and sent the order, so only one nobody confirmed is "not sent".
+ */
+async function untaken(env: Env, id: string): Promise<Outcome> {
+  const t = await ticketOutcome(env, id).catch(() => null);
+  if (t?.state === "done" && t.outcome) return t.outcome;
+  if (t?.state === "expired" || t?.state === "unknown") return { status: "refused", message: "This order expired before it was confirmed. Nothing was sent to E.SUN." };
+  return {
+    status: "unconfirmed",
+    message: "This order was already confirmed and may be on its way to E.SUN. Don't confirm it again: check today's orders in a moment.",
+  };
+}
+
+/**
+ * What happened to a ticket, from one read. Only "expired" and "unknown" mean
+ * nothing was sent; "running" is a ticket someone confirmed whose result isn't
+ * recorded, which may never be if that run stopped after sending.
+ */
+export async function ticketOutcome(env: Env, id: string): Promise<{ state: "pending" | "expired" | "running" | "done" | "unknown"; outcome?: Outcome }> {
   const t = await vaultOf(env).ticketResult(id);
   if (!t) return { state: "unknown" };
   if (t.state === "done" && t.result) return { state: "done", outcome: JSON.parse(t.result) as Outcome };
-  return { state: t.state === "taken" ? "running" : "pending" };
+  if (t.state === "pending") return { state: t.expired ? "expired" : "pending" };
+  return { state: "running" };
 }

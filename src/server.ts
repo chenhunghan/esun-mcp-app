@@ -318,14 +318,19 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     },
     ({ ticket }) =>
       guarded(origin, async () => {
-        const t = await ticketOutcome(env, ticket);
+        const t = await ticketOutcome(env, ticket).catch(() => null);
+        if (!t) return fail("This ticket's state couldn't be read just now. Ask again in a moment. If the user confirmed it, check today's orders before preparing it again: it may have gone through.");
         if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
         if (t.state === "unknown") return ok("No such ticket, or it expired before anyone confirmed it. Nothing was sent.", { state: "unknown" });
-        const d = await describeTicket(env, ticket);
-        if (!d) return ok("This ticket expired before anyone confirmed it. Nothing was sent.", { state: "expired" });
+        if (t.state === "expired") return ok("This ticket expired before anyone confirmed it. Nothing was sent.", { state: "expired" });
+        // For the description only: a ticket taken just before it expired is gone here but still running
+        const d = await describeTicket(env, ticket).catch(() => null);
+        const what = d ? `: ${d.description}` : "";
         return ok(
-          t.state === "running" ? "Being sent to E.SUN right now; ask again in a few seconds." : `Still waiting for the user to confirm: ${d.description}.`,
-          { state: t.state, description: d.description },
+          t.state === "running"
+            ? `The user confirmed it and it's being sent to E.SUN${what}. Ask again in a few seconds. If it still says this, check today's orders before preparing it again: it may have gone through.`
+            : `Still waiting for the user to confirm${what}.`,
+          { state: t.state, ...(d ? { description: d.description } : {}) },
         );
       }),
   );

@@ -45,17 +45,20 @@ export class EsunVault extends DurableObject<Env> {
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
   }
-  pinAllowed(client: string, pinTag: string) {
-    return this.vault.pinAllowed(client, pinTag);
+  pinAttempt(client: string, pinTag: string) {
+    return this.vault.pinAttempt(client, pinTag);
   }
-  pinFailed(client: string) {
-    return this.vault.pinFailed(client);
+  pinCorrect(client: string, at: number) {
+    return this.vault.pinCorrect(client, at);
   }
   cacheGet(key: string) {
     return this.vault.cacheGet(key);
   }
-  cachePut(key: string, sealed: string, ttlMs: number) {
-    return this.vault.cachePut(key, sealed, ttlMs);
+  cacheLookup(key: string) {
+    return this.vault.cacheLookup(key);
+  }
+  cachePut(key: string, sealed: string, ttlMs: number, generation?: number) {
+    return this.vault.cachePut(key, sealed, ttlMs, generation);
   }
   cacheDrop(prefix?: string) {
     return this.vault.cacheDrop(prefix);
@@ -86,6 +89,12 @@ export class EsunVault extends DurableObject<Env> {
   }
   appendEvent(e: Omit<StoredEvent, "seq">) {
     return this.vault.appendEvent(e);
+  }
+  orderSnapshot() {
+    return this.vault.orderSnapshot();
+  }
+  commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number) {
+    return this.vault.commitOrderChanges(version, events, sealed, ttlMs);
   }
   events(afterSeq: number, limit?: number) {
     return this.vault.events(afterSeq, limit);

@@ -11,8 +11,8 @@ const QUIET = { debug: () => undefined, info: () => undefined, warn: () => undef
 const authInfo: AuthInfo = { token: "t", clientId: "test-client", scopes: [], extra: { sub: "owner" } };
 
 /** A client talking HTTP to the same handler the Worker serves, against made-up E.SUN data. */
-async function connect(settings: Partial<OrderSettings> = {}) {
-  const env = testEnv();
+async function connect(settings: Partial<OrderSettings> = {}, now: () => number = Date.now) {
+  const env = testEnv({}, now);
   await env.VAULT.get(env.VAULT.idFromName("owner")).saveSettings({ ...DEFAULT_SETTINGS, ...settings });
   const esun = new FakeEsun();
   const account = new Account(env, esun);
@@ -89,6 +89,38 @@ describe("MCP server", () => {
     expect(esun.calls).not.toContain("placeOrder");
     const result = await client.callTool({ name: "esun_order_result", arguments: { ticket: s.ticket } });
     expect(text(result)).toMatch(/not (been )?confirmed|waiting/i);
+  });
+
+  it("never says nothing was sent for a confirmed ticket, even after its 10 minutes", async () => {
+    let now = Date.now();
+    const { client, env } = await connect({ orders: "on" }, () => now);
+    const r = await client.callTool({ name: "esun_place_order", arguments: { symbol: "2884", side: "buy", shares: 1000, price: 25 } });
+    const { ticket } = r.structuredContent as { ticket: string };
+    // A confirmation that took the ticket and stopped before recording E.SUN's answer
+    expect(await env.VAULT.get(env.VAULT.idFromName("owner")).takeTicket(ticket)).not.toBeNull();
+    now += 10 * 60_000 + 1;
+    const result = await client.callTool({ name: "esun_order_result", arguments: { ticket } });
+    expect(text(result)).not.toMatch(/nothing was sent/i);
+    expect(text(result)).toContain("check today's orders");
+  });
+
+  it("never says nothing was sent when it can't read a confirmed ticket", async () => {
+    const { client, env } = await connect({ orders: "on" });
+    const r = await client.callTool({ name: "esun_place_order", arguments: { symbol: "2884", side: "buy", shares: 1000, price: 25 } });
+    const { ticket } = r.structuredContent as { ticket: string };
+    const vault = env.VAULT.get(env.VAULT.idFromName("owner"));
+    expect(await vault.takeTicket(ticket)).not.toBeNull();
+    const lost = async (): Promise<never> => {
+      throw new Error("Network connection lost.");
+    };
+    vault.peekTicket = lost;
+    const undescribed = await client.callTool({ name: "esun_order_result", arguments: { ticket } });
+    expect(text(undescribed)).not.toMatch(/nothing was sent/i);
+    expect(text(undescribed)).toContain("check today's orders");
+    vault.ticketResult = lost;
+    const unread = await client.callTool({ name: "esun_order_result", arguments: { ticket } });
+    expect(text(unread)).not.toMatch(/nothing was sent/i);
+    expect(text(unread)).toContain("check today's orders");
   });
 
   it("explains an order that breaks the tick rules", async () => {

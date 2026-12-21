@@ -69,7 +69,10 @@ function checkDate(d: unknown): string {
 export class EsunSession extends DurableObject<Env> {
   private loaded: { version: number; creds: Credentials; api: EsunApi; key: Promise<CryptoKey> } | null = null;
   private session: Session | null = null;
-  private loggingIn: Promise<Session> | null = null;
+  /** The login in flight, and the key version it logs in with */
+  private loggingIn: { version: number; done: Promise<Session> } | null = null;
+  /** Counts each time the session is let go, so a restore that started before doesn't bring it back */
+  private resets = 0;
 
   private sealer() {
     return new Sealer(() => encryptionKey(this.env));
@@ -88,6 +91,7 @@ export class EsunSession extends DurableObject<Env> {
       key.catch(() => undefined);
       this.loaded = { version: stored.version, creds, api: new EsunApi({ entry: creds.entry, apiKey: creds.apiKey, apiSecret: creds.apiSecret }), key };
       this.session = null;
+      this.resets += 1;
     }
     return this.loaded;
   }
@@ -95,10 +99,12 @@ export class EsunSession extends DurableObject<Env> {
   private async login(fresh = false): Promise<Session> {
     const { version, creds, api } = await this.credentials();
     if (!fresh) {
-      this.session ??= await this.restore(version);
-      if (this.session && this.session.version === version && Date.now() - this.session.at < SESSION_MAX_AGE_MS) return this.session;
+      const s = await this.current(version);
+      if (s && s.version === version && Date.now() - s.at < SESSION_MAX_AGE_MS) return s;
     }
-    this.loggingIn ??= (async () => {
+    // A login with an older key can't stand in for this one: it would test or use the wrong key
+    if (this.loggingIn?.version === version) return this.loggingIn.done;
+    const done: Promise<Session> = (async () => {
       const vault = vaultOf(this.env);
       for (const { bucket, limit, windowMs } of LOGIN_LIMITS) {
         const r = await vault.rateLimit(bucket, limit, windowMs);
@@ -106,13 +112,43 @@ export class EsunSession extends DurableObject<Env> {
       }
       const result = await api.login(creds.account, creds.password);
       const session: Session = { ...result, version, at: Date.now() };
-      this.session = session;
-      await this.ctx.storage.put("session", await this.sealer().seal("esun-session", session));
+      if (this.loaded?.version === version) {
+        this.session = session;
+        await this.ctx.storage.put("session", await this.sealer().seal("esun-session", session));
+      }
       return session;
     })().finally(() => {
-      this.loggingIn = null;
+      if (this.loggingIn?.done === done) this.loggingIn = null;
     });
-    return this.loggingIn;
+    this.loggingIn = { version, done };
+    return done;
+  }
+
+  /**
+   * The session to retry with after E.SUN refused `refused`. Calls that held
+   * the same token share one fresh login; a call refused after that login
+   * already happened uses it instead of dropping it.
+   */
+  private async relogin(refused: Session): Promise<Session> {
+    const { version } = await this.credentials();
+    const s = await this.current(version);
+    if (s && s !== refused && s.version === version) return s;
+    if (this.loggingIn?.version === version) return this.loggingIn.done;
+    await this.drop();
+    return this.login(true);
+  }
+
+  /**
+   * The session in memory, else the one stored before the object was evicted.
+   * Calls that restore together keep the first one, so they hold the same
+   * session and a refusal of it is recognised.
+   */
+  private async current(version: number): Promise<Session | null> {
+    if (this.session) return this.session;
+    const resets = this.resets;
+    const restored = await this.restore(version);
+    if (this.resets === resets) this.session ??= restored;
+    return this.session;
   }
 
   private async restore(version: number): Promise<Session | null> {
@@ -128,6 +164,7 @@ export class EsunSession extends DurableObject<Env> {
 
   private async drop(): Promise<void> {
     this.session = null;
+    this.resets += 1;
     await this.ctx.storage.delete("session");
   }
 
@@ -160,12 +197,12 @@ export class EsunSession extends DurableObject<Env> {
     }
     const request = async (s: Session) => api.post(s.token, "/RealtimeUsage/SdkToken", {}, "marketdata");
     let grant: unknown;
+    const s = await this.login();
     try {
-      grant = await request(await this.login());
+      grant = await request(s);
     } catch (err) {
       if (!(err instanceof EsunError) || (err.status !== 401 && err.status !== 403)) throw err;
-      await this.drop();
-      grant = await request(await this.login(true));
+      grant = await request(await this.relogin(s));
     }
     // Not wrapped in "data", unlike E.SUN's other answers
     const g = grant as { provider?: unknown; payload?: unknown } | null;
@@ -213,8 +250,7 @@ export class EsunSession extends DurableObject<Env> {
         return await api.get(s.token, path);
       } catch (err) {
         if (!(err instanceof EsunError) || (err.status !== 401 && err.status !== 403)) throw err;
-        await this.drop();
-        return api.get((await this.login(true)).token, path);
+        return api.get((await this.relogin(s)).token, path);
       }
     };
     const data = (j: unknown) => (j as { data?: unknown } | null)?.data;
@@ -286,12 +322,12 @@ export class EsunSession extends DurableObject<Env> {
       return api.post(s.token, path, { ...extra, plaintext, signature });
     };
     let answer: unknown;
+    const s = await this.login();
     try {
-      answer = await send(await this.login());
+      answer = await send(s);
     } catch (err) {
       if (!(err instanceof EsunError) || err.status !== 401) throw err;
-      await this.drop();
-      answer = await send(await this.login(true));
+      answer = await send(await this.relogin(s));
     }
     const d = (answer as { data?: { retcode?: unknown; retCode?: unknown; retmsg?: unknown; retMsg?: unknown } } | null)?.data;
     const retCode = String(d?.retcode ?? d?.retCode ?? "");

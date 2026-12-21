@@ -1,7 +1,8 @@
 /**
  * Order updates as events, found by comparing today's orders with the last
- * sealed copy. Each change gets a fixed id, so two checks that race (a client
- * polling, the order stream after a push) record it once.
+ * sealed copy. Each change gets a fixed id, and a check records only against
+ * the copy it compared with, so two checks that race (a client polling, the
+ * order stream after a push) record each change once.
  */
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import * as z from "zod";
@@ -10,6 +11,7 @@ import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import type { OrderResult } from "./esun/types.js";
 import { orders as formatOrders } from "./format.js";
+import { diffOrders, mergeOrders, type OrderRow } from "./order-diff.js";
 import { wakeStream } from "./stream.js";
 
 export const ORDER_EVENT = "esun.order_updated";
@@ -32,57 +34,9 @@ export const OrderEventPayload = z.object({
 });
 export type OrderEvent = z.infer<typeof OrderEventPayload>;
 
-type Row = ReturnType<typeof formatOrders>[number];
-
-/** The events between two copies of today's orders. */
-export function diffOrders(before: Row[], after: Row[]): { id: string; event: OrderEvent }[] {
-  const prev = new Map(before.map((o) => [o.orderNo, o]));
-  const out: { id: string; event: OrderEvent }[] = [];
-  for (const o of after) {
-    const p = prev.get(o.orderNo);
-    const base = {
-      orderNo: o.orderNo,
-      symbol: o.symbol,
-      side: o.side as "buy" | "sell",
-      price: o.price,
-      orderedShares: o.orderedShares,
-      filledShares: o.filledShares,
-      cancelledShares: o.cancelledShares,
-      openShares: o.openShares,
-    };
-    const what = `${o.side} ${o.symbol} at ${o.price.toFixed(2)}`;
-    if (!p) {
-      out.push({ id: `${o.orderNo}:accepted`, event: { ...base, kind: "accepted", message: `Order ${o.orderNo} (${what}, ${o.orderedShares} shares) is at E.SUN.` } });
-    }
-    const filledBefore = p?.filledShares ?? 0;
-    if (o.filledShares > filledBefore) {
-      const done = o.openShares === 0 && o.cancelledShares === 0;
-      out.push({
-        id: `${o.orderNo}:filled:${o.filledShares}`,
-        event: {
-          ...base,
-          kind: "filled",
-          shares: o.filledShares - filledBefore,
-          averageFillPrice: o.averageFillPrice,
-          message: `${o.filledShares - filledBefore} shares of order ${o.orderNo} (${what}) filled; ${o.filledShares} of ${o.orderedShares} in all${done ? ", fully filled" : ""}.`,
-        },
-      });
-    }
-    const cancelledBefore = p?.cancelledShares ?? 0;
-    if (o.cancelledShares > cancelledBefore) {
-      out.push({
-        id: `${o.orderNo}:cancelled:${o.cancelledShares}`,
-        event: { ...base, kind: "cancelled", shares: o.cancelledShares - cancelledBefore, message: `${o.cancelledShares - cancelledBefore} shares of order ${o.orderNo} (${what}) cancelled.` },
-      });
-    }
-    if ("error" in o && o.error && !(p && "error" in p && p.error === o.error)) {
-      out.push({ id: `${o.orderNo}:error:${o.error}`, event: { ...base, kind: "error", error: o.error, message: `Order ${o.orderNo} (${what}): ${o.error}` } });
-    }
-  }
-  return out;
-}
-
 const SNAPSHOT = "order-snapshot";
+const SNAPSHOT_TTL_MS = 2 * 86_400_000;
+const COMMIT_TRIES = 3;
 
 /**
  * For clients polling for events: records what changed, and keeps the order
@@ -99,24 +53,26 @@ export async function recordOrderChanges(env: Env, account: Account): Promise<{ 
   const sealer = new Sealer(() => encryptionKey(env));
   const answer = await account.orders();
   const now = formatOrders(answer.data);
-  const sealed = await vault.cacheGet(SNAPSHOT);
-  let before: { day: string; rows: Row[] } | null = null;
-  if (sealed) {
-    try {
-      before = await sealer.open(`cache:${SNAPSHOT}`, sealed);
-    } catch {
-      before = null;
+  for (let i = 0; i < COMMIT_TRIES; i++) {
+    const snapshot = await vault.orderSnapshot();
+    let before: { day: string; rows: OrderRow[] } | null = null;
+    if (snapshot.sealed) {
+      try {
+        before = await sealer.open(`cache:${SNAPSHOT}`, snapshot.sealed);
+      } catch {
+        before = null;
+      }
     }
+    const day = now[0]?.date ?? before?.day ?? "";
+    // A new trading day starts a new list: nothing to compare with
+    const prevRows = before && before.day === day ? before.rows : [];
+    const changes = diffOrders(prevRows, now);
+    const events = await Promise.all(changes.map(async ({ id, event }) => ({ eventId: id, name: ORDER_EVENT, sealed: await sealer.seal("event", event), at: answer.asOf })));
+    const copy = await sealer.seal(`cache:${SNAPSHOT}`, { day, rows: mergeOrders(prevRows, now) });
+    if (await vault.commitOrderChanges(snapshot.version, events, copy, SNAPSHOT_TTL_MS)) return { changes, orders: answer.data };
   }
-  const day = now[0]?.date ?? before?.day ?? "";
-  // A new trading day starts a new list: nothing to compare with
-  const prevRows = before && before.day === day ? before.rows : [];
-  const changes = diffOrders(prevRows, now);
-  for (const { id, event } of changes) {
-    await vault.appendEvent({ eventId: id, name: ORDER_EVENT, sealed: await sealer.seal("event", event), at: answer.asOf });
-  }
-  await vault.cachePut(SNAPSHOT, await sealer.seal(`cache:${SNAPSHOT}`, { day, rows: now }), 2 * 86_400_000);
-  return { changes, orders: answer.data };
+  // Other checks kept recording first; whatever this one saw, they or the next check record
+  return { changes: [], orders: answer.data };
 }
 
 /** Recorded events after `afterSeq`, opened. */

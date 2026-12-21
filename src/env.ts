@@ -1,5 +1,6 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { EsunSession } from "./session.js";
+import type { EsunStream } from "./stream.js";
 import type { EsunVault } from "./vault-do.js";
 
 export interface Env {
@@ -16,6 +17,8 @@ export interface Env {
   UPDATES_OFF?: string;
   VAULT: DurableObjectNamespace<EsunVault>;
   ESUN: DurableObjectNamespace<EsunSession>;
+  /** E.SUN's order/fill WebSocket, open while orders can change */
+  STREAM: DurableObjectNamespace<EsunStream>;
   /** The OAuth provider's clients and grants */
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;

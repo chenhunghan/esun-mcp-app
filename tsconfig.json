@@ -13,5 +13,5 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["src", "test", "scripts/*.d.mts"]
+  "include": ["src", "test", "scripts/*.d.mts", "scripts/*.ts"]
 }

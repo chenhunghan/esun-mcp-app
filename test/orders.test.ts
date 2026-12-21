@@ -9,8 +9,8 @@ import { ORIGIN, testEnv } from "./support/env.js";
 
 const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 2000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" };
 
-async function setup(orders: "on" | "off" = "on", client = new FakeEsun()) {
-  const env = testEnv();
+async function setup(orders: "on" | "off" = "on", client = new FakeEsun(), extra: Parameters<typeof testEnv>[0] = {}) {
+  const env = testEnv(extra);
   const owner = env.VAULT.get(env.VAULT.idFromName("owner"));
   await owner.saveSettings({ ...DEFAULT_SETTINGS, orders });
   return { env, owner, client, account: new Account(env, client) };
@@ -88,5 +88,12 @@ describe("an order ticket", () => {
     const { env, account } = await setup();
     const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
     await expect(prepareCancel(env, ORIGIN, account, placed.orderNo!, 3000)).rejects.toThrow(/2000 shares open/);
+  });
+
+  it("refuses a price outside today's limit band before it becomes a ticket", async () => {
+    // Demo market data: 2884's band is 24.95–30.45
+    const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
+    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31 })).rejects.toThrow(/outside today's limit band for 2884 \(24\.95–30\.45 TWD\)/);
+    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String) });
   });
 });

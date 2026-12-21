@@ -144,3 +144,25 @@ describe("the E.SUN session", () => {
     expect(await storage.get("session")).toBeUndefined();
   });
 });
+
+describe("the market-data token", () => {
+  it("is E.SUN's grant exchanged at Fugle, and kept", async () => {
+    const { client } = await setup();
+    esun.overrides.set("/RealtimeUsage/SdkToken", () => Response.json({ provider: "esun", payload: "P" }));
+    const fugle: string[] = [];
+    const base = esun.fetch.getMockImplementation()!;
+    esun.fetch.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.startsWith("https://api.fugle.tw/")) {
+        fugle.push(String(init.body));
+        return Response.json({ token: "MDTOKEN" });
+      }
+      return base(url, init);
+    });
+    expect(await client.marketDataToken()).toBe("MDTOKEN");
+    expect(await client.marketDataToken()).toBe("MDTOKEN");
+    expect(fugle).toEqual(['{"provider":"esun","payload":"P"}']);
+    await client.marketDataToken(true);
+    expect(fugle).toHaveLength(2);
+    expect(esun.calls.find((c) => c.path === "/RealtimeUsage/SdkToken")!.body).toBe("{}");
+  });
+});

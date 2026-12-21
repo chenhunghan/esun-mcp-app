@@ -18,6 +18,7 @@ import { handleSetup } from "./setup.js";
 import { handleUpdates, updatesLink } from "./updates.js";
 
 export { EsunSession } from "./session.js";
+export { EsunStream } from "./stream.js";
 export { EsunVault } from "./vault-do.js";
 
 /** Grants live while they're used: each refresh extends them by this much. */

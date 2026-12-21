@@ -35,6 +35,7 @@ describe("MCP server", () => {
       [
         "esun_balance",
         "esun_cancel_order",
+        "esun_candles",
         "esun_change_price",
         "esun_fills",
         "esun_holdings",
@@ -45,7 +46,9 @@ describe("MCP server", () => {
         "esun_order_updates",
         "esun_orders",
         "esun_place_order",
+        "esun_quote",
         "esun_settlements",
+        "esun_ticker",
         "esun_trade_status",
       ].sort(),
     );

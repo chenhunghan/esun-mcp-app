@@ -261,7 +261,7 @@ MAT: `Kind, OrdNo, StkNo, ApCode, BuySell, Trade, MatTime, MatPrice, MatQty, Pay
 1. Signed `POST {apiurl}/RealtimeUsage/SdkToken`, body `{}` (headers as section 2, `sdk_type: marketdata` when called from `@esun/marketdata`).
 2. Response is **not** wrapped in `data`: `{"provider": "...", "payload": "..."}` (a 2-element array is also accepted). A `data` wrapper → `A00004`.
 3. `POST https://api.fugle.tw/marketdata/v1.0/auth/sdk-token` with `content-type: application/json` and body `{"provider": …, "payload": …}` (the two values copied; no key, token or signature headers).
-4. Fugle's JSON body is returned unchanged (`{"token":"MDTOKEN"}` in the test). `@esun/marketdata` then uses `.token` as `X-SDK-TOKEN` for Fugle REST and WebSocket. Failure → `A00007: cannot exchange marketdata token error`.
+4. Fugle's JSON body is returned unchanged (`{"token":"MDTOKEN"}` in the test). `@esun/marketdata` then sends `.token` as the `X-SDK-TOKEN` header on Fugle REST calls; on the WebSocket it sends `{"event":"auth","data":{"sdkToken":…}}` after connecting (read from the SDK's `lib/websocket/client.js`). Failure → `A00007: cannot exchange marketdata token error`.
 
 ## 9. Certificate requirements
 

@@ -7,8 +7,10 @@ import { Account } from "./account.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
+import { wakeStream } from "./stream.js";
 
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
@@ -42,9 +44,18 @@ async function saveTicket(env: Env, origin: string, ticket: Ticket): Promise<Pre
   return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
 }
 
+/** Refuses a price outside today's limit band; passes when the band can't be had (no market data, emerging board). */
+async function checkLimitBand(env: Env, symbol: string, price: number): Promise<void> {
+  const band = await limitBand(env, symbol);
+  if (band && (price > band.limitUp || price < band.limitDown)) {
+    throw new OrderRuleError(`${price.toFixed(2)} TWD is outside today's limit band for ${symbol} (${band.limitDown.toFixed(2)}–${band.limitUp.toFixed(2)} TWD). E.SUN would refuse it.`);
+  }
+}
+
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
   const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
   const order = toOrderObject(request, unit);
+  await checkLimitBand(env, order.stockNo, request.price);
   const description = describeOrder(request, unit);
   return saveTicket(env, origin, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50) });
 }
@@ -61,6 +72,7 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   if (o.celable !== "1" || openShares(o) === 0) throw new EsunError(`Order ${orderNo} can't be changed any more.`);
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
+  await checkLimitBand(env, o.stockNo, price);
   const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD`;
   return saveTicket(env, origin, { kind: "change_price", ref: toOrderRef(o), price, description });
 }
@@ -124,6 +136,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
       outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }
+  if (outcome.status !== "failed") wakeStream(env).catch(() => undefined);
   await account.changed();
   await vault.settleTicket(id, JSON.stringify(outcome));
   return outcome;

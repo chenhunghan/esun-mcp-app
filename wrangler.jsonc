@@ -17,10 +17,12 @@
       // Sealed E.SUN key and passwords, PIN limits, order budget, confirmations, events
       { "name": "VAULT", "class_name": "EsunVault" },
       // The one E.SUN login session, shared by every request
-      { "name": "ESUN", "class_name": "EsunSession" }
+      { "name": "ESUN", "class_name": "EsunSession" },
+      // E.SUN's order/fill WebSocket, open only while orders can change in trading hours
+      { "name": "STREAM", "class_name": "EsunStream" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EsunVault", "EsunSession"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EsunVault", "EsunSession", "EsunStream"] }],
   // The OAuth provider's clients and grants. No id: Cloudflare creates the
   // namespace on the first deploy (also from the Deploy to Cloudflare button).
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],

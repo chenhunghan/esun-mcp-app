@@ -29,13 +29,16 @@ const READ_TIMEOUT_MS = 15_000;
 const WRITE_TIMEOUT_MS = 20_000;
 const enc = new TextEncoder();
 
-function sdkHeaders(): [string, string][] {
+/** "marketdata" for the market-data token, as E.SUN's market-data SDK sends it */
+type SdkType = "trade" | "marketdata";
+
+function sdkHeaders(type: SdkType = "trade"): [string, string][] {
   // Both spellings, as the SDK sends them
   return [
     ["vendor", "FG"],
     ["platform", "javascript"],
-    ["sdk_type", "trade"],
-    ["sdktype", "trade"],
+    ["sdk_type", type],
+    ["sdktype", type],
     ["sdk_version", SDK_VERSION],
     ["sdkversion", SDK_VERSION],
   ];
@@ -71,11 +74,11 @@ export class EsunApi {
   }
 
   /** A signed POST. Errors after the request may have arrived say so (maybeSent). */
-  post(token: string, path: string, body: unknown): Promise<unknown> {
-    return this.signed(token, "POST", path, JSON.stringify(body));
+  post(token: string, path: string, body: unknown, type: SdkType = "trade"): Promise<unknown> {
+    return this.signed(token, "POST", path, JSON.stringify(body), type);
   }
 
-  private async signed(token: string, method: "GET" | "POST", path: string, body: string): Promise<unknown> {
+  private async signed(token: string, method: "GET" | "POST", path: string, body: string, type: SdkType = "trade"): Promise<unknown> {
     const timestamp = String(Math.floor(this.now() / 1000));
     const nonce = this.nonce();
     const signature = await requestSignature(this.o.apiKey, this.o.apiSecret, timestamp, nonce, path.split("?")[0]!, body);
@@ -86,7 +89,7 @@ export class EsunApi {
       ["signature", signature],
       ["timestamp", timestamp],
       ["nonce", nonce],
-      ...sdkHeaders(),
+      ...sdkHeaders(type),
       ["authorization", `Bearer ${token}`],
     ];
     return this.send(method, path, headers, method === "POST" ? body : null, method === "POST");

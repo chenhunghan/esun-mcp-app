@@ -22,6 +22,9 @@ const LOGIN_LIMITS = [
 ] as const;
 /** E.SUN doesn't say how long a token lasts; a trading day is the safe guess */
 const SESSION_MAX_AGE_MS = 12 * 3_600_000;
+/** Fugle doesn't say either; callers ask for a fresh one when Fugle refuses it */
+const MARKET_TOKEN_MAX_AGE_MS = 6 * 3_600_000;
+const FUGLE_SDK_TOKEN_URL = "https://api.fugle.tw/marketdata/v1.0/auth/sdk-token";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MARKETS = new Set(["0", "1", "2", "3"]);
@@ -50,6 +53,13 @@ type Method =
   | "streamUrl";
 
 const WRITES = new Set<Method>(["placeOrder", "modifyPrice", "cancelQuantity"]);
+
+function failure(err: unknown, write: boolean): CallResult & { ok: false } {
+  if (err instanceof NotConfiguredError) return { ok: false, error: err.message, notConfigured: true };
+  if (err instanceof EsunError) return { ok: false, error: err.message, ...(err.code && { code: err.code }), maybeSent: err.maybeSent };
+  // Unknown failures in a write may have happened after sending
+  return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: write };
+}
 
 function checkDate(d: unknown): string {
   if (typeof d !== "string" || !DATE.test(d)) throw new EsunError("Dates must be YYYY-MM-DD", "A00006");
@@ -125,11 +135,56 @@ export class EsunSession extends DurableObject<Env> {
     try {
       return { ok: true, result: await this.run(method, args) };
     } catch (err) {
-      if (err instanceof NotConfiguredError) return { ok: false, error: err.message, notConfigured: true };
-      if (err instanceof EsunError) return { ok: false, error: err.message, ...(err.code && { code: err.code }), maybeSent: err.maybeSent };
-      // Unknown failures in a write may have happened after sending
-      return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: WRITES.has(method) };
+      return failure(err, WRITES.has(method));
     }
+  }
+
+  /**
+   * A Fugle market-data token, got the way E.SUN's market-data SDK gets one:
+   * E.SUN signs a request with this login, and Fugle exchanges it.
+   */
+  async marketDataToken(fresh = false): Promise<CallResult> {
+    try {
+      return { ok: true, result: await this.marketToken(fresh) };
+    } catch (err) {
+      return failure(err, false);
+    }
+  }
+
+  private async marketToken(fresh: boolean): Promise<string> {
+    const { version, api } = await this.credentials();
+    if (!fresh) {
+      const sealed = await this.ctx.storage.get<string>("market-token");
+      const kept = sealed ? await this.sealer().open<{ token: string; at: number; version: number }>("market-token", sealed).catch(() => null) : null;
+      if (kept && kept.version === version && Date.now() - kept.at < MARKET_TOKEN_MAX_AGE_MS) return kept.token;
+    }
+    const request = async (s: Session) => api.post(s.token, "/RealtimeUsage/SdkToken", {}, "marketdata");
+    let grant: unknown;
+    try {
+      grant = await request(await this.login());
+    } catch (err) {
+      if (!(err instanceof EsunError) || (err.status !== 401 && err.status !== 403)) throw err;
+      await this.drop();
+      grant = await request(await this.login(true));
+    }
+    // Not wrapped in "data", unlike E.SUN's other answers
+    const g = grant as { provider?: unknown; payload?: unknown } | null;
+    if (typeof g?.provider !== "string" || typeof g.payload !== "string") throw new EsunError("E.SUN's market-data grant wasn't understood", "A00007");
+    let res: Response;
+    try {
+      res = await fetch(FUGLE_SDK_TOKEN_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider: g.provider, payload: g.payload }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new EsunError("Couldn't reach Fugle for market data", "A00007");
+    }
+    const answer = (await res.json().catch(() => null)) as { token?: unknown } | null;
+    if (!res.ok || typeof answer?.token !== "string" || !answer.token) throw new EsunError(`Fugle refused the market-data token (HTTP ${res.status})`, "A00007");
+    await this.ctx.storage.put("market-token", await this.sealer().seal("market-token", { token: answer.token, at: Date.now(), version }));
+    return answer.token;
   }
 
   /** Logs in with the saved key now: null, or why it failed. */
@@ -146,6 +201,7 @@ export class EsunSession extends DurableObject<Env> {
   async forget(): Promise<void> {
     this.loaded = null;
     await this.drop();
+    await this.ctx.storage.delete("market-token");
   }
 
   private async run(method: Method, args: unknown[]): Promise<unknown> {
@@ -191,8 +247,12 @@ export class EsunSession extends DurableObject<Env> {
         return convert.marketStatus(data(await read("/util/MarketTime")));
       case "volumePerUnit":
         return unitOf((await this.login()).units)(String(args[0]));
-      case "streamUrl":
-        return `${this.loaded!.creds.entry.replace(/^http/, "ws")}/ws?token=${encodeURIComponent((await this.login()).token)}`;
+      case "streamUrl": {
+        // fresh: E.SUN refused the stream's token, so log in again (within the login limits)
+        if (args[0] === true) await this.drop();
+        const s = await this.login(args[0] === true);
+        return `${this.loaded!.creds.entry.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(s.token)}`;
+      }
       case "placeOrder": {
         const [order, memo] = args as [OrderObject, string];
         return convert.placeOrderResponse(data(await this.write("/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s.ip), { memo: memo ?? "" })));
@@ -265,6 +325,13 @@ export class SessionClient implements EsunClient {
   forget(): Promise<void> {
     return this.stub().forget();
   }
+  /** Throws like the other calls; pass fresh after Fugle refused the last token */
+  async marketDataToken(fresh = false): Promise<string> {
+    const r = (await this.stub().marketDataToken(fresh)) as CallResult;
+    if (r.ok) return r.result as string;
+    if (r.notConfigured) throw new NotConfiguredError();
+    throw new EsunError(r.error, r.code, false);
+  }
 
   inventories() {
     return this.call<Awaited<ReturnType<EsunClient["inventories"]>>>("inventories");
@@ -305,7 +372,7 @@ export class SessionClient implements EsunClient {
   cancelQuantity(order: OrderRef, quantity: number) {
     return this.call<Awaited<ReturnType<EsunClient["cancelQuantity"]>>>("cancelQuantity", order, quantity);
   }
-  streamUrl() {
-    return this.call<string>("streamUrl");
+  streamUrl(fresh = false) {
+    return this.call<string>("streamUrl", fresh);
   }
 }

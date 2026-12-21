@@ -21,6 +21,14 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 2. Check holdings (\`esun_holdings\`) before a sell, and \`esun_balance\` before a buy if the amount matters. The balance can be asked of E.SUN once every 3 minutes; the answer says when it's from.
 3. State the order back to the user in one line: side, shares, symbol, price, session, and the approximate total.
 
+## Market data
+- \`esun_quote\`: the latest price, best 5 bids and asks, volume, and today's limit-up/limit-down band. Use it before suggesting a price. \`oddLot: true\` shows the intraday odd-lot book.
+- \`esun_ticker\`: facts for the day: reference price, limit band, day-trade eligibility, board lot, and warning flags (attention 注意股, disposition 處置股 with slower matching, suspended). Mention any warning to the user.
+- \`esun_candles\`: today's minute bars, or daily/weekly/monthly bars for under a year. Ask for only the rows you need.
+- Quotes can lag the exchange by a few seconds and are reused for up to 3 seconds; \`trialMatching\` means pre-open or pre-close trial prices, not trades. Volumes and book sizes are shares.
+- A limit price outside the day's band is rejected: keep it between \`limitDown\` and \`limitUp\`, on the tick ladder, and say how far it is from the last price.
+- Market data has its own rate limits; don't poll quotes in a loop.
+
 ## Confirming
 - An order tool never sends right away. It either asks the user in the chat, or returns an approval link: give the user the link (they confirm with their PIN), then call \`esun_order_result\` with the ticket.
 - Never confirm on the user's behalf, never open the approval link yourself, and never place the same order again while a ticket is pending.

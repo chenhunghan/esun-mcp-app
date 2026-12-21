@@ -12,7 +12,8 @@
     "lint": "oxlint",
     "fmt": "oxfmt --write src test container",
     "test": "vitest run",
-    "build:check": "wrangler deploy --dry-run --outdir dist"
+    "build:check": "wrangler deploy --dry-run --outdir dist",
+    "probe": "node --import ./scripts/ts-loader.mjs scripts/probe.ts"
   },
   "engines": {
     "node": ">=24"
@@ -27,6 +28,7 @@
     "@cloudflare/workers-types": "5.20261217.1",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "typescript": "7.1.2",

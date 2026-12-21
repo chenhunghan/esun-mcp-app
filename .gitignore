@@ -8,3 +8,4 @@ dist/
 *.pfx
 config*.ini
 !config*.ini.example
+probe-report.json

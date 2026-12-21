@@ -24,12 +24,13 @@ describe("wrangler.jsonc", () => {
     expect(wrangler.kv_namespaces).toEqual([{ binding: "OAUTH_KV" }]);
   });
 
-  it("creates the vault and the E.SUN session as SQLite Durable Objects", () => {
+  it("creates the vault, the E.SUN session and the order stream as SQLite Durable Objects", () => {
     expect(wrangler.durable_objects.bindings).toEqual([
       { name: "VAULT", class_name: "EsunVault" },
       { name: "ESUN", class_name: "EsunSession" },
+      { name: "STREAM", class_name: "EsunStream" },
     ]);
-    expect(wrangler.migrations[0]).toEqual({ tag: "v1", new_sqlite_classes: ["EsunVault", "EsunSession"] });
+    expect(wrangler.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["EsunVault", "EsunSession", "EsunStream"] }]);
   });
 
   it("needs no container", () => {

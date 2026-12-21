@@ -1,14 +1,16 @@
 /**
  * Order updates as events, found by comparing today's orders with the last
- * sealed copy. Each change gets a fixed id, so two checks that race record it
- * once.
+ * sealed copy. Each change gets a fixed id, so two checks that race (a client
+ * polling, the order stream after a push) record it once.
  */
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import * as z from "zod";
 import type { Account } from "./account.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
+import type { OrderResult } from "./esun/types.js";
 import { orders as formatOrders } from "./format.js";
+import { wakeStream } from "./stream.js";
 
 export const ORDER_EVENT = "esun.order_updated";
 
@@ -82,8 +84,17 @@ export function diffOrders(before: Row[], after: Row[]): { id: string; event: Or
 
 const SNAPSHOT = "order-snapshot";
 
-/** Compares today's orders with the last copy and records what changed. */
+/**
+ * For clients polling for events: records what changed, and keeps the order
+ * stream running while they watch.
+ */
 export async function refreshOrderEvents(env: Env, account: Account): Promise<void> {
+  wakeStream(env, "watch").catch(() => undefined);
+  await recordOrderChanges(env, account);
+}
+
+/** Compares today's orders with the last copy and records what changed. */
+export async function recordOrderChanges(env: Env, account: Account): Promise<{ changes: { id: string; event: OrderEvent }[]; orders: OrderResult[] }> {
   const vault = vaultOf(env);
   const sealer = new Sealer(() => encryptionKey(env));
   const answer = await account.orders();
@@ -100,10 +111,12 @@ export async function refreshOrderEvents(env: Env, account: Account): Promise<vo
   const day = now[0]?.date ?? before?.day ?? "";
   // A new trading day starts a new list: nothing to compare with
   const prevRows = before && before.day === day ? before.rows : [];
-  for (const { id, event } of diffOrders(prevRows, now)) {
+  const changes = diffOrders(prevRows, now);
+  for (const { id, event } of changes) {
     await vault.appendEvent({ eventId: id, name: ORDER_EVENT, sealed: await sealer.seal("event", event), at: answer.asOf });
   }
   await vault.cachePut(SNAPSHOT, await sealer.seal(`cache:${SNAPSHOT}`, { day, rows: now }), 2 * 86_400_000);
+  return { changes, orders: answer.data };
 }
 
 /** Recorded events after `afterSeq`, opened. */
@@ -124,7 +137,7 @@ export function orderEvents(env: Env, account: Account): EventsExtension {
   });
   events.registerEvent(ORDER_EVENT, {
     description:
-      "Your E.SUN orders as they change: accepted, filled (partly or fully), cancelled, or refused with an error. Checked against today's orders every few seconds while subscribed.",
+      "Your E.SUN orders as they change: accepted, filled (partly or fully), cancelled, or refused with an error. While orders are open in trading hours, E.SUN's order stream records changes as they happen; otherwise checked against today's orders every few seconds while subscribed.",
     payloadSchema: OrderEventPayload,
     delivery: { webhook: false },
     async check(ctx, _args, cursor) {

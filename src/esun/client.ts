@@ -40,7 +40,8 @@ export interface EsunClient {
   /** Cancels this many lots (or shares, for odd lots); all remaining cancels the order */
   cancelQuantity(order: OrderRef, quantity: number): Promise<ReplaceOrderResponse>;
   /** The order/fill stream's URL, valid for this login */
-  streamUrl(): Promise<string>;
+  /** fresh: log in again first, after E.SUN refused the last token */
+  streamUrl(fresh?: boolean): Promise<string>;
 }
 
 /** An E.SUN call failed. `code` is E.SUN's own (A00001…, O00001…) when known. */

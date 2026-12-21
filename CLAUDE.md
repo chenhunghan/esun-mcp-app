@@ -21,6 +21,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `src/vault.ts` and `src/vault-do.ts`: Durable Object `EsunVault`: sealed credentials, settings, rate limits, PIN lockout, order budget, tickets, events.
 - `src/orders.ts`: orders are tickets; `execute` runs a confirmed ticket at most once.
 - `src/esun/fake.ts`: made-up account for tests and `ESUN_DEMO=1`.
+- `verify/`: TLA-ts models of the flows where requests race, run against the real `Vault` and order diff (`src/order-diff.ts`). Models in `verify/open/` record known flaws and must keep failing until they're fixed.
 - `research/`: protocol notes (`protocol.md`) and the capture harness from reverse-engineering the SDK (MIT-licensed core, fake credentials only). Keep the repo private while it's here.
 
 ## Rules that must hold
@@ -34,7 +35,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 
 ## Working here
 
-- `npm run check` (tsc 7), `npm run lint` (oxlint), `npm test` (vitest 5). Deploy dry run: `npx wrangler deploy --dry-run --outdir <tmp>`.
+- `npm run check` (tsc 7), `npm run lint` (oxlint), `npm test` (vitest 5), `npm run verify` (TLA-ts models, about a minute; a model imports `src` modules with no Workers imports). Deploy dry run: `npx wrangler deploy --dry-run --outdir <tmp>`.
 - Local: `.dev.vars` with `OWNER_PIN=…` (and optionally `ESUN_DEMO=1`), then `npm run dev` and http://localhost:8787/setup.
 - Dependencies are pinned exactly and kept at the latest versions. Design on the newest MCP SDK features rather than copying the sibling projects (~/wilma-mcp-app, ~/garmin-mcp-app), though their updater and Deploy-button plumbing was reused.
 - Delegate with Claude Code's native Agent tool, not the lns-factory. Give agents disjoint file lists when they work in parallel.

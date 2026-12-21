@@ -1,6 +1,6 @@
 # Status (2026-12-21)
 
-On `main` in the private repo. Type check, lint and 366 tests pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
+On `main` in the private repo. Type check, lint, 384 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
 
 ## Waiting on
 
@@ -43,6 +43,9 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
   - build a fixed-IP route: a CONNECT proxy through `cloudflare:sockets` plus `startTls`.
 
   Decide after the probe and a deployed test.
+- **Price changes against the limits.** A price change books nothing, so raising a buy order's price can take it past the per-order and daily limits. `verify/open/budget.tla.ts` shows it: buy 1 lot at 45 within a 50,000 TWD per-order limit, then change it to 55. Options:
+  - book the increase when the change is confirmed (and release nothing on a decrease, as the budget errs on the side of less);
+  - leave it, and say in the change tool's description that limits apply to new orders only.
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
 - **Releasing:** release PR [#1](https://github.com/chenhunghan/esun-mcp-app/pull/1) (0.1.0) is open. Merge it only when a deployable version is wanted: deployed copies update from its tags.
 - **Updater scripts in TypeScript?** `scripts/update-*.mjs` and `merge-wrangler.mjs` are still JavaScript (copied plumbing). Not decided whether to convert them.
@@ -67,10 +70,13 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
   - Limit orders only, within the limit band; budgets; orders off by default.
 - OAuth with the PIN, a setup page, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - `npm run probe` for the first contact with E.SUN.
+- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws; all are fixed except price changes against the limits (above).
 
 ## Known gaps
 
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
+- **Cache after a new key:** saving a key doesn't drop the answers cached for the old one. After switching from simulation to production, reads serve the simulation account's answers until they age out (30 s for holdings, up to 60 min for market status), or up to 24 h marked stale when E.SUN's rate limit is reached. One `cacheDrop()` in `saveCredentials` would fix it; not done yet, pending the owner's OK.
+- **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
 - **Docs:** the README's Deploy button link and a developer guide are still to write.
 - **Not needed for now:** an in-chat order ticket (MCP Apps).

@@ -60,6 +60,7 @@ sequenceDiagram
 - **The PIN:**
   - Every form that takes a PIN must come from this server's own page (the `Origin` header is checked).
   - The lockout counts per network address, stored only as a hash.
+  - A guess is counted before the PIN is compared, so guesses sent at the same moment can't get past the count. A right PIN takes its count back.
   - Setting a new `OWNER_PIN` in Cloudflare lifts the lockout.
 - **Expiry:** each refresh extends the grant by 30 days, so an app you stop using drops off after 30 days of disuse.
 - **Audience:** tokens are bound to this server's `/mcp` URL.
@@ -151,6 +152,8 @@ sequenceDiagram
 
 - **Logins:**
   - Requests that arrive together share one login.
+  - When E.SUN refuses a token, every request that held it waits for the same new login.
+  - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
   - The server allows itself at most 8 logins a minute and 200 a day.
   - The login survives the object being evicted.
 - **The signature on every request except login:**
@@ -158,6 +161,7 @@ sequenceDiagram
   - The timestamp is in Unix seconds, the nonce is 10 random letters and digits, and the path excludes the query string.
   - The headers match the SDK's, in the SDK's order (`vendor`, `platform`, `sdk_type`, `sdk_version`).
 - **Cache and limits for each read:** set in `src/account.ts` and kept below E.SUN's own limits. The bank balance, for example, can be read once every 3 minutes, so in between you get the cached copy and its time.
+- **After an order** the cached orders, holdings and balances are dropped. An answer E.SUN gave before the drop and that is still on its way isn't kept.
 - **Conversion:** `src/esun/convert.ts` renames fields, reproduces the SDK's single-precision number quirks, and converts between lots and shares.
 
 ## 4. Placing an order
@@ -208,10 +212,14 @@ sequenceDiagram
     S-->>You: "E.SUN refused it: …" and the amount is released
   else 401 before E.SUN read the order
     S->>E: log in again, send once more
-  else timeout, connection lost, 5xx, unreadable answer
+  else timeout, connection lost, 5xx, unreadable answer, or EsunSession's answer lost
     S-->>You: "Unconfirmed: check today's orders before trying again"<br/>the amount stays booked
   end
 ```
+
+- **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
+- **`esun_order_result`** says "nothing was sent" only for a ticket nobody confirmed. A confirmed ticket with no result yet is "being sent": if it stays that way, check today's orders before preparing it again. The same holds when the ticket can't be read.
+- **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending.
 
 ### 4c. Confirming in the chat (opt-in, only for apps on the 2026-07-28 protocol that can ask the user)
 
@@ -290,6 +298,17 @@ sequenceDiagram
 - **Orders are live when:** an order was sent in the last 15 minutes, or today's orders still have open shares in a session that is trading.
 - **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
 - **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first.
+- **Checks that race:** a check records only against the copy it compared with. If another check recorded first, it compares again. The copy never goes back, so an answer that arrives late can't report the same shares twice.
+
+## Model-checked
+
+`npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
+- **`verify/pin.tla.ts`:** guesses sent at once stay within 5 per window; the owner's right PINs never lock them out.
+- **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
+- **`verify/session.tla.ts`:** one new login per refused token per key, and a new key is tested with its own login. It restates the session object's logic, since the checker can't load the Workers runtime.
+- **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
+- **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
+- **`verify/open/`:** known flaws waiting on a decision. These must still fail, so a fix shows up.
 
 ## What's not verified yet
 

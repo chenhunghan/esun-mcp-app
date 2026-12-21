@@ -161,7 +161,7 @@ sequenceDiagram
   - The timestamp is in Unix seconds, the nonce is 10 random letters and digits, and the path excludes the query string.
   - The headers match the SDK's, in the SDK's order (`vendor`, `platform`, `sdk_type`, `sdk_version`).
 - **Cache and limits for each read:** set in `src/account.ts` and kept below E.SUN's own limits. The bank balance, for example, can be read once every 3 minutes, so in between you get the cached copy and its time.
-- **After an order** the cached orders, holdings and balances are dropped. An answer E.SUN gave before the drop and that is still on its way isn't kept.
+- **After an order** the cached orders, holdings and balances are dropped, and **after a new key is saved** everything cached is. An answer E.SUN gave before the drop and that is still on its way isn't kept.
 - **Conversion:** `src/esun/convert.ts` renames fields, reproduces the SDK's single-precision number quirks, and converts between lots and shares.
 
 ## 4. Placing an order

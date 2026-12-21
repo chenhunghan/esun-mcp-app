@@ -1,6 +1,6 @@
 # Status (2026-12-21)
 
-On `main` in the private repo. Type check, lint, 384 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
+On `main` in the private repo. Type check, lint, 385 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
 
 ## Waiting on
 
@@ -75,7 +75,6 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
 ## Known gaps
 
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
-- **Cache after a new key:** saving a key doesn't drop the answers cached for the old one. After switching from simulation to production, reads serve the simulation account's answers until they age out (30 s for holdings, up to 60 min for market status), or up to 24 h marked stale when E.SUN's rate limit is reached. One `cacheDrop()` in `saveCredentials` would fix it; not done yet, pending the owner's OK.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
 - **Docs:** the README's Deploy button link and a developer guide are still to write.

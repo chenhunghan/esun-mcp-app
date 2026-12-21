@@ -145,6 +145,15 @@ describe("cache", () => {
   });
 
 
+  it("is dropped when a new key is saved, with answers still on their way", async () => {
+    await vault.cachePut("balance", "old account", 60_000);
+    const { generation } = await vault.cacheLookup("inventories");
+    await vault.saveCredentials("c", { account: "2", environment: "production", entry: "x" });
+    expect(await vault.cacheGet("balance")).toBeNull();
+    await vault.cachePut("inventories", "old account", 60_000, generation);
+    expect(await vault.cacheGet("inventories")).toBeNull();
+  });
+
   it("expires and is dropped with the credentials", async () => {
     await vault.cachePut("inventories", "s", 1000);
     expect(await vault.cacheGet("inventories")).toBe("s");

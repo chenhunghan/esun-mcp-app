@@ -94,6 +94,8 @@ export class Vault {
     const version = ((await this.storage.get<number>("credentials-version")) ?? (await this.credentials())?.version ?? 0) + 1;
     await this.storage.put("credentials-version", version);
     await this.storage.put("credentials", { sealed, info: { ...info, savedAt: this.now() }, version });
+    // Answers for the old key may be for another account or environment
+    await this.cacheDrop();
     return version;
   }
 

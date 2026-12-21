@@ -1,0 +1,66 @@
+/**
+ * What the tools need from E.SUN. Each method is one API call; rate limits and
+ * caching are the caller's job, never the backend's.
+ */
+import type {
+  Balance,
+  FillSummary,
+  Holding,
+  MarketStatus,
+  OrderHistoryEntry,
+  OrderObject,
+  OrderRef,
+  OrderResult,
+  PlaceOrderResponse,
+  PriceFlag,
+  ReplaceOrderResponse,
+  Settlement,
+  TradeStatus,
+  TransactionRange,
+  Market,
+} from "./types.js";
+
+export interface EsunClient {
+  inventories(): Promise<Holding[]>;
+  orders(): Promise<OrderResult[]>;
+  /** Dates as YYYY-MM-DD */
+  orderHistory(start: string, end: string, market?: Market): Promise<OrderHistoryEntry[]>;
+  transactions(range: TransactionRange): Promise<FillSummary[]>;
+  /** Dates as YYYY-MM-DD */
+  transactionsByDate(start: string, end: string): Promise<FillSummary[]>;
+  settlements(): Promise<Settlement[]>;
+  balance(): Promise<Balance>;
+  tradeStatus(): Promise<TradeStatus>;
+  marketStatus(): Promise<MarketStatus>;
+  /** Shares per lot for a symbol (1000 for nearly every stock) */
+  volumePerUnit(symbol: string): Promise<number>;
+  placeOrder(order: OrderObject, memo: string): Promise<PlaceOrderResponse>;
+  /** A new limit price, or a price flag (limit up/down, flat, market) */
+  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }): Promise<ReplaceOrderResponse>;
+  /** Cancels this many lots (or shares, for odd lots); all remaining cancels the order */
+  cancelQuantity(order: OrderRef, quantity: number): Promise<ReplaceOrderResponse>;
+  /** The order/fill stream's URL, valid for this login */
+  streamUrl(): Promise<string>;
+}
+
+/** An E.SUN call failed. `code` is E.SUN's own (A00001…, O00001…) when known. */
+export class EsunError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    /** True when the request may have been carried out anyway (an order may exist) */
+    readonly maybeSent = false,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "EsunError";
+  }
+}
+
+/** The account isn't set up yet: no key, certificate or passwords saved. */
+export class NotConfiguredError extends Error {
+  constructor() {
+    super("No E.SUN key is set up yet. Open the setup page of this server to add it.");
+    this.name = "NotConfiguredError";
+  }
+}

@@ -1,0 +1,138 @@
+/**
+ * Orders, price changes and cancels as tickets: nothing reaches E.SUN until a
+ * person confirms the ticket's exact description. A ticket runs at most once
+ * and is never retried.
+ */
+import { Account } from "./account.js";
+import { Sealer, randomId } from "./crypto.js";
+import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { EsunError } from "./esun/client.js";
+import { cancelQuantity, describeOrder, notional, openShares, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
+
+/** How long a prepared order can be confirmed. Prices move: keep it short. */
+export const TICKET_TTL_MS = 10 * 60_000;
+
+export type Ticket =
+  | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string }
+  | { kind: "change_price"; ref: OrderRef; price: number; description: string }
+  | { kind: "cancel"; ref: OrderRef; quantity: number; description: string };
+
+export interface Prepared {
+  id: string;
+  description: string;
+  /** The approval page, for apps that can't ask in the chat */
+  approveUrl: string;
+  expiresAt: string;
+}
+
+export interface Outcome {
+  status: "sent" | "refused" | "failed" | "unconfirmed";
+  message: string;
+  orderNo?: string;
+}
+
+function sealer(env: Env): Sealer {
+  return new Sealer(() => encryptionKey(env));
+}
+
+async function saveTicket(env: Env, origin: string, ticket: Ticket): Promise<Prepared> {
+  const id = randomId();
+  await vaultOf(env).createTicket(id, await sealer(env).seal(`ticket:${id}`, ticket), TICKET_TTL_MS);
+  return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
+}
+
+export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
+  const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
+  const order = toOrderObject(request, unit);
+  const description = describeOrder(request, unit);
+  return saveTicket(env, origin, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50) });
+}
+
+async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
+  const o = (await account.orders(true)).data.find((r) => r.ordNo === orderNo);
+  if (!o) throw new EsunError(`No order ${orderNo} today.`);
+  return o;
+}
+
+export async function prepareChangePrice(env: Env, origin: string, account: Account, orderNo: string, price: number): Promise<Prepared> {
+  const o = await findOrder(account, orderNo);
+  const unit = await account.volumePerUnit(o.stockNo);
+  if (o.celable !== "1" || openShares(o) === 0) throw new EsunError(`Order ${orderNo} can't be changed any more.`);
+  // Throws if the new price is off the tick ladder
+  toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
+  const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD`;
+  return saveTicket(env, origin, { kind: "change_price", ref: toOrderRef(o), price, description });
+}
+
+export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {
+  const o = await findOrder(account, orderNo);
+  const unit = await account.volumePerUnit(o.stockNo);
+  const open = openShares(o);
+  if (o.celable !== "1" || open === 0) throw new EsunError(`Order ${orderNo} has nothing left to cancel.`);
+  if (shares !== "all" && shares > open) throw new EsunError(`Order ${orderNo} has ${open} shares open; can't cancel ${shares}.`);
+  const quantity = cancelQuantity(o, shares, unit);
+  const what = shares === "all" ? `all ${open} open shares` : `${shares} of ${open} open shares`;
+  return saveTicket(env, origin, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
+}
+
+/** The ticket's description, to show before confirming; null when it's gone, used or expired. */
+export async function describeTicket(env: Env, id: string): Promise<{ description: string; state: string } | null> {
+  const t = await vaultOf(env).peekTicket(id);
+  if (!t) return null;
+  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, t.sealed);
+  return { description: ticket.description, state: t.state };
+}
+
+/**
+ * Runs a ticket the owner confirmed: once, within the budget, never retried.
+ * Only call after a person agreed to this ticket's description.
+ */
+export async function execute(env: Env, account: Account, id: string): Promise<Outcome> {
+  const vault = vaultOf(env);
+  const sealed = await vault.takeTicket(id);
+  if (!sealed) return { status: "refused", message: "This order was already confirmed, cancelled or has expired. Nothing was sent to E.SUN." };
+  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, sealed);
+  const reservation = await vault.reserveOrder(ticket.kind === "place" ? ticket.amountTwd : 0);
+  if (!reservation.ok) {
+    const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.` };
+    await vault.settleTicket(id, JSON.stringify(outcome));
+    return outcome;
+  }
+  let outcome: Outcome;
+  try {
+    if (ticket.kind === "place") {
+      const r = await account.client.placeOrder(ticket.order, ticket.memo);
+      outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. Order number ${r.ordNo}.`, orderNo: r.ordNo };
+    } else if (ticket.kind === "change_price") {
+      await account.client.modifyPrice(ticket.ref, { price: ticket.price });
+      outcome = { status: "sent", message: `E.SUN accepted the change: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
+    } else {
+      await account.client.cancelQuantity(ticket.ref, ticket.quantity);
+      outcome = { status: "sent", message: `E.SUN accepted the cancel: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
+    }
+  } catch (err) {
+    const e = err instanceof EsunError ? err : new EsunError(String((err as Error)?.message ?? err));
+    if (e.maybeSent) {
+      // Booked against the budget: it may exist at E.SUN
+      outcome = {
+        status: "unconfirmed",
+        message: `E.SUN's answer didn't come back (${e.message}). The order may or may not have gone through: check today's orders before trying again. Don't send it again until then.`,
+      };
+    } else {
+      if (ticket.kind === "place") await vault.releaseOrder(reservation.day, reservation.amountTwd);
+      outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
+    }
+  }
+  await account.changed();
+  await vault.settleTicket(id, JSON.stringify(outcome));
+  return outcome;
+}
+
+/** What happened to a ticket: pending, done (with its outcome) or unknown. */
+export async function ticketOutcome(env: Env, id: string): Promise<{ state: "pending" | "running" | "done" | "unknown"; outcome?: Outcome }> {
+  const t = await vaultOf(env).ticketResult(id);
+  if (!t) return { state: "unknown" };
+  if (t.state === "done" && t.result) return { state: "done", outcome: JSON.parse(t.result) as Outcome };
+  return { state: t.state === "taken" ? "running" : "pending" };
+}

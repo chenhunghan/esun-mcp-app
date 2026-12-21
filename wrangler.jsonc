@@ -1,0 +1,34 @@
+// esun-mcp-app as a self-hosted Cloudflare Worker (remote MCP server).
+// Keep changes rare: deployed copies get resource IDs written into this file.
+// Never rename the bindings or the Durable Object classes; migrations are append-only.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "esun-mcp-app",
+  "main": "src/index.ts",
+  // Explicit: the Deploy to Cloudflare flow can leave workers.dev disabled,
+  // which leaves the Worker with no public address. Don't rely on the default.
+  "workers_dev": true,
+  // docs/update-esun-mcp-app.yml fills the /updates link
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.yml"], "fallthrough": true }],
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "durable_objects": {
+    "bindings": [
+      // Sealed E.SUN key and passwords, PIN limits, order budget, confirmations, events
+      { "name": "VAULT", "class_name": "EsunVault" },
+      // The one E.SUN login session, shared by every request
+      { "name": "ESUN", "class_name": "EsunSession" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EsunVault", "EsunSession"] }],
+  // The OAuth provider's clients and grants. No id: Cloudflare creates the
+  // namespace on the first deploy (also from the Deploy to Cloudflare button).
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "vars": {
+    // Set by `npm run deploy` while a copy lacks its update workflow
+    "UPDATES_OFF": ""
+  },
+  // Brokerage data: Cloudflare stores no logs of this Worker (`wrangler tail` still works live)
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "upload_source_maps": false
+}

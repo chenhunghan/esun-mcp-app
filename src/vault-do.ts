@@ -1,0 +1,96 @@
+/**
+ * The vault as a Durable Object (SQLite storage): "owner" (everything the
+ * server keeps, see ./vault.ts) and "keyring" (the generated encryption key).
+ * Both share one class: another class would need a new migration in every
+ * deployed copy's config.
+ */
+import { DurableObject } from "cloudflare:workers";
+import { randomKeyHex } from "./crypto.js";
+import type { Env } from "./env.js";
+import { Vault, type CredentialInfo, type OrderSettings, type StoredEvent } from "./vault.js";
+
+export class EsunVault extends DurableObject<Env> {
+  private vault: Vault;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.vault = new Vault(ctx.storage);
+  }
+
+  /** Only called on the "keyring" instance. */
+  async generatedKey(): Promise<string> {
+    let key = await this.ctx.storage.get<string>("generated-key");
+    if (!key) {
+      key = randomKeyHex();
+      await this.ctx.storage.put("generated-key", key);
+    }
+    return key;
+  }
+
+  credentials() {
+    return this.vault.credentials();
+  }
+  saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">) {
+    return this.vault.saveCredentials(sealed, info);
+  }
+  clearCredentials() {
+    return this.vault.clearCredentials();
+  }
+  settings() {
+    return this.vault.settings();
+  }
+  saveSettings(s: OrderSettings) {
+    return this.vault.saveSettings(s);
+  }
+  rateLimit(bucket: string, limit: number, windowMs: number) {
+    return this.vault.rateLimit(bucket, limit, windowMs);
+  }
+  pinAllowed(client: string, pinTag: string) {
+    return this.vault.pinAllowed(client, pinTag);
+  }
+  pinFailed(client: string) {
+    return this.vault.pinFailed(client);
+  }
+  cacheGet(key: string) {
+    return this.vault.cacheGet(key);
+  }
+  cachePut(key: string, sealed: string, ttlMs: number) {
+    return this.vault.cachePut(key, sealed, ttlMs);
+  }
+  cacheDrop(prefix?: string) {
+    return this.vault.cacheDrop(prefix);
+  }
+  reserveOrder(amountTwd: number) {
+    return this.vault.reserveOrder(amountTwd);
+  }
+  releaseOrder(day: string, amountTwd: number) {
+    return this.vault.releaseOrder(day, amountTwd);
+  }
+  budget() {
+    return this.vault.budget();
+  }
+  createTicket(id: string, sealed: string, ttlMs: number) {
+    return this.vault.createTicket(id, sealed, ttlMs);
+  }
+  takeTicket(id: string) {
+    return this.vault.takeTicket(id);
+  }
+  peekTicket(id: string) {
+    return this.vault.peekTicket(id);
+  }
+  settleTicket(id: string, result: string) {
+    return this.vault.settleTicket(id, result);
+  }
+  ticketResult(id: string) {
+    return this.vault.ticketResult(id);
+  }
+  appendEvent(e: Omit<StoredEvent, "seq">) {
+    return this.vault.appendEvent(e);
+  }
+  events(afterSeq: number, limit?: number) {
+    return this.vault.events(afterSeq, limit);
+  }
+  lastEventSeq() {
+    return this.vault.lastEventSeq();
+  }
+}

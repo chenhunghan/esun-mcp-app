@@ -1,0 +1,4 @@
+# The Deploy to Cloudflare form asks for each secret here. Choose a PIN only you
+# know, at least 6 characters. You enter it to connect an assistant, to open the
+# setup page where you add your E.SUN key, and to approve orders.
+OWNER_PIN=

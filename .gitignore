@@ -2,6 +2,7 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+.cloudflare/
 *.log
 *.p12
 *.pfx

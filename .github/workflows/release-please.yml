@@ -1,0 +1,25 @@
+name: Release
+
+# Opens a release pull request from conventional commits on main. Merging it
+# bumps package.json, writes CHANGELOG.md and tags esun-mcp-app-vX.Y.Z,
+# which people's copies pick up with the Update esun-mcp-app workflow.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    # Releases happen upstream only, not in people's own copies (Deploy to Cloudflare)
+    if: github.repository == 'chenhunghan/esun-mcp-app'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Release Please
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

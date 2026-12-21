@@ -1,0 +1,39 @@
+/**
+ * Guidance shipped with the server (Skills extension, SEP-2640): how to use
+ * these tools well. Served from memory; no filesystem in a Worker.
+ */
+import { memorySkillFiles, SkillsExtension, type SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
+
+const TRADING = `---
+name: esun-trading
+description: How to read an E.SUN Securities (玉山證券) account and place Taiwan stock orders safely with this server. Use before any order, change or cancel.
+---
+# Trading Taiwan stocks with esun-mcp-app
+
+## Units
+- Always speak and pass **shares**. One lot (張) is usually 1,000 shares (股); the server converts.
+- Whole lots trade in the \`regular\` session (09:00–13:30). Fewer than a lot trades as odd lots: \`intraday_odd\` (09:00–13:30) or \`after_hours_odd\` (13:40–14:30). \`after_hours\` is the fixed-price session after the close (14:00–14:30), whole lots.
+- Prices are TWD on the exchange's tick ladder: 0.01 below 10, 0.05 below 50, 0.1 below 100, 0.5 below 500, 1 below 1000, 5 above; ETFs (codes starting 00) 0.01 below 50 and 0.05 above.
+- This version places **limit orders only**.
+
+## Before an order
+1. Call \`esun_order_limits\`: orders may be off, and there is a daily budget, a per-order limit and an hourly limit set by the owner.
+2. Check holdings (\`esun_holdings\`) before a sell, and \`esun_balance\` before a buy if the amount matters. The balance can be asked of E.SUN once every 3 minutes; the answer says when it's from.
+3. State the order back to the user in one line: side, shares, symbol, price, session, and the approximate total.
+
+## Confirming
+- An order tool never sends right away. It either asks the user in the chat, or returns an approval link: give the user the link (they confirm with their PIN), then call \`esun_order_result\` with the ticket.
+- Never confirm on the user's behalf, never open the approval link yourself, and never place the same order again while a ticket is pending.
+- If a result says **unconfirmed**, the order may exist at E.SUN: check \`esun_orders\` before doing anything else, and never resend it blindly.
+
+## Watching orders
+- \`esun_order_updates\` lists what changed (accepted, filled, cancelled, errors) since a sequence number you keep. Apps that support MCP Events can subscribe to \`esun.order_updated\` instead.
+- E.SUN limits order queries to about 12 a minute; don't poll faster than every 10 seconds.
+`;
+
+let catalog: Promise<SkillCatalog> | undefined;
+
+export function skills(): Promise<SkillCatalog> {
+  catalog ??= SkillsExtension.load(memorySkillFiles({ "esun-trading/SKILL.md": TRADING }), { prefix: "esun" });
+  return catalog;
+}

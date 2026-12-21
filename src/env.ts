@@ -1,0 +1,47 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { EsunSession } from "./session.js";
+import type { EsunVault } from "./vault-do.js";
+
+export interface Env {
+  /** The owner's PIN: asked before an app is connected, on the setup page and to approve orders */
+  OWNER_PIN?: string;
+  /**
+   * Optional: seals the E.SUN key and passwords at rest (`openssl rand -hex 32`,
+   * Worker secret). Without it the Worker generates a key once and keeps it.
+   */
+  TOKEN_ENCRYPTION_KEY?: string;
+  /** Set to "1" to serve made-up data instead of E.SUN's (development and demos) */
+  ESUN_DEMO?: string;
+  /** Set by the build while the copy lacks its update workflow: "owner/repo#branch" or "unknown" */
+  UPDATES_OFF?: string;
+  VAULT: DurableObjectNamespace<EsunVault>;
+  ESUN: DurableObjectNamespace<EsunSession>;
+  /** The OAuth provider's clients and grants */
+  OAUTH_KV: KVNamespace;
+  OAUTH_PROVIDER: OAuthHelpers;
+}
+
+export function vaultOf(env: Env) {
+  return env.VAULT.get(env.VAULT.idFromName("owner"));
+}
+
+export type VaultStub = ReturnType<typeof vaultOf>;
+
+let generatedKey: Promise<string> | undefined;
+
+/**
+ * The key that seals the vault: TOKEN_ENCRYPTION_KEY when it's set, else one
+ * generated on first use and kept in its own Durable Object ("keyring"), so
+ * deploying asks for nothing but the PIN.
+ */
+export function encryptionKey(env: Env): Promise<string> {
+  const secret = env.TOKEN_ENCRYPTION_KEY?.trim();
+  if (secret) return Promise.resolve(secret);
+  generatedKey ??= env.VAULT.get(env.VAULT.idFromName("keyring"))
+    .generatedKey()
+    .catch((err: unknown) => {
+      generatedKey = undefined;
+      throw err;
+    });
+  return generatedKey;
+}

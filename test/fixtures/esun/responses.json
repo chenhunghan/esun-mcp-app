@@ -1,0 +1,320 @@
+{
+ "POST /api/v1/User/Login": {
+  "json": {
+   "data": {
+    "token": "TOK123",
+    "ip": "1.2.3.4",
+    "nationalID": "A123456789",
+    "volumeUnitNot1000Mapping": {
+     "9999": 100
+    }
+   }
+  }
+ },
+ "GET /api/v1/trade/orderResult": {
+  "json": {
+   "data": {
+    "orderResults": [
+     {
+      "workdate": "20241231",
+      "orddate": "20241231",
+      "ordtime": "093015123",
+      "ordstatus": "2",
+      "ordno": "A0001",
+      "preordno": "00000",
+      "stockno": "2884",
+      "buysell": "B",
+      "apcode": "1",
+      "priceflag": "0",
+      "trade": "0",
+      "odprice": "30.50",
+      "orgqty": "2",
+      "matqty": "1",
+      "celqty": "0",
+      "celable": "1",
+      "errcode": "",
+      "errmsg": "",
+      "avgPrice": "30.45",
+      "bsFlag": "R",
+      "memo": "m1"
+     },
+     {
+      "workdate": "20241231",
+      "orddate": "20241231",
+      "ordtime": "133500000",
+      "ordstatus": "2",
+      "ordno": "A0002",
+      "preordno": "00000",
+      "stockno": "9999",
+      "buysell": "S",
+      "apcode": "5",
+      "priceflag": "0",
+      "trade": "0",
+      "odprice": "12.00",
+      "orgqty": "300",
+      "matqty": "0",
+      "celqty": "0",
+      "celable": "1",
+      "errcode": "",
+      "errmsg": "",
+      "avgPrice": "0",
+      "bsFlag": "R",
+      "memo": ""
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/v1/trade/orderResultHistory": {
+  "json": {
+   "data": {
+    "orderResultHistory": [
+     {
+      "ackDate": "20240115",
+      "ordDate": "20240115",
+      "ordTime": "093015123",
+      "etype": "1",
+      "ordNo": "A0001",
+      "stockNo": "2884",
+      "market": "1",
+      "buysell": "B",
+      "trade": "0",
+      "odPrice": "30.50",
+      "orgQty": "2",
+      "matQty": "1",
+      "celQty": "0",
+      "delStatus": "0",
+      "avgPrice": "30.45",
+      "bsFlag": "R",
+      "priceNew": "0",
+      "memo": "m"
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/v1/inventory/transactions": {
+  "json": {
+   "data": {
+    "matsums": [
+     {
+      "bs": "B",
+      "cDate": "20241231",
+      "cost": "30543",
+      "make": "0",
+      "makePer": "0",
+      "priceAvg": "30.50",
+      "priceQty": "30500",
+      "qty": "1000",
+      "recv": "0",
+      "stkNa": "FAKE",
+      "stkNo": "2884",
+      "stype": "H",
+      "tDate": "20241227",
+      "trade": "0",
+      "matdats": [
+       {
+        "bs": "B",
+        "cDate": "20241231",
+        "dbFee": "0",
+        "fee": "43",
+        "make": "0",
+        "makePer": "0",
+        "orderNo": "A0001",
+        "payn": "-30543",
+        "price": "30.50",
+        "priceQty": "30500",
+        "qty": "1000",
+        "sType": "H",
+        "stkNa": "FAKE",
+        "stkNo": "2884",
+        "tDate": "20241227",
+        "tax": "0",
+        "taxg": "0",
+        "trade": "0",
+        "memo": "m"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/v1/inventory/inventories": {
+  "json": {
+   "data": {
+    "stksums": [
+     {
+      "costQty": "1000",
+      "costSum": "30543",
+      "makeAPer": "1.2",
+      "makeASum": "357",
+      "priceAvg": "30.54",
+      "priceEvn": "30.63",
+      "priceMkt": "30.90",
+      "priceNow": "30.90",
+      "priceQtySum": "30500",
+      "qtyB": "0",
+      "qtyBm": "0",
+      "qtyC": "0",
+      "qtyL": "1000",
+      "qtyS": "0",
+      "qtySm": "0",
+      "recVaSum": "30900",
+      "stkNa": "FAKE",
+      "stkNo": "2884",
+      "stype": "H",
+      "trade": "0",
+      "valueMkt": "30900",
+      "valueNow": "30900",
+      "stkdats": [
+       {
+        "bs": "B",
+        "costr": "30543",
+        "fee": "43",
+        "makeA": "357",
+        "makeAPer": "1.2",
+        "ordno": "A0001",
+        "payn": "-30543",
+        "price": "30.50",
+        "priceEvn": "30.63",
+        "qty": "1000",
+        "qtyc": "0",
+        "qtyh": "1000",
+        "qtyr": "0",
+        "tDate": "20241227",
+        "tax": "0",
+        "taxg": "0",
+        "trade": "0",
+        "ttime": "093015",
+        "valueMkt": "30900",
+        "valueNow": "30900",
+        "memo": "m"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/v1/user/BankBalance": {
+  "json": {
+   "data": {
+    "availableBalance": 100000,
+    "exchangeBalance": 0,
+    "stockPreSaveAmount": 0,
+    "isLatestData": true,
+    "updatedAt": 1735600000
+   }
+  }
+ },
+ "GET /api/v1/user/TradeStatus": {
+  "json": {
+   "data": {
+    "tradeLimit": 1000000,
+    "marginLimit": 0,
+    "shortLimit": 0,
+    "dayTradeCode": "Y",
+    "marginCode": "0",
+    "shortCode": "0"
+   }
+  }
+ },
+ "GET /api/v1/util/MarketTime": {
+  "json": {
+   "data": {
+    "isTradingDay": true,
+    "lastTradingDay": "20241230",
+    "nextTradingDay": "20250102"
+   }
+  }
+ },
+ "GET /api/v1/util/machineTime": {
+  "json": {
+   "data": {
+    "time": "2024-12-31T09:30:15.123+08:00"
+   }
+  }
+ },
+ "GET /api/v1/inventory/settlements": {
+  "json": {
+   "data": {
+    "settlements": [
+     {
+      "cdate": "20241231",
+      "date": "20241227",
+      "price": "-30543"
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/v1/user/KeyInfo": {
+  "json": {
+   "data": {
+    "apiKey": "fakekey",
+    "apiKeyMemo": "memo",
+    "apiKeyName": "name",
+    "createdAt": {
+     "nanos": 0,
+     "seconds": 1735600000
+    },
+    "scope": "A",
+    "status": 1
+   }
+  }
+ },
+ "POST /api/v1/RealtimeUsage/SdkToken": {
+  "json": {
+   "provider": "PROV1",
+   "payload": "PAY1"
+  }
+ },
+ "POST /marketda/v1.0/auth/sdk-token": {
+  "json": {
+   "token": "MDTOKEN"
+  }
+ },
+ "POST /api/v1/trade/order": {
+  "json": {
+   "data": {
+    "ordDate": "20241231",
+    "ordTime": "093015123",
+    "ordType": "2",
+    "ordno": "A0001",
+    "retcode": "0000",
+    "retmsg": "OK",
+    "workDate": "20241231"
+   }
+  }
+ },
+ "POST /api/v1/trade/modifyVolume": {
+  "json": {
+   "data": {
+    "ordDate": "20241231",
+    "ordTime": "093020000",
+    "retcode": "0000",
+    "retmsg": "OK"
+   }
+  }
+ },
+ "POST /api/v1/trade/modifyPrice": {
+  "json": {
+   "data": {
+    "ordDate": "20241231",
+    "ordTime": "093025000",
+    "retcode": "0000",
+    "retmsg": "OK"
+   }
+  }
+ },
+ "*": {
+  "status": 404,
+  "json": {
+   "error": {
+    "code": "X404",
+    "message": "not in fake server"
+   }
+  }
+ }
+}

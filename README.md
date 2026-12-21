@@ -1,5 +1,48 @@
 # esun-mcp-app
 
-A remote MCP server for E.SUN Securities (玉山證券) trading and market data, for Muse, Claude, ChatGPT and other agents. Unofficial, not affiliated with E.SUN Securities.
+A remote MCP server for your E.SUN Securities (玉山證券) account, for Claude, ChatGPT, Muse and other agents. You run your own copy on Cloudflare. Ask your assistant about holdings, today's orders, fills, settlements and your bank balance, and let it prepare Taiwan stock limit orders that you approve.
 
-Work in progress. This repository is private while the SDK's protocol is researched (`research/`).
+Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
+
+> Work in progress. This repository is private while the protocol notes in `research/` are in it.
+
+## How it works
+
+- A Cloudflare Worker serves MCP at `https://<your-worker>/mcp`, behind OAuth: connecting an assistant asks for your PIN.
+- It speaks E.SUN's trading API directly, in TypeScript, the way E.SUN's official SDK 2.2.0 does (same requests, same signatures). No container, no Python, no native code.
+- One Durable Object keeps the E.SUN login, so every assistant shares one session within E.SUN's login limits. Another keeps your key sealed (AES-GCM), the order limits and the approvals.
+- Nothing is logged: not requests, not tool arguments, not answers.
+
+## Orders are always yours to confirm
+
+- Orders are off until you turn them on in Setup.
+- Limit orders only. Daily limit, per-order limit and actions per hour, which you set.
+- Your assistant only prepares an order. It runs after you confirm it: on this server's approval page with your PIN (every app), or, if you choose, in the chat for apps that can ask.
+- An order is sent at most once and never retried. If E.SUN's answer is lost, the server says so and asks you to check today's orders before trying again.
+
+## Deploy
+
+You need a Cloudflare account (the free plan should do; see below) and an E.SUN API key.
+
+1. Deploy to Cloudflare from this repository. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
+2. Open your Worker's address and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
+3. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
+
+Your copy keeps itself up to date with a daily GitHub workflow; if the Deploy button couldn't add it, the server tells your assistant the one link to click.
+
+### E.SUN's IP allowlist
+
+E.SUN binds each API key to the IP addresses you register. A Cloudflare Worker doesn't have a fixed outgoing address, so the key needs an allowlist that admits Cloudflare (E.SUN currently allows `0.0.0.0/0` for testing). Production use with a narrow allowlist needs a fixed-IP route, which isn't built yet.
+
+### Cloudflare plan
+
+Everything used (Workers, SQLite Durable Objects, KV) is on the free plan. The free plan limits CPU time to 10 ms per request; reading the certificate at setup takes about 2 ms, and signing an order is native WebCrypto. The Workers Paid plan ($5/month) removes that worry if you hit it.
+
+## Development
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars   # set OWNER_PIN
+npm run dev                      # ESUN_DEMO=1 in .dev.vars serves made-up data
+npm run check && npm run lint && npm test
+```

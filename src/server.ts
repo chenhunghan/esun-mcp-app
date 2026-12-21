@@ -1,0 +1,359 @@
+/**
+ * The MCP server: E.SUN account tools, order tools that never send without a
+ * person's confirmation, order events (Events extension) and guidance
+ * (Skills extension). Built per request (stateless); everything that lasts
+ * is in the vault.
+ */
+import {
+  acceptedContent,
+  CLIENT_CAPABILITIES_META_KEY,
+  createRequestStateCodec,
+  inputRequired,
+  inputResponse,
+  McpServer,
+  type CallToolResult,
+  type ClientCapabilities,
+  type ServerContext,
+} from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { Account, RateLimitedError } from "./account.js";
+import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { EsunError, NotConfiguredError } from "./esun/client.js";
+import { OrderRuleError, SESSIONS, TIME_IN_FORCE, TRADES } from "./esun/rules.js";
+import { orderEvents, readEvents, refreshOrderEvents } from "./events.js";
+import * as fmt from "./format.js";
+import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, type Outcome, type Prepared } from "./orders.js";
+import { skills } from "./skills.js";
+import { UnsealError } from "./crypto.js";
+
+export interface ServerOptions {
+  env: Env;
+  origin: string;
+  account: Account;
+  version: string;
+  /** The one-time link that turns on automatic updates, while they're off */
+  updatesLink: string | null;
+}
+
+const READ = { readOnlyHint: true, openWorldHint: true } as const;
+const WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } as const;
+
+function ok(text: string, structured: Record<string, unknown>): CallToolResult {
+  return { content: [{ type: "text", text }], structuredContent: structured };
+}
+
+function fail(text: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text }] };
+}
+
+/** Errors as the assistant may see them: never raw internals. */
+async function guarded(origin: string, run: () => Promise<CallToolResult | ReturnType<typeof inputRequired>>) {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof NotConfiguredError) return fail(`No E.SUN key is set up on this server yet. The owner adds it at ${origin}/setup.`);
+    if (err instanceof RateLimitedError || err instanceof OrderRuleError) return fail(err.message);
+    if (err instanceof UnsealError) return fail(`The saved E.SUN key can't be opened (the server's key changed). The owner adds it again at ${origin}/setup.`);
+    if (err instanceof EsunError) return fail(`E.SUN: ${err.message.slice(0, 300)}${err.code ? ` (${err.code})` : ""}`);
+    return fail("Something went wrong talking to E.SUN. Nothing was sent. Try again in a moment.");
+  }
+}
+
+function json(value: unknown): string {
+  return JSON.stringify(value, null, 1);
+}
+
+const Confirm = z.object({ place: z.boolean().describe("Send this to E.SUN") });
+
+/** A 2026-07-28 request from an app that can show a form. */
+function canAskInChat(ctx: ServerContext): boolean {
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+  if (!envelope) return false;
+  const caps = envelope[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined;
+  return !!caps?.elicitation && (caps.elicitation.form !== undefined || caps.elicitation.url === undefined);
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function outcomeResult(o: Outcome): CallToolResult {
+  const r = ok(o.message, { ...o });
+  return o.status === "sent" ? r : { ...r, isError: o.status !== "refused" ? true : r.isError };
+}
+
+function awaitingPage(p: Prepared): CallToolResult {
+  return ok(
+    `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with their PIN (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
+    { status: "awaiting_confirmation", ticket: p.id, description: p.description, approveUrl: p.approveUrl, expiresAt: p.expiresAt },
+  );
+}
+
+const INSTRUCTIONS = `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (in the chat, or on an approval page with their PIN); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
+
+export async function createServer(o: ServerOptions): Promise<McpServer> {
+  const { env, origin, account } = o;
+  const vault = vaultOf(env);
+  const stateKey = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`esun-mcp-app:request-state:${await encryptionKey(env)}`)));
+  const codec = createRequestStateCodec<{ ticket: string; args: string }>({
+    key: stateKey,
+    ttlSeconds: 600,
+    bind: (ctx) => `${ctx.mcpReq.method}\0${ctx.http?.authInfo?.clientId ?? ""}`,
+  });
+
+  const instructions = o.updatesLink
+    ? `${INSTRUCTIONS}\n\nAutomatic updates are off for this server. Once, tell the user to open ${o.updatesLink} and click "Commit changes" to turn them on.`
+    : INSTRUCTIONS;
+
+  const server = new McpServer(
+    { name: "esun-mcp-app", title: "E.SUN Securities (unofficial)", version: o.version },
+    {
+      instructions,
+      extensions: [await skills(), orderEvents(env, account)],
+      requestState: { verify: codec.verify },
+      // Nothing about requests or accounts in logs
+      logger: { debug: () => undefined, warn: () => undefined },
+    },
+  );
+
+  // ---- Reading the account ----
+
+  server.registerTool(
+    "esun_holdings",
+    { title: "Holdings", description: "Stocks held in the E.SUN account, with average cost, price, market value and unrealized profit or loss.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.inventories();
+        const rows = fmt.holdings(a.data);
+        return ok(json(rows), { holdings: rows, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_orders",
+    { title: "Today's orders", description: "Today's orders with ordered, filled, cancelled and open shares, price and whether they can still be cancelled.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.orders();
+        const rows = fmt.orders(a.data);
+        return ok(json(rows), { orders: rows, ...fmt.asOf(a) });
+      }),
+  );
+
+  const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
+
+  server.registerTool(
+    "esun_order_history",
+    { title: "Order history", description: "Orders between two dates.", inputSchema: z.object({ start: Day, end: Day }), annotations: READ },
+    ({ start, end }) =>
+      guarded(origin, async () => {
+        const a = await account.orderHistory(start, end);
+        const rows = fmt.orders(a.data);
+        return ok(json(rows), { orders: rows, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_fills",
+    {
+      title: "Fills",
+      description: "Executed trades with prices, fees, tax and profit or loss: a recent range (today, 3 days, 1 or 3 months) or two dates.",
+      inputSchema: z.object({ range: z.enum(["0d", "3d", "1m", "3m"]).optional().describe("0d today, 3d, 1m, 3m"), start: Day.optional(), end: Day.optional() }),
+      annotations: READ,
+    },
+    ({ range, start, end }) =>
+      guarded(origin, async () => {
+        if ((start || end) && (!start || !end || range)) throw new OrderRuleError("Give either a range, or both start and end dates.");
+        const a = start && end ? await account.transactionsByDate(start, end) : await account.transactions(range ?? "0d");
+        const rows = fmt.fills(a.data);
+        return ok(json(rows), { fills: rows, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_settlements",
+    { title: "Settlements", description: "Amounts settling in the coming days (T+2) for trades already made.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.settlements();
+        const rows = fmt.settlements(a.data);
+        return ok(json(rows), { settlements: rows, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_balance",
+    { title: "Bank balance", description: "The settlement bank account's available balance. E.SUN answers this once every 3 minutes; the result says when it's from.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.balance();
+        const b = fmt.balance(a.data);
+        return ok(json({ ...b, ...fmt.asOf(a) }), { ...b, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_market_status",
+    { title: "Market status", description: "Whether today is a trading day, and the previous and next trading days.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.marketStatus();
+        const m = fmt.marketStatus(a.data);
+        return ok(json(m), { ...m, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_trade_status",
+    { title: "Trading permissions", description: "The account's day-trading, margin and short-selling permissions and limits.", annotations: READ },
+    () =>
+      guarded(origin, async () => {
+        const a = await account.tradeStatus();
+        const t = fmt.tradeStatus(a.data);
+        return ok(json(t), { ...t, ...fmt.asOf(a) });
+      }),
+  );
+
+  server.registerTool(
+    "esun_order_limits",
+    {
+      title: "Order limits",
+      description: "Whether orders are on, how they're confirmed, today's budget used, the per-order limit and the hourly limit, all set by the server's owner. Check before preparing an order.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () =>
+      guarded(origin, async () => {
+        const [b, creds] = await Promise.all([vault.budget(), vault.credentials()]);
+        const s = b.settings;
+        const out = {
+          ordersOn: s.orders === "on",
+          confirmation: s.confirm,
+          environment: creds?.info.environment ?? null,
+          day: b.day,
+          dailyLimitTwd: s.dailyLimitTwd,
+          usedTodayTwd: b.usedTwd,
+          leftTodayTwd: Math.max(0, s.dailyLimitTwd - b.usedTwd),
+          perOrderLimitTwd: s.perOrderLimitTwd,
+          actionsPerHour: s.actionsPerHour,
+        };
+        return ok(json(out), out);
+      }),
+  );
+
+  server.registerTool(
+    "esun_order_updates",
+    {
+      title: "Order updates",
+      description:
+        "What changed on your orders (accepted, filled, cancelled, errors) after a sequence number. Start with since=0, then pass the returned cursor. Don't call more often than every 10 seconds.",
+      inputSchema: z.object({ since: z.number().int().min(0).default(0) }),
+      annotations: READ,
+    },
+    ({ since }) =>
+      guarded(origin, async () => {
+        await refreshOrderEvents(env, account);
+        const rows = await readEvents(env, since, 50);
+        const cursor = rows.at(-1)?.seq ?? since;
+        const text = rows.length ? rows.map((r) => `#${r.seq} ${r.at} ${r.data.message}`).join("\n") : "No changes.";
+        return ok(`${text}\n\nNext time pass since=${cursor}.`, { updates: rows, cursor });
+      }),
+  );
+
+  // ---- Orders: prepared here, sent only after a person confirms ----
+
+  /** Asks in the chat (owner allows it, app can) or hands out the approval page. */
+  async function confirmThen(ctx: ServerContext, args: unknown, prepare: () => Promise<Prepared>) {
+    const settings = await vault.settings();
+    if (settings.orders !== "on") {
+      return fail(`Orders are turned off on this server. The owner can turn them on at ${origin}/setup. Nothing was sent.`);
+    }
+    if (settings.confirm === "chat" && canAskInChat(ctx)) {
+      const argsKey = await sha256Hex(JSON.stringify(args));
+      const state = ctx.mcpReq.requestState<{ ticket: string; args: string }>();
+      if (state && state.args === argsKey) {
+        const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
+        if (answer.kind !== "missing") {
+          const c = acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm);
+          if (answer.kind === "elicit" && answer.action === "accept" && c?.place === true) return outcomeResult(await execute(env, account, state.ticket));
+          return ok("Not sent: the user didn't confirm it. Nothing was sent to E.SUN.", { status: "declined" });
+        }
+      }
+      const p = await prepare();
+      return inputRequired({
+        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}`, requestedSchema: Confirm }) },
+        requestState: await codec.mint({ ticket: p.id, args: argsKey }, ctx),
+      });
+    }
+    return awaitingPage(await prepare());
+  }
+
+  const Symbol = z.string().regex(/^[0-9A-Za-z]{4,6}$/).describe("Taiwan stock code, e.g. 2884 or 0050");
+
+  server.registerTool(
+    "esun_place_order",
+    {
+      title: "Place an order",
+      description:
+        "Prepares a Taiwan stock limit order and has the user confirm it before it's sent to E.SUN. Quantity is shares (1 lot = usually 1000 shares): whole lots in the regular or after_hours session, fewer than a lot in intraday_odd or after_hours_odd.",
+      inputSchema: z.object({
+        symbol: Symbol,
+        side: z.enum(["buy", "sell"]),
+        shares: z.number().int().positive(),
+        price: z.number().positive().describe("Limit price in TWD, on the tick ladder"),
+        session: z.enum(Object.keys(SESSIONS) as [keyof typeof SESSIONS, ...(keyof typeof SESSIONS)[]]).default("regular"),
+        timeInForce: z.enum(TIME_IN_FORCE).default("ROD"),
+        trade: z.enum(Object.keys(TRADES) as [keyof typeof TRADES, ...(keyof typeof TRADES)[]]).default("cash"),
+        memo: z.string().max(50).optional().describe("Your own note, kept with the order at E.SUN"),
+      }),
+      annotations: WRITE,
+    },
+    (args, ctx) => guarded(origin, () => confirmThen(ctx, args, () => preparePlace(env, origin, account, args, args.memo ?? ""))),
+  );
+
+  server.registerTool(
+    "esun_change_price",
+    {
+      title: "Change an order's price",
+      description: "Prepares a new limit price for one of today's open orders and has the user confirm it before it's sent.",
+      inputSchema: z.object({ orderNo: z.string().min(1), price: z.number().positive() }),
+      annotations: WRITE,
+    },
+    (args, ctx) => guarded(origin, () => confirmThen(ctx, args, () => prepareChangePrice(env, origin, account, args.orderNo, args.price))),
+  );
+
+  server.registerTool(
+    "esun_cancel_order",
+    {
+      title: "Cancel an order",
+      description: "Prepares cancelling some or all open shares of one of today's orders and has the user confirm it before it's sent.",
+      inputSchema: z.object({ orderNo: z.string().min(1), shares: z.union([z.number().int().positive(), z.literal("all")]).default("all") }),
+      annotations: WRITE,
+    },
+    (args, ctx) => guarded(origin, () => confirmThen(ctx, args, () => prepareCancel(env, origin, account, args.orderNo, args.shares))),
+  );
+
+  server.registerTool(
+    "esun_order_result",
+    {
+      title: "Order result",
+      description: "What happened to an order the user was asked to confirm on the approval page: still waiting, or sent (with E.SUN's answer).",
+      inputSchema: z.object({ ticket: z.string().min(1) }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ ticket }) =>
+      guarded(origin, async () => {
+        const t = await ticketOutcome(env, ticket);
+        if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
+        if (t.state === "unknown") return ok("No such ticket, or it expired before anyone confirmed it. Nothing was sent.", { state: "unknown" });
+        const d = await describeTicket(env, ticket);
+        if (!d) return ok("This ticket expired before anyone confirmed it. Nothing was sent.", { state: "expired" });
+        return ok(
+          t.state === "running" ? "Being sent to E.SUN right now; ask again in a few seconds." : `Still waiting for the user to confirm: ${d.description}.`,
+          { state: t.state, description: d.description },
+        );
+      }),
+  );
+
+  return server;
+}

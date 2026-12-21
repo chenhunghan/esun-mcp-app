@@ -1,0 +1,4 @@
+serial=80112233445566778899
+notBefore=Dec 21 14:35:03 2026 GMT
+notAfter=Dec 21 14:35:03 2066 GMT
+subject=CN=王小明-00-00,O=FakeCA,C=TW

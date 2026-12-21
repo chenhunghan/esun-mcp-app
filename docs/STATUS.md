@@ -44,7 +44,8 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
 
   Decide after the probe and a deployed test.
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
-- **Releasing:** release-please will open a release PR on `main`. Merge it only when a deployable version is wanted: deployed copies update from its tags.
+- **Releasing:** release PR [#1](https://github.com/chenhunghan/esun-mcp-app/pull/1) (0.1.0) is open. Merge it only when a deployable version is wanted: deployed copies update from its tags.
+- **Updater scripts in TypeScript?** `scripts/update-*.mjs` and `merge-wrangler.mjs` are still JavaScript (copied plumbing). Not decided whether to convert them.
 - **Making the repo public:** remove `research/` first. Tests already use `test/fixtures/` only.
 
 ## Done

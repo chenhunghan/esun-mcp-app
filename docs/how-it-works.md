@@ -1,0 +1,302 @@
+# How it works: from your assistant to E.SUN
+
+There are two separate trust boundaries, each with its own credentials:
+
+1. **Your assistant → this server.** Standard MCP OAuth. The only secret you type is this server's PIN (`OWNER_PIN`). Assistants never see your E.SUN key, password or certificate.
+2. **This server → E.SUN.** The server uses your E.SUN key the way E.SUN's official SDK 2.2.0 does: it logs in, signs every request, and signs every order with your certificate.
+
+```mermaid
+flowchart LR
+  A[Assistant<br/>Claude, ChatGPT, Muse] -- "OAuth bearer token" --> W[Worker<br/>/mcp]
+  B[Your browser] -- "PIN" --> W
+  W --> V[(EsunVault<br/>sealed key, limits,<br/>tickets, events)]
+  W --> S[EsunSession<br/>the one E.SUN login]
+  W --> T[EsunStream<br/>order stream]
+  S -- "HMAC-signed HTTPS,<br/>certificate-signed orders" --> E[E.SUN trading API]
+  S -- "market-data token" --> F[Fugle MarketData API]
+  T -- "WebSocket" --> E
+```
+
+Every request goes through the Worker. The Worker keeps no state between requests. State lives in three Durable Objects, one instance of each (named `owner`):
+- `EsunVault`: sealed credentials, settings, limits, order tickets and events.
+- `EsunSession`: the E.SUN login.
+- `EsunStream`: E.SUN's order WebSocket.
+
+The sections follow the order you'd meet them in: connect an app, set up the key, read the account, place an order, then market data and the order stream.
+
+## 1. Connecting an app (once per app)
+
+`@cloudflare/workers-oauth-provider` runs the OAuth 2.1 endpoints.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant A as Assistant app
+  participant W as Worker (OAuth provider)
+  participant V as EsunVault
+  participant KV as OAUTH_KV
+
+  A->>W: GET /mcp (no token)
+  W-->>A: 401 + where to authorize
+  A->>W: POST /register (or a client ID metadata document URL)
+  W-->>A: client_id
+  A->>You: opens /authorize?client_id…&code_challenge… (PKCE)
+  You->>W: GET /authorize
+  W->>V: rate limit: 20 starts per 15 min per network
+  W-->>You: page: "APP wants access, returns to HOST"<br/>pending request sealed into the form (15 min)
+  You->>W: POST PIN
+  W->>V: PIN lockout check (5 wrong / 15 min per network, 20 / day)
+  W->>KV: grant for user "owner", one-time code
+  W-->>You: redirect to the app with ?code=…
+  A->>W: POST /token (code + code_verifier)
+  W->>KV: access token (1 h) + refresh token (30 days idle)
+  W-->>A: tokens
+```
+
+- **Registering:** dynamic client registration is limited to 5 an hour per address and 10 an hour overall.
+- **The app's name:** only a metadata-document domain is shown as verified. A registered name is whatever the app claimed, so the page also shows where the app will return to.
+- **Before the PIN:** nothing is stored before the PIN is right. The pending request travels sealed in the form.
+- **The PIN:**
+  - Every form that takes a PIN must come from this server's own page (the `Origin` header is checked).
+  - The lockout counts per network address, stored only as a hash.
+  - Setting a new `OWNER_PIN` in Cloudflare lifts the lockout.
+- **Expiry:** each refresh extends the grant by 30 days, so an app you stop using drops off after 30 days of disuse.
+- **Audience:** tokens are bound to this server's `/mcp` URL.
+
+### Every MCP request after that
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant app
+  participant W as Worker
+  participant KV as OAUTH_KV
+  participant M as MCP server (built per request)
+
+  A->>W: POST /mcp, Authorization: Bearer …
+  W->>KV: look up the token
+  alt missing, expired or revoked
+    W-->>A: 401 (the app refreshes or reconnects)
+  else valid
+    W->>M: request + the app's client ID
+    M-->>A: tool result (or an event stream)
+  end
+```
+
+The MCP handler (`@modelcontextprotocol/server` 2.6.0, `createMcpHandler`) serves both the 2025 and 2026-07-28 protocol versions.
+
+## 2. Setting up the E.SUN key (`/setup`)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant W as Worker (/setup)
+  participant V as EsunVault
+  participant S as EsunSession
+  participant E as E.SUN API
+
+  You->>W: PIN
+  W-->>You: cookie: sealed, HttpOnly, SameSite=Strict,<br/>Path=/setup, 15 minutes
+  You->>W: config.ini, E.SUN password, .p12, certificate password
+  W->>W: check: entry URL is one of E.SUN's two API hosts
+  W->>W: decrypt the .p12 (legacy RC2/3DES) → RSA key + certificate<br/>refuse an expired certificate
+  W->>V: store {entry, key, secret, account, password,<br/>private key, certificate, CN}, sealed with AES-GCM
+  Note over W: the certificate password and the .p12 are not kept
+  W->>S: reconfigure (drop any old login)
+  You->>W: "Test connection"
+  W->>S: read something
+  S->>E: login, then a signed read
+  W-->>You: ✓ or the error, in words
+```
+
+**What seals the data:** the `TOKEN_ENCRYPTION_KEY` secret. If that isn't set, the server uses a key it generated once and keeps in a separate `EsunVault` instance named `keyring`.
+
+The same page sets the order limits, turns orders on or off, chooses how orders are confirmed (page or chat), and removes the key.
+
+## 3. Reading the account (`EsunSession`)
+
+One Durable Object holds the one E.SUN login for every assistant and request. E.SUN allows 10 logins a minute and 300 a day.
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant W as Worker
+  participant V as EsunVault
+  participant S as EsunSession
+  participant E as E.SUN API
+
+  A->>W: tools/call esun_holdings
+  W->>V: cached copy fresh enough? (holdings: 30 s)
+  alt fresh
+    W-->>A: cached answer, with its time
+  else not fresh
+    W->>V: rate limit (holdings: 10 / min)
+    W->>S: call("inventories")
+    alt no login yet, or older than 12 hours
+      S->>E: POST /User/Login {account, password}, key header
+      E-->>S: token, national ID, IP, lot-size table
+      Note over S: login kept sealed in its own storage
+    end
+    S->>E: GET /inventory/inventories<br/>Bearer token + key, timestamp, nonce, signature
+    alt 401 or 403
+      S->>E: log in again, retry once
+    end
+    E-->>S: {"data": …}
+    S-->>W: converted the way the SDK converts it
+    W->>V: cache it
+    W-->>A: holdings
+  end
+```
+
+- **Logins:**
+  - Requests that arrive together share one login.
+  - The server allows itself at most 8 logins a minute and 200 a day.
+  - The login survives the object being evicted.
+- **The signature on every request except login:**
+  - `hex(HMAC-SHA256(apiSecret, apiKey + timestamp + nonce + path + body))`.
+  - The timestamp is in Unix seconds, the nonce is 10 random letters and digits, and the path excludes the query string.
+  - The headers match the SDK's, in the SDK's order (`vendor`, `platform`, `sdk_type`, `sdk_version`).
+- **Cache and limits for each read:** set in `src/account.ts` and kept below E.SUN's own limits. The bank balance, for example, can be read once every 3 minutes, so in between you get the cached copy and its time.
+- **Conversion:** `src/esun/convert.ts` renames fields, reproduces the SDK's single-precision number quirks, and converts between lots and shares.
+
+## 4. Placing an order
+
+An assistant can only *prepare* an order. It reaches E.SUN only after a person confirms that exact ticket.
+
+### 4a. Preparing the ticket
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant W as Worker
+  participant V as EsunVault
+
+  A->>W: tools/call esun_place_order {symbol, side, price, shares}
+  W->>W: orders on? limit order? tick size, lots, session,<br/>today's limit band (from market data)
+  W->>V: within per-order, daily and hourly limits?
+  W->>V: store ticket (sealed, 10 minutes, runs once)
+  W-->>A: "Buy 1,000 2330 at 30.45 …" + /approve/TICKET link<br/>(or the in-chat question, 4c)
+```
+
+### 4b. Confirming on the approval page (the default, works in every app)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant W as Worker (/approve)
+  participant V as EsunVault
+  participant S as EsunSession
+  participant E as E.SUN API
+
+  You->>W: open /approve/TICKET
+  W-->>You: the order in words + PIN field
+  You->>W: PIN
+  W->>V: PIN lockout check
+  W->>V: take the ticket (gone after this) + book the amount
+  W->>S: call("placeOrder", order)
+  S->>S: certificate CN starts with the national ID from login?
+  S->>S: plaintext = FAJ_S__…_TAIPEI-TIME_LOGIN-IP (19 fields)
+  S->>S: CMS SignedData over UTF-16LE text<br/>SHA-1 + RSA with your certificate's key
+  S->>E: POST /trade/order {memo, plaintext, signature} + HMAC headers
+  alt order number back
+    E-->>S: order number
+    S-->>You: "Sent", with the order number
+  else E.SUN refused it (error body)
+    E-->>S: error code
+    S-->>You: "E.SUN refused it: …" and the amount is released
+  else 401 before E.SUN read the order
+    S->>E: log in again, send once more
+  else timeout, connection lost, 5xx, unreadable answer
+    S-->>You: "Unconfirmed: check today's orders before trying again"<br/>the amount stays booked
+  end
+```
+
+### 4c. Confirming in the chat (opt-in, only for apps on the 2026-07-28 protocol that can ask the user)
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant A as Assistant app
+  participant W as Worker
+
+  A->>W: tools/call esun_place_order
+  W-->>A: input required: "Send this to E.SUN? (order in words)"<br/>+ signed request state (10 min, bound to the tool and this app)
+  A->>You: shows the question
+  You->>A: Yes
+  A->>W: tools/call again, with your answer + the request state
+  W->>W: verify the state<br/>then 4b from step 5
+  W-->>A: sent / refused / unconfirmed
+```
+
+The assistant can't answer for you: the answer comes from the app's own prompt to you, and the ticket still runs only once.
+
+Changing a price (`/trade/modifyPrice`) and cancelling (`/trade/modifyVolume`) follow the same steps, signed with the original order's fields.
+
+## 5. Market data (quotes, candles, limit band)
+
+E.SUN's key also unlocks Fugle's market data. The server gets a token the way E.SUN's market-data SDK does. No Fugle account is involved.
+
+```mermaid
+sequenceDiagram
+  participant W as Worker
+  participant S as EsunSession
+  participant E as E.SUN API
+  participant F as Fugle API
+
+  W->>S: marketDataToken()
+  alt no token, or older than 6 hours
+    S->>E: POST /RealtimeUsage/SdkToken, sdk_type: marketdata (HMAC-signed)
+    E-->>S: {provider, payload}
+    S->>F: POST /marketdata/v1.0/auth/sdk-token {provider, payload}
+    F-->>S: {token}
+    Note over S: token kept sealed
+  end
+  S-->>W: token
+  W->>F: GET /marketdata/v1.0/stock/intraday/quote/2330<br/>X-SDK-TOKEN: token
+  F-->>W: quote
+```
+
+The server limits its own calls to 500 a minute for intraday data and 50 a minute for history.
+
+## 6. Order updates (`EsunStream`)
+
+```mermaid
+sequenceDiagram
+  participant W as Worker
+  participant T as EsunStream
+  participant S as EsunSession
+  participant E as E.SUN
+  participant V as EsunVault
+  participant A as Assistant
+
+  W->>T: wake (an order was sent, or an app is watching)
+  alt Taipei weekday 08:30–15:05 and orders are live
+    T->>S: streamUrl()
+    T->>E: WebSocket wss://…/ws?token=LOGIN-TOKEN
+    loop while orders are live
+      E-->>T: order / fill frames
+      T->>S: re-read today's orders (after a short pause)
+      T->>V: compare with the last copy, record changes as events
+      V-->>A: MCP Events notification / esun_order_updates
+    end
+    T->>E: close
+  else otherwise
+    T->>T: sleep until an alarm or the next wake
+  end
+```
+
+- **Orders are live when:** an order was sent in the last 15 minutes, or today's orders still have open shares in a session that is trading.
+- **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
+- **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first.
+
+## What's not verified yet
+
+Everything above is tested against a fake E.SUN built from captured SDK traffic, not the real service. `docs/STATUS.md` lists what the first simulation run (`npm run probe`) will confirm, including:
+- how long a login token lasts;
+- what rejections look like;
+- whether E.SUN checks the IP inside signed orders;
+- the real format of the stream's messages.
+
+The wire protocol itself is in `research/protocol.md`.

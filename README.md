@@ -13,6 +13,8 @@ Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Tradi
 - One Durable Object keeps the E.SUN login, so every assistant shares one session within E.SUN's login limits. Another keeps your key sealed (AES-GCM), the order limits and the approvals.
 - Nothing is logged: not requests, not tool arguments, not answers.
 
+Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.md).
+
 ## Orders are always yours to confirm
 
 - Orders are off until you turn them on in Setup.

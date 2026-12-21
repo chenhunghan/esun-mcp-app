@@ -2,7 +2,7 @@
 
 A self-hosted remote MCP server for an E.SUN Securities (玉山證券) brokerage account, deployed as a Cloudflare Worker (Deploy-to-Cloudflare button plus a self-updating workflow). Used by Muse running in the cloud, Claude, ChatGPT and other agents. Unofficial.
 
-Read `docs/STATUS.md` first: what's done, what's unverified, what's next.
+Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/how-it-works.md` walks through OAuth, setup, reads, orders, market data and the stream with sequence diagrams; keep it in step when those flows change.
 
 ## Architecture
 

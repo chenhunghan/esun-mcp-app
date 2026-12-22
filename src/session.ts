@@ -291,16 +291,16 @@ export class EsunSession extends DurableObject<Env> {
       }
       case "placeOrder": {
         const [order, memo] = args as [OrderObject, string];
-        return convert.placeOrderResponse(data(await this.write("/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s.ip), { memo: memo ?? "" })));
+        return convert.placeOrderResponse(data(await this.write("/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s), { memo: memo ?? "" })));
       }
       case "modifyPrice": {
         const [ref, change] = args as [OrderRef, { price: number } | { priceFlag: PriceFlag }];
-        return convert.replaceOrderResponse(data(await this.write("/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s.ip))));
+        return convert.replaceOrderResponse(data(await this.write("/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s))));
       }
       case "cancelQuantity": {
         const [ref, quantity] = args as [OrderRef, number];
         if (!Number.isInteger(quantity) || quantity < 0) throw new EsunError("Cancel quantity must be a whole number", "O00006");
-        return convert.replaceOrderResponse(data(await this.write("/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s.ip))));
+        return convert.replaceOrderResponse(data(await this.write("/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s))));
       }
       default:
         throw new EsunError("Unknown call");

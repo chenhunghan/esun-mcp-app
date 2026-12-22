@@ -7,13 +7,16 @@ import { Account } from "./account.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, NotConfiguredError } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
 
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
+
+/** ordStatus of an order placed outside trading hours, waiting for the next session */
+const PRE_ORDER = "1";
 
 export type Ticket =
   | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string }
@@ -61,7 +64,7 @@ export async function preparePlace(env: Env, origin: string, account: Account, r
 }
 
 async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
-  const o = (await account.orders(true)).data.find((r) => r.ordNo === orderNo);
+  const o = (await account.orders(true)).data.find((r) => orderNumber(r) === orderNo);
   if (!o) throw new EsunError(`No order ${orderNo} today.`);
   return o;
 }
@@ -70,6 +73,7 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   const o = await findOrder(account, orderNo);
   const unit = await account.volumePerUnit(o.stockNo);
   if (o.celable !== "1" || openShares(o) === 0) throw new EsunError(`Order ${orderNo} can't be changed any more.`);
+  if (o.ordStatus === PRE_ORDER) throw new EsunError(`Order ${orderNo} is a pre-order, and E.SUN doesn't change those. Cancel it and place a new one.`, "AG00006");
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
   await checkLimitBand(env, o.stockNo, price);
@@ -123,7 +127,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
   try {
     if (ticket.kind === "place") {
       const r = await account.client.placeOrder(ticket.order, ticket.memo);
-      outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. Order number ${r.ordNo}.`, orderNo: r.ordNo };
+      outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. ${r.ordNo ? `Order number ${r.ordNo}.` : "Its number is in today's orders."}`, ...(r.ordNo && { orderNo: r.ordNo }) };
     } else if (ticket.kind === "change_price") {
       await account.client.modifyPrice(ticket.ref, { price: ticket.price });
       outcome = { status: "sent", message: `E.SUN accepted the change: ${ticket.description}.`, orderNo: ticket.ref.ordNo };

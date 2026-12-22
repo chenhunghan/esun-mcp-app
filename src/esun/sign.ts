@@ -36,27 +36,34 @@ export function orderTime(now: number): string {
   return `${t.getUTCFullYear()}${p(t.getUTCMonth() + 1)}${p(t.getUTCDate())}${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}${p(t.getUTCMilliseconds(), 3)}`;
 }
 
-/** The fields are joined with "_" unescaped, so none may contain one. */
-function join(fields: string[]): string {
-  if (fields.some((f) => f.includes("_"))) throw new Error("An order field contains '_'");
-  return ["FAJ", "S", "", ...fields].join("_");
+/** What the login answer adds to every signed order */
+export interface OrderSender {
+  acct: string;
+  ip: string;
 }
 
-export function newOrderPlaintext(o: OrderObject, time: string, ip: string): string {
-  return join(["0", "0", "N", o.apCode, o.trade, o.buySell, o.stockNo, o.quantity, "0", o.priceFlag, o.price, "0", o.bsFlag, "0", time, ip]);
+/** The fields are joined with "_" unescaped, so none may contain one. */
+function join(from: OrderSender, order: string[], time: string): string {
+  const fields = [from.acct, ...order, time, from.ip];
+  if (fields.some((f) => f.includes("_"))) throw new Error("An order field contains '_'");
+  return ["FAJ", "S", ...fields].join("_");
+}
+
+export function newOrderPlaintext(o: OrderObject, time: string, from: OrderSender): string {
+  return join(from, ["0", "0", "N", o.apCode, o.trade, o.buySell, o.stockNo, o.quantity, "0", o.priceFlag, o.price, "0", o.bsFlag, "0"], time);
 }
 
 /** cancel: units to cancel (lots, or shares for odd lots); 0 cancels the whole order */
-export function cancelPlaintext(o: OrderRef, cancel: number, time: string, ip: string): string {
-  return join([o.workDate, o.ordStatus, cancel === 0 ? "D" : "C", o.apCode, o.trade, o.buySell, o.stockNo, String(o.orgQty), String(cancel), o.priceFlag, String(o.odPrice), "0", o.bsFlag, o.ordNo, time, ip]);
+export function cancelPlaintext(o: OrderRef, cancel: number, time: string, from: OrderSender): string {
+  return join(from, [o.workDate, o.ordStatus, cancel === 0 ? "D" : "C", o.apCode, o.trade, o.buySell, o.stockNo, String(o.orgQty), String(cancel), o.priceFlag, String(o.odPrice), "0", o.bsFlag, o.ordNo], time);
 }
 
 /** A new limit price, or a new price flag with the order's price kept */
-export function changePricePlaintext(o: OrderRef, change: { price: number } | { priceFlag: string }, time: string, ip: string): string {
+export function changePricePlaintext(o: OrderRef, change: { price: number } | { priceFlag: string }, time: string, from: OrderSender): string {
   const flag = "priceFlag" in change ? change.priceFlag : o.priceFlag;
   // String(31) is "31", matching the SDK's Rust f64 formatting
   const price = "price" in change ? String(change.price) : String(o.odPrice);
-  return join([o.workDate, o.ordStatus, "P", o.apCode, o.trade, o.buySell, o.stockNo, String(o.orgQty), "0", flag, String(o.odPrice), price, o.bsFlag, o.ordNo, time, ip]);
+  return join(from, [o.workDate, o.ordStatus, "P", o.apCode, o.trade, o.buySell, o.stockNo, String(o.orgQty), "0", flag, String(o.odPrice), price, o.bsFlag, o.ordNo], time);
 }
 
 function utf16le(s: string): Uint8Array {

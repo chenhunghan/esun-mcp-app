@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cancelPlaintext, changePricePlaintext, importSigningKey, makeNonce, newOrderPlaintext, orderTime, requestSignature, signPlaintext } from "../src/esun/sign.js";
-import type { OrderObject, OrderRef } from "../src/esun/types.js";
-import { BASE, headers, pemToDer, requests, sdkResults } from "./support/esun-vectors.js";
+import { toOrderRef } from "../src/esun/rules.js";
+import type { OrderObject, OrderRef, OrderResult } from "../src/esun/types.js";
+import { accountOrders, BASE, headers, pemToDer, requests, sdkResults } from "./support/esun-vectors.js";
 
 describe("request signatures", () => {
   it("match every signed request the official SDK sent", async () => {
@@ -28,22 +29,35 @@ describe("order signatures", () => {
     orderRequests.forEach((r, i) => {
       const body = JSON.parse(r.bodyUtf8) as { plaintext: string };
       const parts = body.plaintext.split("_");
-      const [time, ip] = [parts[17]!, parts[18]!];
+      const [time, from] = [parts[17]!, { acct: parts[2]!, ip: parts[18]! }];
       const c = orderCalls[i]!;
       const expected =
         c.call === "order"
-          ? newOrderPlaintext(c.args[0] as OrderObject, time, ip)
+          ? newOrderPlaintext(c.args[0] as OrderObject, time, from)
           : c.call === "modifyVolume"
-            ? cancelPlaintext(c.args[0] as OrderRef, c.args[1] as number, time, ip)
-            : changePricePlaintext(c.args[0] as OrderRef, c.args[1] != null ? { price: c.args[1] as number } : { priceFlag: c.args[2] as string }, time, ip);
+            ? cancelPlaintext(c.args[0] as OrderRef, c.args[1] as number, time, from)
+            : changePricePlaintext(c.args[0] as OrderRef, c.args[1] != null ? { price: c.args[1] as number } : { priceFlag: c.args[2] as string }, time, from);
       expect(expected, c.call).toBe(body.plaintext);
     });
+  });
+
+  it("carry the account number from the login, and a pre-order's own number", () => {
+    const from = { acct: "99900001111", ip: "1.2.3.4" };
+    const sent = accountOrders.map((r) => (JSON.parse(r.bodyUtf8) as { plaintext: string }).plaintext);
+    const time = (p: string) => p.split("_")[17]!;
+    const buy: OrderObject = { apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "36", bsFlag: "R" };
+    expect(newOrderPlaintext(buy, time(sent[0]!), from)).toBe(sent[0]);
+    const placed = { workDate: "20241231", ordStatus: "1", ordNo: "", preOrdNo: "P0000123", stockNo: "2884", buySell: "B", apCode: "1", priceFlag: "0", trade: "0", odPrice: 36, orgQty: 1, orgQtyShare: 1000, bsFlag: "R" } as OrderResult;
+    expect(cancelPlaintext(toOrderRef(placed), 0, time(sent[1]!), from)).toBe(sent[1]);
+    expect(cancelPlaintext(toOrderRef(placed), 1, time(sent[2]!), from)).toBe(sent[2]);
+    expect(changePricePlaintext(toOrderRef(placed), { price: 36.5 }, time(sent[3]!), from)).toBe(sent[3]);
+    expect(cancelPlaintext(toOrderRef({ ...placed, ordStatus: "2", ordNo: "A0009" }), 0, time(sent[4]!), from)).toBe(sent[4]);
   });
 
   it("are the SDK's bytes exactly", async () => {
     const key = await importSigningKey(pemToDer("key.pem"));
     const cert = pemToDer("cert.pem");
-    for (const r of orderRequests) {
+    for (const r of [...orderRequests, ...accountOrders]) {
       const body = JSON.parse(r.bodyUtf8) as { plaintext: string; signature: string };
       expect(await signPlaintext(body.plaintext, key, cert), r.path).toBe(body.signature);
     }
@@ -56,6 +70,6 @@ describe("order signatures", () => {
 
   it("refuse a field that would shift the others", () => {
     const o: OrderObject = { apCode: "1", trade: "0", buySell: "B", stockNo: "28_4", quantity: "1", priceFlag: "0", price: "30", bsFlag: "R" };
-    expect(() => newOrderPlaintext(o, "20241231093015123", "1.2.3.4")).toThrow(/_/);
+    expect(() => newOrderPlaintext(o, "20241231093015123", { acct: "", ip: "1.2.3.4" })).toThrow(/_/);
   });
 });

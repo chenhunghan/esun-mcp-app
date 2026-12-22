@@ -167,6 +167,14 @@ describe("the E.SUN session", () => {
     expect(body.signature.length).toBeGreaterThan(500);
   });
 
+  it("signs orders with the account number E.SUN gives at login", async () => {
+    const { client } = await setup();
+    esun.overrides.set("/User/Login", () => Response.json({ data: { token: "TOK123", ip: "1.2.3.4", nationalID: "A123456789", acct: "99900001111" } }));
+    await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "36", bsFlag: "R" }, "");
+    const sent = esun.calls.find((c) => c.path === "/trade/order")!;
+    expect((JSON.parse(sent.body!) as { plaintext: string }).plaintext).toMatch(/^FAJ_S_99900001111_0_0_N_/);
+  });
+
   it("won't sign with a certificate of another person", async () => {
     const { client } = await setup({ ...CREDS, certificateCN: "B987654321" });
     await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "")).rejects.toMatchObject({

@@ -1,12 +1,14 @@
-# Status (2026-12-21)
+# Status (2026-12-22)
 
-On `main` in the private repo. Type check, lint, 391 tests and the TLA-ts models (`npm run verify`) pass, and the deploy dry run is clean. Nothing has talked to the real E.SUN or Fugle yet.
+On `main` in the private repo. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
 ## Waiting on
 
-The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement on the key site). Approval takes 1–3 business days, by email "【玉山證券】交易 API 申請完成通知". The key site refuses logins over a VPN: turn the VPN off.
+E.SUN approved API access on 2026-12-22, and accepted the simulation order (placed with E.SUN's own Node SDK) the same day, so a production key can be created. The key site refuses logins over a VPN: turn the VPN off.
 
-## When the approval email arrives (the owner does this; never paste secrets into chat)
+Our own client's first order was refused with `AW00001: Parameter error`: the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it. Fixed, and still to be confirmed with another probe run.
+
+## Running the probe (the owner does this; never paste secrets into chat)
 
 1. Log in to https://esuntradingapi.esunsec.com.tw/keys/ and download:
    - **匯出憑證**: the certificate, `ID_DATE.p12`. It's encrypted with the certificate password chosen when applying.
@@ -17,7 +19,7 @@ The owner applied for E.SUN API access on 2026-12-21 (certificate and agreement 
    ```sh
    npm run probe -- --ini <path to the .ini> --p12 <path to the .p12> --stream 120 --order 2884@<a valid price>
    ```
-   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. Each step asks for `yes` first. E.SUN requires one simulation order before it issues a production key, and simulated orders never fill.
+   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. E.SUN requires one simulation order before it issues a production key, and simulated orders never fill.
    - Pick a price inside today's limit band on a 0.05 tick for 2884; any price shows whether E.SUN accepts our signatures.
    - The summary and `probe-report.json` hold only field names, types and value patterns, so they can be pasted into the chat.
 4. Then try the real server locally:

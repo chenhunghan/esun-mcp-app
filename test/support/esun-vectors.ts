@@ -18,6 +18,8 @@ export interface SdkResult {
 const lines = (f: string) => readFileSync(`test/fixtures/esun/${f}`, "utf8").trim().split("\n").map((l) => JSON.parse(l) as unknown);
 
 export const requests = lines("requests.jsonl") as CapturedRequest[];
+/** Orders the SDK signed after a login answer with an account number (acct), as the real E.SUN sends */
+export const accountOrders = lines("account-orders.jsonl") as CapturedRequest[];
 export const sdkResults = lines("sdk-results.jsonl") as SdkResult[];
 
 export function headers(r: CapturedRequest): Record<string, string> {

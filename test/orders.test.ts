@@ -223,3 +223,38 @@ describe("a price change", () => {
     expect((await owner.budget()).usedTwd).toBe(25_000);
   });
 });
+
+describe("a pre-order (placed outside trading hours)", () => {
+  async function withPreOrder() {
+    const t = await setup();
+    await t.client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "2", priceFlag: "0", price: "25", bsFlag: "R" });
+    Object.assign(t.client.placed[0]!, { ordNo: "", preOrdNo: "P0000123", ordStatus: "1" });
+    return t;
+  }
+
+  it("is found and cancelled by its pre-order number", async () => {
+    const { env, client, account } = await withPreOrder();
+    const sent: string[] = [];
+    client.cancelQuantity = async (ref) => {
+      sent.push(ref.ordNo);
+      return { retCode: "000000", retMsg: "", ordDate: "", ordTime: "" };
+    };
+    const p = await prepareCancel(env, ORIGIN, account, "P0000123", "all");
+    expect(p.description).toContain("order P0000123");
+    expect((await execute(env, account, p.id)).status).toBe("sent");
+    expect(sent).toEqual(["P0000123"]);
+  });
+
+  it("can't be changed, as E.SUN refuses that", async () => {
+    const { env, account } = await withPreOrder();
+    await expect(prepareChangePrice(env, ORIGIN, account, "P0000123", 24)).rejects.toMatchObject({ code: "AG00006", maybeSent: false });
+  });
+
+  it("is confirmed without a number when E.SUN gives none yet", async () => {
+    const { env, client, account } = await setup();
+    client.placeOrder = async () => ({ retCode: "000000", retMsg: "", workDate: "20261222", ordType: "1", ordNo: "", ordDate: "20261222", ordTime: "142500000" });
+    const out = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    expect(out).toMatchObject({ status: "sent", message: expect.stringContaining("Its number is in today's orders.") });
+    expect(out).not.toHaveProperty("orderNo");
+  });
+});

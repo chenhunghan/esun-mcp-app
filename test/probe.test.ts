@@ -370,7 +370,7 @@ describe("probe end to end against a fake E.SUN", () => {
     writeFileSync(iniPath, ini(SIM));
     run = await runCli(
       ["--ini", iniPath, "--p12", join(FIXTURES, "cert1/legacy.p12"), "--order", "2884@30.5", "--stream", "1", "--out", out],
-      "fakepw\ncertpass\nyes\nyes\n",
+      "fakepw\ncertpass\n",
       { ESUN_PROBE_TEST_BASE: fake.base },
     );
     report = JSON.parse(readFileSync(out, "utf8")) as Report;
@@ -427,14 +427,14 @@ describe("probe end to end against a fake E.SUN", () => {
   });
 
   it("places the order signed with E.SUN's IP, finds it and cancels it, each once", () => {
-    expect(report.order).toMatchObject({ validated: true, confirmed: true, signedWithIp: true, retCodeZero: true, found: "by order number", cancelConfirmed: true, cancelRetCodeZero: true });
+    expect(report.order).toMatchObject({ validated: true, signedWithIp: true, retCodeZero: true, found: "by order number", cancelRetCodeZero: true });
     expect(report.order!.placed).toMatchObject({ ok: true, status: 200, converter: "ok" });
     const orders = fake.seen.filter((r) => r.url === "/api/v1/trade/order");
     const cancels = fake.seen.filter((r) => r.url === "/api/v1/trade/modifyVolume");
     expect(orders).toHaveLength(1);
     expect(cancels).toHaveLength(1);
     const placed = JSON.parse(orders[0]!.body) as { plaintext: string; signature: string };
-    expect(placed.plaintext).toMatch(/^FAJ_S__0_0_N_1_0_B_2884_1_0_0_30\.50_0_R_0_\d{17}_1\.2\.3\.4$/);
+    expect(placed.plaintext).toMatch(/^FAJ_S__0_0_N_1_0_B_2884_1_0_0_30\.5_0_R_0_\d{17}_1\.2\.3\.4$/);
     expect(placed.signature.length).toBeGreaterThan(100);
     expect((JSON.parse(cancels[0]!.body) as { plaintext: string }).plaintext).toMatch(/^FAJ_S__20241231_2_D_1_0_B_2884_2_0_0_30\.5_0_R_A0001_\d{17}_1\.2\.3\.4$/);
   });

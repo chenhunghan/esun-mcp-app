@@ -26,7 +26,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 
 ## Rules that must hold
 
-- No order, change or cancel reaches E.SUN without a person confirming that exact ticket: on the approval page with the PIN, or in chat when the owner chose that. Never confirm on the user's behalf.
+- No order, change or cancel reaches E.SUN without a person confirming that exact ticket: on the approval page with the PIN, or in chat when the owner chose that. Never confirm on the user's behalf. (The owner's own test scripts, such as the probe, don't ask: they refuse anything but a simulation key for orders.)
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.
 - Never log requests, tool arguments, answers, tokens, passwords, keys or account data. Observability is off in `wrangler.jsonc`.

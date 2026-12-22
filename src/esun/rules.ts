@@ -127,7 +127,8 @@ export function toOrderObject(req: OrderRequest, sharesPerLot: number): OrderObj
   return {
     stockNo: symbol,
     buySell: side,
-    price: (c / 100).toFixed(2),
+    // As the SDK writes it: 30.5, 31
+    price: String(c / 100),
     quantity: String(quantity),
     apCode: SESSIONS[req.session],
     priceFlag: "0",
@@ -165,7 +166,7 @@ export function countsShares(apCode: string): boolean {
  */
 export function toOrderRef(o: OrderResult): OrderRef {
   const orgQty = countsShares(o.apCode) ? o.orgQtyShare : o.orgQty;
-  if (!Number.isSafeInteger(orgQty) || orgQty < 0) throw new OrderRuleError(`E.SUN reported order ${o.ordNo} for ${orgQty}, which isn't a whole quantity.`);
+  if (!Number.isSafeInteger(orgQty) || orgQty < 0) throw new OrderRuleError(`E.SUN reported order ${orderNumber(o)} for ${orgQty}, which isn't a whole quantity.`);
   return {
     workDate: o.workDate,
     ordStatus: o.ordStatus,
@@ -178,8 +179,16 @@ export function toOrderRef(o: OrderResult): OrderRef {
     // As the SDK's wrapper writes the number back: 30.5, 31
     odPrice: String(o.odPrice),
     bsFlag: o.bsFlag,
-    ordNo: o.ordNo,
+    ordNo: orderNumber(o),
   };
+}
+
+/**
+ * The number E.SUN knows an order by. One placed outside trading hours is a
+ * pre-order, which has only a pre-order number.
+ */
+export function orderNumber(o: Pick<OrderResult, "ordNo" | "preOrdNo">): string {
+  return o.ordNo || o.preOrdNo;
 }
 
 type ShareCounts = Pick<OrderResult, "orgQtyShare" | "matQtyShare" | "celQtyShare">;

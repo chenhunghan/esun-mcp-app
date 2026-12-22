@@ -35,7 +35,7 @@ const sdkHeaderNames = (r: CapturedRequest) => Object.keys(headers(r)).filter((k
 describe("E.SUN API client", () => {
   it("logs in as the SDK does", async () => {
     const { api: a, sent } = api(() => new Response(captured("/api/v1/User/Login").response.body));
-    expect(await a.login("A123456789", "fakepw")).toEqual({ token: "TOK123", ip: "1.2.3.4", nationalID: "A123456789", units: { "9999": 100 } });
+    expect(await a.login("A123456789", "fakepw")).toEqual({ token: "TOK123", ip: "1.2.3.4", nationalID: "A123456789", acct: "", units: { "9999": 100 } });
     expect(sent[0]!.url).toBe(`${ENTRY}/User/Login`);
     expect(sent[0]!.headers.map(([k]) => k)).toEqual(sdkHeaderNames(captured("/api/v1/User/Login")));
     expect(JSON.parse(sent[0]!.body!)).toEqual({ account: "A123456789", password: "fakepw" });

@@ -1,6 +1,6 @@
 # Status (2026-12-22)
 
-On the branches `fix/order-account-field` and `feat/esun-emulator`, not pushed. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
+On the branches `fix/order-account-field` and `feat/esun-emulator` (which contains it), not merged. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
 ## Waiting on
 
@@ -21,12 +21,18 @@ What the real run taught us, beyond E.SUN's docs:
 - **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
 - **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
-What's still a guess is marked `assumed` in `behaviours.ts`. To replace the guesses, the owner runs:
+What's still a guess is marked `assumed` in `behaviours.ts`. Two more reports replace much of it:
 
-1. Outside trading hours: `npm run survey -- --ini <ini> --p12 <p12> --keep-one`. It leaves one simulated pre-order standing.
-2. Between 09:00 and 13:30 Taiwan time on a trading day: the same without `--keep-one`. It also records what became of that pre-order, if it's still listed.
+1. **Done, not in the emulator yet:** `survey-report-20261222153113.json` (15:29 Taiwan time, on the owner's Mac, gitignored). It left one pre-order standing. It shows:
+   - A clock 30 seconds off is refused, before or after (HTTP 401 `AWA0005`); the emulator allows 5 minutes.
+   - A missing `key`, `signature`, `timestamp`, `nonce`, `vendor` or `sdk_version` header is HTTP 401 `AWA0001`; `platform` and `sdk_type` may be missing.
+   - A nonce of 64 characters is HTTP 401 `AWA0004`; one of 1 character is accepted. A wrong secret (`AGA0003`), an unknown key (`AGA0006`) and a repeated nonce (`AGA0004`) are HTTP 400.
+   - No token or a made-up one is HTTP 401 with an empty body. An earlier token still works after a second login.
+   - At 15:29 every session takes pre-orders, also those that refused at 14:58.
+   - `501002` is an unknown stock, `501008` a quantity of 0, and a good order's `errcode` is `00000000`.
+2. **Scheduled** on the owner's Mac for 2026-12-23 06:00 (12:00 in Taiwan) by `~/Library/LaunchAgents/local.esun-survey.plist`, with the passwords in the keychain. Its log is `~/esun-simulation/scheduled-survey.log`. It records trading hours, closer clock offsets and what became of the pre-order. If it didn't run: `npm run survey -- --ini <ini> --p12 <p12>` between 09:00 and 13:30 Taiwan time.
 
-Each run writes its own `survey-report-<Taiwan time>.json`. Add the reports to the array in `survey.json`; the tests then fail where the emulator differs. Fix the emulator and `behaviours.ts`.
+Then add both reports to the array in `survey.json`; the tests fail where the emulator differs. Fix the emulator and `behaviours.ts`, and check how our client treats a 401 that has an E.SUN code: it now logs in again and retries, which can't help a wrong clock. Afterwards the owner removes the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist).
 
 Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
 

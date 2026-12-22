@@ -292,6 +292,8 @@ describe("the survey", () => {
     await survey(EVENING, { emulator, keepOne: true });
     const left = () => emulator.orders.filter((o) => o.cancelled + o.filled < o.ordered);
     expect(left()).toHaveLength(1);
+    // Orders come newest first
+    emulator.orders.reverse();
     emulator.startSession();
     const r = await survey(TRADING, { emulator });
     expect(r.orders["from before 1"]).toMatchObject({ ordstatus: "2", ordno: "alnum(5)", preordno: "alnum(8)" });

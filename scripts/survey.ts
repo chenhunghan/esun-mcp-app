@@ -308,7 +308,9 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     const at = (p: number) => Number((Math.round(p / tick) * tick).toFixed(2));
     price = at(middle);
 
-    for (const [i, r] of (await today()).slice(0, 5).entries()) report.orders[`from before ${i + 1}`] = rowFacts(r);
+    // The newest come first, so one left standing is found by not being cancelled
+    const earlier = (await today()).sort((a, b) => Number(text(a.celqty) !== "0") - Number(text(b.celqty) !== "0"));
+    for (const [i, r] of earlier.slice(0, 5).entries()) report.orders[`from before ${i + 1}`] = rowFacts(r);
 
     o.log("Requests");
     const madeUp = "eyJhbGciOiJIUzI1NiJ9.e30.AAAA";
@@ -325,7 +327,7 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     await observe("status with an old sdk version", { ...ping, headers: { sdk_version: "1.0.0", sdkversion: "1.0.0" } });
     await observe("status with a wrong secret", { ...ping, secret: "0".repeat(o.apiSecret.length) });
     await observe("status with an unknown key", { ...ping, headers: { key: "0".repeat(16) } });
-    for (const s of [-3600, -600, -330, -270, -90, -30, 30, 90, 270, 330, 600, 3600]) await observe(`status, clock ${s > 0 ? "+" : ""}${s} s`, { ...ping, skew: s });
+    for (const s of [-3600, -270, -30, -20, -10, -5, 5, 10, 20, 30, 270, 3600]) await observe(`status, clock ${s > 0 ? "+" : ""}${s} s`, { ...ping, skew: s });
     await observe("status, timestamp not a number", { ...ping, timestamp: "now" });
     await observe("status, timestamp in milliseconds", { ...ping, timestamp: String(Date.now()) });
     const nonce = makeNonce();

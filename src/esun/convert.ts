@@ -508,8 +508,14 @@ export function wsMessage(raw: string): StreamMessage {
   badFormat();
 }
 
+/** A string field the core reads as empty when null (but still refuses when absent). */
+function nullableStr(o: Obj, key: string, where: string): string {
+  return o[key] === null ? "" : str(o, key, where);
+}
+
 function ack(v: Obj, where: string): AckMessage {
   const s = (k: string) => str(v, k, where);
+  const n = (k: string) => nullableStr(v, k, where);
   const f = {
     kind: s("Kind"),
     workDate: s("WorkDate"),
@@ -528,12 +534,12 @@ function ack(v: Obj, where: string): AckMessage {
     matQty: s("MatQty"),
     celQty: s("CelQty"),
     celType: s("CelType"),
-    errCode: s("ErrCode"),
-    errMsg: s("ErrMsg"),
+    errCode: n("ErrCode"),
+    errMsg: n("ErrMsg"),
     action: s("Act"),
     beforeQty: s("BfQty"),
     afterQty: s("AfQty"),
-    bsFlag: s("BsFlag"),
+    bsFlag: n("BsFlag"),
   };
   // The core copies any Kind; one that isn't ACK is a message the official stream drops
   if (f.kind !== "ACK") fail(where, `kind ${f.kind} in an ACK message`);

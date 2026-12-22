@@ -5,7 +5,7 @@
  * confirmed.
  */
 import type { Answer } from "./account.js";
-import { countsShares, openShares, orderNumber, SESSIONS, TRADES } from "./esun/rules.js";
+import { countsShares, hasError, openShares, orderNumber, SESSIONS, TRADES } from "./esun/rules.js";
 import type { Balance, FillSummary, Holding, MarketStatus, OrderHistoryEntry, OrderResult, Settlement, TradeStatus } from "./esun/types.js";
 
 const num = (s: string): number => {
@@ -69,7 +69,7 @@ export function orders(rows: (OrderResult | OrderHistoryEntry)[]) {
       // E.SUN's code: 1 is a pre-order (placed outside trading hours), 2 an order in today's session
       ...(today ? { status: today.ordStatus } : {}),
       cancellable: o.celable === "1",
-      ...(today?.errCode ? { error: `${today.errCode} ${today.errMsg}`.trim() } : {}),
+      ...(today && hasError(today) ? { error: `${today.errCode} ${today.errMsg}`.trim() } : {}),
     };
   });
 }

@@ -191,6 +191,11 @@ export function orderNumber(o: Pick<OrderResult, "ordNo" | "preOrdNo">): string 
   return o.ordNo || o.preOrdNo;
 }
 
+/** Whether E.SUN reports an error on an order: its code for none is empty or all zeros. */
+export function hasError(o: Pick<OrderResult, "errCode">): boolean {
+  return /[^0]/.test(o.errCode);
+}
+
 type ShareCounts = Pick<OrderResult, "orgQtyShare" | "matQtyShare" | "celQtyShare">;
 
 /** Shares still open on an order (ordered minus filled minus cancelled). */

@@ -250,6 +250,18 @@ describe("a pre-order (placed outside trading hours)", () => {
     await expect(prepareChangePrice(env, ORIGIN, account, "P0000123", 24)).rejects.toMatchObject({ code: "AG00006", maybeSent: false });
   });
 
+  it("is cancelled whole or not at all, as E.SUN refuses a part", async () => {
+    const { env, client, account } = await withPreOrder();
+    const sent: number[] = [];
+    client.cancelQuantity = async (_ref, quantity) => {
+      sent.push(quantity);
+      return { retCode: "000000", retMsg: "", ordDate: "", ordTime: "" };
+    };
+    await expect(prepareCancel(env, ORIGIN, account, "P0000123", 1000)).rejects.toMatchObject({ code: "AG00006", maybeSent: false });
+    await execute(env, account, (await prepareCancel(env, ORIGIN, account, "P0000123", 2000)).id);
+    expect(sent).toEqual([0]);
+  });
+
   it("is confirmed without a number when E.SUN gives none yet", async () => {
     const { env, client, account } = await setup();
     client.placeOrder = async () => ({ retCode: "000000", retMsg: "", workDate: "20261222", ordType: "1", ordNo: "", ordDate: "20261222", ordTime: "142500000" });

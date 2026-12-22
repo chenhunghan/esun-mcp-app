@@ -16,7 +16,7 @@ import { accountFor, demoMode } from "./backend.js";
 import { vaultOf, type Env } from "./env.js";
 import { NotConfiguredError } from "./esun/client.js";
 import { wsMessage } from "./esun/convert.js";
-import { openShares } from "./esun/rules.js";
+import { hasError, openShares } from "./esun/rules.js";
 import type { OrderResult } from "./esun/types.js";
 import { recordOrderChanges } from "./events.js";
 import { SessionClient } from "./session.js";
@@ -97,7 +97,7 @@ export function nextOpen(now: number): number {
 /** Today's spans in which an order with shares still open can change, ending after `now`. */
 export function liveSpans(orders: OrderResult[], now: number): [number, number][] {
   return orders
-    .filter((o) => openShares(o) > 0 && !o.errCode)
+    .filter((o) => openShares(o) > 0 && !hasError(o))
     .map((o) => span(now, SESSION_MINUTES[o.apCode] ?? [OPEN_MINUTE_TAIPEI, CLOSE_MINUTE_TAIPEI]))
     .filter(([, to]) => to > now);
 }

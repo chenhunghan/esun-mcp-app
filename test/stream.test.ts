@@ -7,7 +7,7 @@ import { FakeEsun } from "../src/esun/fake.js";
 import { toOrderObject, type OrderRequest } from "../src/esun/rules.js";
 import { refreshOrderEvents } from "../src/events.js";
 import { execute, preparePlace } from "../src/orders.js";
-import { BACKOFF_MAX_MS, EsunStream, inWindow, nextOpen, wakeStream } from "../src/stream.js";
+import { BACKOFF_MAX_MS, EsunStream, inWindow, liveSpans, nextOpen, wakeStream } from "../src/stream.js";
 import { DEFAULT_SETTINGS, type Vault } from "../src/vault.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -138,6 +138,17 @@ describe("trading window", () => {
     expect(inWindow(taipei(2026, 12, 26, 10))).toBe(false);
     expect(nextOpen(taipei(2026, 12, 21, 20))).toBe(taipei(2026, 12, 22, 8, 30));
     expect(nextOpen(taipei(2026, 12, 25, 20))).toBe(taipei(2026, 12, 28, 8, 30));
+  });
+});
+
+describe("live orders", () => {
+  it("counts an order whose error code is all zeros, E.SUN's code for no error", async () => {
+    const fake = new FakeEsun();
+    await fake.placeOrder(toOrderObject(BUY, 1000), "");
+    const spans = (errCode: string) => liveSpans([{ ...fake.placed[0]!, errCode }], MONDAY_10);
+    expect(spans("00000000")).toHaveLength(1);
+    expect(spans("")).toHaveLength(1);
+    expect(spans("00001234")).toHaveLength(0);
   });
 });
 

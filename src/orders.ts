@@ -89,8 +89,11 @@ export async function prepareCancel(env: Env, origin: string, account: Account, 
   const open = openShares(o);
   if (o.celable !== "1" || open === 0) throw new EsunError(`Order ${orderNo} has nothing left to cancel.`);
   if (shares !== "all" && shares > open) throw new EsunError(`Order ${orderNo} has ${open} shares open; can't cancel ${shares}.`);
-  const quantity = cancelQuantity(o, shares, unit);
-  const what = shares === "all" ? `all ${open} open shares` : `${shares} of ${open} open shares`;
+  const preOrder = o.ordStatus === PRE_ORDER;
+  if (preOrder && shares !== "all" && shares !== open) throw new EsunError(`Order ${orderNo} is a pre-order, and E.SUN cancels those whole. Cancel all of it and place a new one.`, "AG00006");
+  const all = shares === "all" || preOrder;
+  const quantity = cancelQuantity(o, all ? "all" : shares, unit);
+  const what = all ? `all ${open} open shares` : `${shares} of ${open} open shares`;
   return saveTicket(env, origin, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
 }
 

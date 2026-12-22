@@ -21,6 +21,8 @@ What the real run taught us, beyond E.SUN's docs:
 - **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
 - **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
+`test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too.
+
 What's still a guess is marked `assumed` in `behaviours.ts`. More reports replace much of it:
 
 1. **Done, not in the emulator yet:** `survey-report-20261222153113.json` (15:29 Taiwan time) and `survey-report-20261222153900.json` (15:37, with closer clock offsets), on the owner's Mac, gitignored. They agree on everything else. The first left one pre-order standing; the second found it and three older ones, from other test scripts or runs. They show:
@@ -63,7 +65,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
   - Whether production ignores the IP inside the signed order, as the simulation does (login IP versus the Worker's egress).
   - Whether a rejection can also be a non-zero `retcode`; the simulation's were all HTTP 400 with an `error`. A non-zero code is treated as "unconfirmed" for now.
 - **Market data:** whether the token exchange works with a simulation key (E.SUN says market data has no simulation environment), and Fugle's quote volume units, which are inferred.
-- **Order stream:** keep-alive behaviour, and whether a Worker-initiated upgrade works.
+- **Order stream:** how long E.SUN keeps a connection. A Worker-initiated upgrade works in Cloudflare's local runtime against the emulator; not tried deployed or against E.SUN.
 
 ## Decisions still open
 

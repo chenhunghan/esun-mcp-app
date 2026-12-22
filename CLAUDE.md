@@ -20,6 +20,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `scripts/probe.ts` (`npm run probe`): first contact with the real E.SUN using the owner's files; its report is redacted to shapes only.
 - `scripts/survey.ts` (`npm run survey`): the owner runs it against the real simulation system to record how it answers each case; codes and shapes only.
 - `test/emulator/`: E.SUN's server imitated (`npm run emulator` for a local port), used by `test/emulator.test.ts`. `behaviours.ts` lists every claim it makes and whether it was observed, documented or assumed: replace assumptions with observations, and never call one observed without a recorded answer.
+- `test/e2e/`: the bundle wrangler would deploy, run in Cloudflare's local runtime (Miniflare) with E.SUN and Fugle redirected to the emulator, from setup and sign-in to an order, a streamed fill and a removed key. Any other outside request fails it. Part of `npm test`.
 - `src/vault.ts` and `src/vault-do.ts`: Durable Object `EsunVault`: sealed credentials, settings, rate limits, PIN lockout, order budget, tickets, events.
 - `src/orders.ts`: orders are tickets; `execute` runs a confirmed ticket at most once.
 - `src/esun/fake.ts`: made-up account for tests and `ESUN_DEMO=1`.

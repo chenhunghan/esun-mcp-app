@@ -332,7 +332,7 @@ sequenceDiagram
 
 ## What's not verified yet
 
-Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one. Not known yet:
+Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one, and the whole server runs against it in Cloudflare's local runtime (`test/e2e/`). Not known yet:
 - how long a login token lasts, and how an expired one is refused;
 - how orders behave in trading hours: price changes, partial cancels and fills;
 - where production differs from the simulation. The simulation doesn't check the IP inside signed orders, for example.

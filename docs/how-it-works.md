@@ -314,10 +314,9 @@ sequenceDiagram
 
 ## What's not verified yet
 
-Everything above is tested against a fake E.SUN built from captured SDK traffic, not the real service. `docs/STATUS.md` lists what the first simulation run (`npm run probe`) will confirm, including:
-- how long a login token lasts;
-- what rejections look like;
-- whether E.SUN checks the IP inside signed orders;
-- the real format of the stream's messages.
+Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one. Not known yet:
+- how long a login token lasts, and how an expired one is refused;
+- how orders behave in trading hours: price changes, partial cancels and fills;
+- where production differs from the simulation. The simulation doesn't check the IP inside signed orders, for example.
 
 The wire protocol itself is in `research/protocol.md`.

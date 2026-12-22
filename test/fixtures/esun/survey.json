@@ -1,0 +1,5254 @@
+[
+ {
+  "survey": 1,
+  "takenAt": "2026-12-22T06:58:49.217Z",
+  "taiwanTime": "1458",
+  "observations": [
+   {
+    "id": "login without a key",
+    "status": 200,
+    "shape": {
+     "data": {
+      "token": "str:jwt-like",
+      "ip": "str:ipv4",
+      "nationalID": "str:alnum(10)",
+      "volumeUnitNot1000Mapping": {
+       "{}": 3,
+       "keys": "str:alnum(6)",
+       "values": "int"
+      },
+      "acct": "str:digits(11)"
+     }
+    }
+   },
+   {
+    "id": "login",
+    "status": 200,
+    "shape": {
+     "data": {
+      "token": "str:jwt-like",
+      "ip": "str:ipv4",
+      "nationalID": "str:alnum(10)",
+      "volumeUnitNot1000Mapping": {
+       "{}": 3,
+       "keys": "str:alnum(6)",
+       "values": "int"
+      },
+      "acct": "str:digits(11)"
+     }
+    }
+   },
+   {
+    "id": "market-data grant",
+    "status": 200,
+    "shape": {
+     "provider": "str:lower(4)",
+     "payload": "str:token-like(684)"
+    }
+   },
+   {
+    "id": "signed read",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without key",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without signature",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without timestamp",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without nonce",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without authorization",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without vendor",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without platform",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without sdk type",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "without sdk version",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "old sdk version",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "wrong secret",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "unknown key",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -3600 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -600 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -330 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -270 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -90 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock -30 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +30 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +90 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +270 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +330 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +600 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "clock +3600 s",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "timestamp not a number",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "timestamp in milliseconds",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "nonce first use",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "nonce used again",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "nonce of 1 character",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "nonce of 64 characters",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "made-up token",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "unknown path",
+    "status": 404,
+    "shape": "not JSON"
+   },
+   {
+    "id": "POST to a read",
+    "status": 200,
+    "shape": "not JSON"
+   },
+   {
+    "id": "order body isn't JSON",
+    "status": 200,
+    "shape": "not JSON"
+   },
+   {
+    "id": "order body is empty JSON",
+    "status": 200,
+    "shape": "not JSON"
+   },
+   {
+    "id": "history 180 days",
+    "status": 200,
+    "shape": {
+     "data": {
+      "orderResultHistory": {
+       "[]": 0
+      }
+     }
+    }
+   },
+   {
+    "id": "fills 180 days",
+    "status": 200,
+    "shape": {
+     "data": {
+      "matsums": {
+       "[]": 0
+      }
+     }
+    }
+   },
+   {
+    "id": "history 200 days",
+    "status": 400,
+    "code": "AW00003",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00003\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "fills 200 days",
+    "status": 400,
+    "code": "AW00002",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00002\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "history backwards",
+    "status": 400,
+    "code": "AW00003",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00003\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "fills backwards",
+    "status": 400,
+    "code": "AW00002",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00002\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "fills bad date",
+    "status": 400,
+    "code": "AW00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "history bad date",
+    "status": 400,
+    "code": "AW00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "history unknown market",
+    "status": 400,
+    "code": "AW00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "fills unknown type",
+    "status": 400,
+    "code": "AW00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "buy at a limit price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "price written with two decimals",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "with a memo",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "flat price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "limit down price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "limit up price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "market price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "limit flag without a price",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "limit-up flag with a price",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "IOC",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "FOK",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "intraday odd lot",
+    "status": 400,
+    "code": "[digits]",
+    "message": "非該盤別盤中或預約時間，停止收單",
+    "shape": {
+     "error": {
+      "code": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "message": "str:cjk = \"非該盤別盤中或預約時間，停止收單\""
+     }
+    }
+   },
+   {
+    "id": "after-hours odd lot",
+    "status": 400,
+    "code": "[digits]",
+    "message": "非該盤別盤中或預約時間，停止收單",
+    "shape": {
+     "error": {
+      "code": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "message": "str:cjk = \"非該盤別盤中或預約時間，停止收單\""
+     }
+    }
+   },
+   {
+    "id": "after-hours fixed price",
+    "status": 400,
+    "code": "[digits]",
+    "message": "非該盤別盤中或預約時間，停止收單",
+    "shape": {
+     "error": {
+      "code": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "message": "str:cjk = \"非該盤別盤中或預約時間，停止收單\""
+     }
+    }
+   },
+   {
+    "id": "emerging board, listed stock",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(5)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "2",
+     "ordno": "alnum(5)"
+    }
+   },
+   {
+    "id": "sell without holding",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "margin buy",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "short sell",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "day-trade sell",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "off the price ladder",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "above limit up",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "below limit down",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "unknown stock",
+    "status": 400,
+    "code": "[digits]",
+    "message": "股票代號錯誤",
+    "shape": {
+     "error": {
+      "code": "str:digits(6) = \"[digits]\"",
+      "message": "str:cjk = \"股票代號錯誤\""
+     }
+    }
+   },
+   {
+    "id": "quantity 0",
+    "status": 400,
+    "code": "[digits]",
+    "message": "委託數量錯誤",
+    "shape": {
+     "error": {
+      "code": "str:digits(6) = \"[digits]\"",
+      "message": "str:cjk = \"委託數量錯誤\""
+     }
+    }
+   },
+   {
+    "id": "quantity 500 lots",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "quantity not a number",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "unknown session",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "unknown side",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "unknown price flag",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "unknown time in force",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "unknown trade type",
+    "status": 400,
+    "code": "AG00000",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00000\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "no account number",
+    "status": 400,
+    "code": "AW00001",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00001\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "another account number",
+    "status": 400,
+    "code": "AW00001",
+    "message": "Parameter error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AW00001\"",
+      "message": "str:other = \"Parameter error\""
+     }
+    }
+   },
+   {
+    "id": "no address",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "another address",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "signed an hour ago",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "signed yesterday",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "signed time not a time",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "signature of another text",
+    "status": 400,
+    "code": "AG00001",
+    "message": "Cert error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00001\"",
+      "message": "str:other = \"Cert error\""
+     }
+    }
+   },
+   {
+    "id": "signature not base64",
+    "status": 400,
+    "code": "AG00001",
+    "message": "Cert error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00001\"",
+      "message": "str:other = \"Cert error\""
+     }
+    }
+   },
+   {
+    "id": "one field too many",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "Python SDK's order mark",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "sent once",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "the same bytes sent again",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "order to change",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "workDate": "str:digits(8) yyyyMMdd-like",
+      "ordType": "str:digits(1)",
+      "ordno": "str:alnum(8)",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    },
+    "facts": {
+     "ordType": "1",
+     "ordno": "alnum(8)"
+    }
+   },
+   {
+    "id": "change price",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "change to the same price",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "change to a price off the ladder",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "change to a price above limit up",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "cancel 1 of 3 lots",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "cancel more than is left",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "cancel the rest",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "cancel again",
+    "status": 400,
+    "code": "AG00005",
+    "message": "This order cannot be deleted",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00005\"",
+      "message": "str:other = \"This order cannot be deleted\""
+     }
+    }
+   },
+   {
+    "id": "change price after cancelling",
+    "status": 400,
+    "code": "AG00006",
+    "message": "Reservation order cannot be changed",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00006\"",
+      "message": "str:other = \"Reservation order cannot be changed\""
+     }
+    }
+   },
+   {
+    "id": "cancel an unknown number",
+    "status": 400,
+    "code": "AG00003",
+    "message": "OrdNo error",
+    "shape": {
+     "error": {
+      "code": "str:alnum(7) = \"AG00003\"",
+      "message": "str:other = \"OrdNo error\""
+     }
+    }
+   },
+   {
+    "id": "clean up: the same bytes sent again",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: sent once",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: Python SDK's order mark",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: one field too many",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: signed time not a time",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: signed yesterday",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: signed an hour ago",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: another address",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: no address",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: below limit down",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: above limit up",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: off the price ladder",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: day-trade sell",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: short sell",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: margin buy",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: sell without holding",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: FOK",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: IOC",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: market price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: limit up price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: limit down price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: flat price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: with a memo",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: price written with two decimals",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "clean up: buy at a limit price",
+    "status": 200,
+    "code": "000000",
+    "shape": {
+     "data": {
+      "retcode": "str:digits(6) HHmmss-like = \"[digits]\"",
+      "retmsg": "str:empty = \"\"",
+      "ordDate": "str:digits(8) yyyyMMdd-like",
+      "ordTime": "str:digits(9) HHmmssSSS-like"
+     }
+    }
+   },
+   {
+    "id": "second login",
+    "status": 200,
+    "shape": {
+     "data": {
+      "token": "str:jwt-like",
+      "ip": "str:ipv4",
+      "nationalID": "str:alnum(10)",
+      "volumeUnitNot1000Mapping": {
+       "{}": 3,
+       "keys": "str:alnum(6)",
+       "values": "int"
+      },
+      "acct": "str:digits(11)"
+     }
+    }
+   },
+   {
+    "id": "first token after a second login",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   },
+   {
+    "id": "second token",
+    "status": 200,
+    "shape": {
+     "data": {
+      "time": "str:datetime yyyy-MM-dd HH:mm:ss.fff"
+     }
+    }
+   }
+  ],
+  "orders": {
+   "buy at a limit price": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "price written with two decimals": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "with a memo": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "flat price": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "1",
+    "trade": "0",
+    "odprice": "0.0",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "limit down price": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "2",
+    "trade": "0",
+    "odprice": "0.0",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "limit up price": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "3",
+    "trade": "0",
+    "odprice": "0.0",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "market price": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "4",
+    "trade": "0",
+    "odprice": "0.0",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "IOC": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "I",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "FOK": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "F",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "emerging board, listed stock": {
+    "market": "",
+    "syscode": "FA",
+    "ordstatus": "2",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "4",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "0",
+    "matqty": "1000",
+    "celqty": "0",
+    "celable": "2",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "36.95",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "alnum(5)",
+    "preordno": "empty"
+   },
+   "sell without holding": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "S",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "margin buy": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "3",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "short sell": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "S",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "4",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "day-trade sell": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "S",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "A",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "off the price ladder": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.96",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "above limit up": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "44.1",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "below limit down": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "32.7",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "no address": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "another address": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "signed an hour ago": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "signed yesterday": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "signed time not a time": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "one field too many": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "Python SDK's order mark": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "sent once": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "the same bytes sent again": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "1",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "order to change": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "3",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "after the price change": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "3",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "after cancelling 1 lot": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "3",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "after cancelling too many": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "3",
+    "matqty": "0",
+    "celqty": "0",
+    "celable": "1",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   },
+   "after cancelling the rest": {
+    "market": "T",
+    "syscode": "FA",
+    "ordstatus": "1",
+    "stockno": "2884",
+    "buysell": "B",
+    "apcode": "1",
+    "priceflag": "0",
+    "trade": "0",
+    "odprice": "36.95",
+    "orgqty": "3",
+    "matqty": "0",
+    "celqty": "3",
+    "celable": "2",
+    "errcode": "[digits]",
+    "errmsg": "",
+    "avgPrice": "0",
+    "bsFlag": "R",
+    "memo": "",
+    "ordno": "empty",
+    "preordno": "alnum(8)"
+   }
+  },
+  "stream": [
+   {
+    "after": "buy at a limit price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "2",
+     "data$type": "System.String"
+    },
+    "shape": {
+     "$type": "str:token-like(31)",
+     "messageType": "int",
+     "data": {
+      "$type": "str:other",
+      "$value": "str:token-like(36)"
+     }
+    }
+   },
+   {
+    "after": "buy at a limit price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "price written with two decimals",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "with a memo",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "flat price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "1",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "limit down price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "2",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "limit up price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "3",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "market price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "4",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "IOC",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "I"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "FOK",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "F"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "emerging board, listed stock",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "2",
+     "StkNo": "2884",
+     "ApCode": "4",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "0",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "[digits]",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "1",
+     "BsFlag": ""
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(5)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:digits(8) = \"[digits]\"",
+     "ErrMsg": "str:empty = \"\"",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "null"
+    }
+   },
+   {
+    "after": "emerging board, listed stock",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "MAT",
+     "StkNo": "2884",
+     "ApCode": "4",
+     "BuySell": "B",
+     "Trade": "0",
+     "MatQty": "1000",
+     "MatPrice": "36.95",
+     "PayPrice": "36950"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "OrdNo": "str:alnum(5)",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "MatTime": "str:digits(9) HHmmssSSS-like",
+     "MatPrice": "str:decimal",
+     "MatQty": "str:digits(4)",
+     "PayPrice": "str:digits(5)",
+     "MktSeqNum": "str:digits(8)"
+    }
+   },
+   {
+    "after": "sell without holding",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "margin buy",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "3",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "short sell",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "4",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "day-trade sell",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "A",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:upper(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "off the price ladder",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.96",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "above limit up",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "44.1",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "below limit down",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "32.7",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "no address",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "another address",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "signed an hour ago",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "signed yesterday",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "signed time not a time",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "one field too many",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "Python SDK's order mark",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "sent once",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "the same bytes sent again",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "order to change",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "3",
+     "MatQty": "0",
+     "CelQty": "0",
+     "CelType": "1",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "O",
+     "BfQty": "0",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "cancel the rest",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "3",
+     "MatQty": "0",
+     "CelQty": "3",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "3",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: the same bytes sent again",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: sent once",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: Python SDK's order mark",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: one field too many",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: signed time not a time",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: signed yesterday",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: signed an hour ago",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: another address",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: no address",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: below limit down",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "32.7",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: above limit up",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "44.1",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: off the price ladder",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.96",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: day-trade sell",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "A",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:upper(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: short sell",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "4",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: margin buy",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "3",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: FOK",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "S",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: FOK",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "F"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: IOC",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "I"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: limit up price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "4",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: limit up price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "3",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: limit down price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "2",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: flat price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "1",
+     "OdPrice": "0.0",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: with a memo",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: price written with two decimals",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   },
+   {
+    "after": "clean up: buy at a limit price",
+    "facts": {
+     "$type": "WebSocketManager.Common.Message",
+     "messageType": "0",
+     "data$type": "System.String",
+     "Kind": "ACK",
+     "OrdType": "1",
+     "StkNo": "2884",
+     "ApCode": "1",
+     "BuySell": "B",
+     "Trade": "0",
+     "PriceFlag": "0",
+     "OdPrice": "36.95",
+     "OrgQty": "1",
+     "MatQty": "0",
+     "CelQty": "1",
+     "CelType": "2",
+     "ErrCode": "",
+     "ErrMsg": "",
+     "Act": "C",
+     "BfQty": "1",
+     "AfQty": "0",
+     "BsFlag": "R"
+    },
+    "shape": {
+     "Kind": "str:upper(3)",
+     "WorkDate": "str:digits(8) yyyyMMdd-like",
+     "RetDate": "str:digits(8) yyyyMMdd-like",
+     "RetTime": "str:digits(9) HHmmssSSS-like",
+     "OrgRequestNo": "str:digits(8)",
+     "RequestNo": "str:digits(8)",
+     "OrdType": "str:digits(1)",
+     "OrdNo": "str:alnum(8)",
+     "OrgPreOrdNo": "str:empty",
+     "StkNo": "str:digits(4)",
+     "ApCode": "str:digits(1)",
+     "BuySell": "str:upper(1)",
+     "Trade": "str:digits(1)",
+     "PriceFlag": "str:digits(1)",
+     "OdPrice": "str:decimal",
+     "OrgQty": "str:digits(1)",
+     "MatQty": "str:digits(1)",
+     "CelQty": "str:digits(1)",
+     "CelType": "str:digits(1)",
+     "ErrCode": "str:empty = \"\"",
+     "ErrMsg": "null",
+     "Act": "str:upper(1)",
+     "BfQty": "str:digits(1)",
+     "AfQty": "str:digits(1)",
+     "BsFlag": "str:upper(1)"
+    }
+   }
+  ]
+ }
+]

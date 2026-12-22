@@ -6,7 +6,10 @@
  * keys only. It leaves out what could lock or suspend an account: wrong
  * passwords, other accounts, and going over the rate limits.
  *
- *   npm run survey -- --ini <config.simulation.ini> --p12 <cert.p12> [--out <survey-report.json>]
+ *   npm run survey -- --ini <config.simulation.ini> --p12 <cert.p12> [--keep-one] [--out <report.json>]
+ *
+ * `--keep-one`, outside trading hours, leaves one pre-order standing: the next
+ * run, in trading hours, then records what became of it.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -51,6 +54,8 @@ export interface SurveyOptions {
   password: string;
   certificate: Uint8Array;
   signingKey: CryptoKey;
+  /** Leaves one pre-order for the next run to find */
+  keepOne?: boolean;
   /** 0 in tests: no waiting for rate limits */
   pace: number;
   log: (line: string) => void;
@@ -63,6 +68,8 @@ type Fields = Record<string, unknown>;
 interface Answer {
   status: number | null;
   json: Fields | null;
+  /** What came instead of JSON */
+  other?: string;
 }
 interface Call {
   method?: "GET" | "POST";
@@ -85,6 +92,8 @@ const STREAM_FACTS = ["Kind", "OrdType", "StkNo", "ApCode", "BuySell", "Trade", 
 /** Milliseconds between two calls of a group; E.SUN allows 12 a minute for orders and for fills */
 const GAP: Record<string, number> = { orders: 5_200, transactions: 5_200, login: 7_000, write: 350, other: 150 };
 
+/** E.SUN's own codes are short digits, which clean() would hide */
+const codeOf = (code: string, clean: (s: string) => string) => (/^\d{1,8}$/.test(code) && clean(code) !== "[redacted]" ? code : clean(code));
 const text = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 const fieldsOf = (v: unknown): Fields => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Fields) : {});
 
@@ -134,7 +143,7 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
       try {
         return { status: res.status, json: fieldsOf(JSON.parse(raw)) };
       } catch {
-        return { status: res.status, json: null };
+        return { status: res.status, json: null, other: raw ? (/<html|<!doctype/i.test(raw) ? "HTML" : patternOf(raw)) : "empty" };
       }
     } catch {
       return { status: null, json: null };
@@ -146,7 +155,7 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     const data = fieldsOf(a.json?.data);
     const code = text(error.code) || text(data.retcode);
     const message = text(error.message) || text(data.retmsg);
-    const obs: Observation = { id, status: a.status, ...(code && { code: /^0+$/.test(code) ? code : clean(code) }), ...(message && { message: clean(message) }), shape: a.json ? redact(a.json, o.secrets) : "not JSON", ...(facts && { facts }) };
+    const obs: Observation = { id, status: a.status, ...(code && { code: codeOf(code, clean) }), ...(message && { message: clean(message) }), shape: a.json ? redact(a.json, o.secrets) : `not JSON${a.other ? `: ${a.other}` : ""}`, ...(facts && { facts }) };
     report.observations.push(obs);
     o.log(`  ${id.padEnd(38)} ${obs.status ?? "no answer"} ${obs.code ?? ""} ${obs.message ?? ""}`);
     return obs;
@@ -194,9 +203,9 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     const plaintext = v.text?.(base) ?? base;
     return JSON.stringify({ memo: v.memo ?? "", plaintext, signature: v.signature ?? (await signPlaintext(v.signs ?? plaintext, o.signingKey, o.certificate)) });
   };
-  const place = async (id: string, v: Variant = {}, body?: string) => {
+  const place = async (id: string, v: Variant = {}, body?: string, call: Partial<Call> = {}) => {
     current = id;
-    const a = await send({ method: "POST", path: "/trade/order", body: body ?? (await orderBody(v)) });
+    const a = await send({ method: "POST", path: "/trade/order", body: body ?? (await orderBody(v)), ...call });
     const d = fieldsOf(a.json?.data);
     const number = text(d.ordno);
     if (number) o.secrets.push(number);
@@ -212,9 +221,9 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
   const rowOf = (rows: Fields[], id: string): Fields | undefined => {
     const p = placedAt.get(id);
     if (!p) return undefined;
-    return (p.number && rows.find((r) => r.ordno === p.number || r.preordno === p.number)) || (p.time ? rows.find((r) => r.ordtime === p.time) : undefined) || undefined;
+    return rows.find((r) => (p.number ? r.ordno === p.number || r.preordno === p.number : p.time !== "" && r.ordtime === p.time));
   };
-  const rowFacts = (r: Fields) => ({ ...Object.fromEntries(ORDER_FACTS.map((k) => [k, clean(text(r[k]))])), ordno: patternOf(text(r.ordno)), preordno: patternOf(text(r.preordno)) });
+  const rowFacts = (r: Fields) => ({ ...Object.fromEntries(ORDER_FACTS.map((k) => [k, k === "errcode" ? codeOf(text(r[k]), clean) : clean(text(r[k]))])), ordno: patternOf(text(r.ordno)), preordno: patternOf(text(r.preordno)) });
   const refOf = (r: Fields): OrderRef =>
     ({
       workDate: text(r.workdate),
@@ -263,7 +272,7 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
       const typeName = (v: unknown) => (/^[A-Za-z][\w.`, +[\]=]*$/.test(text(v)) && !o.secrets.some((s) => s && text(v).includes(s)) ? text(v) : patternOf(text(v)));
       report.stream.push({
         after: current,
-        facts: { $type: typeName(frame.$type), messageType: text(frame.messageType), data$type: typeName(data.$type), ...Object.fromEntries(STREAM_FACTS.filter((k) => k in value).map((k) => [k, clean(text(value[k]))])) },
+        facts: { $type: typeName(frame.$type), messageType: text(frame.messageType), data$type: typeName(data.$type), ...Object.fromEntries(STREAM_FACTS.filter((k) => k in value).map((k) => [k, k === "ErrCode" ? codeOf(text(value[k]), clean) : clean(text(value[k]))])) },
         shape: Object.keys(value).length ? redact(value, o.secrets) : redact(frame, o.secrets),
       });
     });
@@ -299,24 +308,32 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     const at = (p: number) => Number((Math.round(p / tick) * tick).toFixed(2));
     price = at(middle);
 
+    for (const [i, r] of (await today()).slice(0, 5).entries()) report.orders[`from before ${i + 1}`] = rowFacts(r);
+
     o.log("Requests");
-    const ping = { path: "/util/machineTime" };
-    await observe("signed read", ping);
-    for (const h of ["key", "signature", "timestamp", "nonce", "authorization", "vendor", "platform"]) await observe(`without ${h}`, { ...ping, headers: { [h]: undefined } });
-    await observe("without sdk type", { ...ping, headers: { sdk_type: undefined, sdktype: undefined } });
-    await observe("without sdk version", { ...ping, headers: { sdk_version: undefined, sdkversion: undefined } });
-    await observe("old sdk version", { ...ping, headers: { sdk_version: "1.0.0", sdkversion: "1.0.0" } });
-    await observe("wrong secret", { ...ping, secret: "0".repeat(o.apiSecret.length) });
-    await observe("unknown key", { ...ping, headers: { key: "0".repeat(16) } });
-    for (const s of [-3600, -600, -330, -270, -90, -30, 30, 90, 270, 330, 600, 3600]) await observe(`clock ${s > 0 ? "+" : ""}${s} s`, { ...ping, skew: s });
-    await observe("timestamp not a number", { ...ping, timestamp: "now" });
-    await observe("timestamp in milliseconds", { ...ping, timestamp: String(Date.now()) });
+    const madeUp = "eyJhbGciOiJIUzI1NiJ9.e30.AAAA";
+    const nothing = Object.fromEntries(["key", "signature", "timestamp", "nonce", "authorization"].map((h) => [h, undefined]));
+    await observe("signed read", { path: "/util/machineTime" });
+    await observe("machineTime from a stranger", { path: "/util/machineTime", headers: nothing });
+    // machineTime answers anyone, so these ask for the account's trade status
+    const ping = { path: "/user/TradeStatus" };
+    await observe("status", ping);
+    await observe("status from a stranger", { ...ping, headers: nothing });
+    for (const h of ["key", "signature", "timestamp", "nonce", "authorization", "vendor", "platform"]) await observe(`status without ${h}`, { ...ping, headers: { [h]: undefined } });
+    await observe("status without sdk type", { ...ping, headers: { sdk_type: undefined, sdktype: undefined } });
+    await observe("status without sdk version", { ...ping, headers: { sdk_version: undefined, sdkversion: undefined } });
+    await observe("status with an old sdk version", { ...ping, headers: { sdk_version: "1.0.0", sdkversion: "1.0.0" } });
+    await observe("status with a wrong secret", { ...ping, secret: "0".repeat(o.apiSecret.length) });
+    await observe("status with an unknown key", { ...ping, headers: { key: "0".repeat(16) } });
+    for (const s of [-3600, -600, -330, -270, -90, -30, 30, 90, 270, 330, 600, 3600]) await observe(`status, clock ${s > 0 ? "+" : ""}${s} s`, { ...ping, skew: s });
+    await observe("status, timestamp not a number", { ...ping, timestamp: "now" });
+    await observe("status, timestamp in milliseconds", { ...ping, timestamp: String(Date.now()) });
     const nonce = makeNonce();
-    await observe("nonce first use", { ...ping, nonce });
-    await observe("nonce used again", { ...ping, nonce });
-    await observe("nonce of 1 character", { ...ping, nonce: "a" });
-    await observe("nonce of 64 characters", { ...ping, nonce: "a".repeat(64) });
-    await observe("made-up token", { ...ping, token: "eyJhbGciOiJIUzI1NiJ9.e30.AAAA" });
+    await observe("status, nonce first use", { ...ping, nonce });
+    await observe("status, nonce used again", { ...ping, nonce });
+    await observe("status, nonce of 1 character", { ...ping, nonce: "a" });
+    await observe("status, nonce of 64 characters", { ...ping, nonce: "a".repeat(64) });
+    await observe("status with a made-up token", { ...ping, token: madeUp });
     await observe("unknown path", { path: "/util/nothingHere" });
     await observe("POST to a read", { method: "POST", path: "/util/machineTime", body: "{}" });
     await observe("order body isn't JSON", { method: "POST", path: "/trade/order", body: "x" });
@@ -350,6 +367,13 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     o.log("Orders (simulated, 2884)");
     socket = await listen(token);
     await place("buy at a limit price");
+    await place("order from a stranger", {}, undefined, { headers: nothing });
+    await place("order with a wrong secret", {}, undefined, { secret: "0".repeat(o.apiSecret.length) });
+    await place("order with a made-up token", {}, undefined, { token: madeUp });
+    await place("order, clock -3600 s", {}, undefined, { skew: -3600 });
+    const orderNonce = makeNonce();
+    await place("order, nonce first use", {}, undefined, { nonce: orderNonce });
+    await place("order, nonce used again", {}, undefined, { nonce: orderNonce });
     await place("price written with two decimals", { order: { price: price.toFixed(2) } });
     await place("with a memo", { memo: "survey" });
     for (const [name, flag] of [["flat", "1"], ["limit down", "2"], ["limit up", "3"], ["market", "4"]] as const) await place(`${name} price`, { order: { priceFlag: flag, price: "" } });
@@ -418,17 +442,25 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
       await cancel("cancel an unknown number", { ...refOf(gone), ordNo: "ZZZZZ" });
     }
 
+    o.log("The account after those orders");
+    await observe("holdings", { path: "/inventory/inventories" });
+    await observe("fills today", fills(`queryType=0&queryStarted=${day(0)}&queryEnded=${day(0)}`));
+    await observe("fills of the last days", fills("queryType=2"));
+    await observe("settlements", { path: "/inventory/settlements" });
+
     o.log("Cancelling what this run placed");
+    const kept = o.keepOne && text(rowOf(all, "buy at a limit price")?.ordstatus) === "1" ? "buy at a limit price" : "";
+    if (kept) o.log("  one pre-order is left for the next run to find");
     for (const r of await today()) {
-      const ours = [...placedAt.keys()].find((id) => id !== "order to change" && rowOf([r], id));
+      const ours = [...placedAt.keys()].find((id) => id !== "order to change" && id !== kept && rowOf([r], id));
       if (ours && r.celable === "1") await cancel(`clean up: ${ours}`, refOf(r));
     }
     current = "clean up";
-    const left = (await today()).filter((r) => r.celable === "1" && [...placedAt.keys()].some((id) => rowOf([r], id)));
+    const left = (await today()).filter((r) => r.celable === "1" && [...placedAt.keys()].some((id) => id !== kept && rowOf([r], id)));
     o.log(`  ${left.length} of this run's orders still open`);
     const again = await login("second login");
-    note("first token after a second login", await send({ ...ping }));
-    note("second token", await send({ ...ping, token: text(again.token) }));
+    note("status, first token after a second login", await send({ ...ping }));
+    note("status, second token", await send({ ...ping, token: text(again.token) }));
     await sleep(1_500 * o.pace);
   };
 
@@ -450,9 +482,9 @@ export function sealSurvey(report: SurveyReport, secrets: readonly string[]): st
 }
 
 async function main(): Promise<number> {
-  const { values } = parseArgs({ options: { ini: { type: "string" }, p12: { type: "string" }, out: { type: "string", default: "survey-report.json" } } });
+  const { values } = parseArgs({ options: { ini: { type: "string" }, p12: { type: "string" }, "keep-one": { type: "boolean", default: false }, out: { type: "string" } } });
   if (!values.ini || !values.p12) {
-    process.stderr.write("Usage: npm run survey -- --ini <config.simulation.ini> --p12 <cert.p12> [--out <survey-report.json>]\n");
+    process.stderr.write("Usage: npm run survey -- --ini <config.simulation.ini> --p12 <cert.p12> [--keep-one] [--out <report.json>]\n");
     return 2;
   }
   // Refuses anything but a simulation key
@@ -475,11 +507,13 @@ async function main(): Promise<number> {
     password,
     certificate: cert.certificate,
     signingKey: await importSigningKey(cert.pkcs8),
+    keepOne: values["keep-one"],
     pace: test ? 0 : 1,
     log: (line) => process.stdout.write(`${line}\n`),
     secrets,
   });
-  const out = resolve(values.out);
+  // In Taiwan time, so a run never overwrites an earlier one
+  const out = resolve(values.out ?? `survey-report-${orderTime(Date.now()).slice(0, 14)}.json`);
   writeFileSync(out, sealSurvey(report, secrets), { mode: 0o600 });
   process.stdout.write(`\n${report.observations.length} answers and ${report.stream.length} stream messages recorded in ${out} (codes and shapes, no account data).\n`);
   return report.fatal ? 1 : 0;

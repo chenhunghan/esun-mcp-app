@@ -6,7 +6,7 @@
 import { children, explicit0, raw, readTlv } from "../../src/esun/der.js";
 import { tickCents } from "../../src/esun/rules.js";
 import { requestSignature } from "../../src/esun/sign.js";
-import { SERVER_ERRORS, type ServerErrorCode } from "./behaviours.js";
+import { BUSINESS_ERRORS, SERVER_ERRORS, type BusinessError, type ServerErrorCode } from "./behaviours.js";
 
 export interface EmulatorOptions {
   apiKey: string;
@@ -32,6 +32,10 @@ export interface Conditions {
   apiAllowed: boolean;
   loginAllowed: boolean;
   accountTypeAllowed: boolean;
+  /** The simulation takes a login without its key header */
+  loginNeedsKey: boolean;
+  /** The simulation fills an emerging-board order at once */
+  emergingFills: boolean;
   /** The key was issued to another account */
   keyOfOther: boolean;
   tradingDay: boolean;
@@ -77,7 +81,13 @@ class Refusal extends Error {
     super(code);
   }
 }
-/** No E.SUN code: the token was refused, or nothing is at that path */
+/** Refused by the system behind the API, with a code of digits */
+class BusinessRefusal extends Error {
+  constructor(readonly which: BusinessError) {
+    super(which);
+  }
+}
+/** An answer without E.SUN's JSON */
 class Bare extends Error {
   constructor(readonly status: number) {
     super(String(status));
@@ -89,7 +99,7 @@ const DAY = 86_400_000;
 const TAIPEI = 8 * 3_600_000;
 const CLOCK_TOLERANCE_S = 300;
 const MAX_RANGE_DAYS = 180;
-/** Minutes of the Taiwan day each session takes orders in; outside them an order is a pre-order */
+/** Minutes of the Taiwan day each session takes orders in; before them an order is a pre-order, and in session 1 after them too */
 const SESSION_MINUTES: Record<string, [number, number]> = { "1": [510, 810], "2": [840, 870], "3": [820, 870], "4": [540, 900], "5": [540, 810] };
 
 const LIMITS = {
@@ -105,6 +115,8 @@ const LIMITS = {
 } as const satisfies Record<string, { code: ServerErrorCode; limit: number; windowMs: number }>;
 
 const json = (value: unknown, status = 200): Answer => ({ status, body: JSON.stringify(value) });
+/** A price as E.SUN writes it: 36.95, 0.0 */
+const decimal = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 const inLots = (apCode: string) => apCode === "1" || apCode === "2";
 
 export class EsunEmulator {
@@ -117,6 +129,8 @@ export class EsunEmulator {
     apiAllowed: true,
     loginAllowed: true,
     accountTypeAllowed: true,
+    loginNeedsKey: false,
+    emergingFills: true,
     keyOfOther: false,
     tradingDay: true,
     tokenLifeMs: DAY,
@@ -167,11 +181,13 @@ export class EsunEmulator {
       const path = url.pathname.slice(url.pathname.indexOf("/api/v1") + "/api/v1".length);
       if (path === "/User/Login" && method === "POST") return this.login(headers, body);
       const route = this.routes[`${method} ${path}`];
-      if (!route) throw new Bare(404);
-      await this.authenticate(headers, path, body);
+      if (!route) throw new Bare(Object.keys(this.routes).some((r) => r.endsWith(` ${path}`)) ? 200 : 404);
+      // The one read that answers anyone
+      if (path !== "/util/machineTime") await this.authenticate(headers, path, body);
       return json(await route(url.searchParams, body));
     } catch (e) {
       if (e instanceof Bare) return { status: e.status, body: "" };
+      if (e instanceof BusinessRefusal) return json({ error: BUSINESS_ERRORS[e.which].answer }, 400);
       if (!(e instanceof Refusal)) throw e;
       this.refused.add(e.code);
       const { message, status } = SERVER_ERRORS[e.code];
@@ -181,7 +197,7 @@ export class EsunEmulator {
 
   private routes: Record<string, (q: URLSearchParams, body: string) => unknown> = {
     "GET /inventory/inventories": () => (this.count("inventories"), this.scoped("C"), { data: { stksums: this.holdings() } }),
-    "GET /inventory/transactions": (q) => (this.count("transactions"), this.scoped("C"), this.checkRange(q, "AW00002"), { data: { matsums: this.transactions() } }),
+    "GET /inventory/transactions": (q) => (this.count("transactions"), this.scoped("C"), this.checkRange(q, "queryType", "AW00002"), { data: { matsums: this.transactions() } }),
     "GET /inventory/settlements": () => (this.count("settlements"), this.scoped("C"), { data: { settlements: this.settlements() } }),
     "GET /user/BankBalance": () => (this.count("balance"), this.scoped("C"), { data: { availableBalance: 500_000, exchangeBalance: 0, stockPreSaveAmount: 0, isLatestData: true, updatedAt: Math.floor(this.now() / 1000) } }),
     "GET /user/TradeStatus": () => ({ data: { dayTradeCode: "N", marginCode: "9", shortCode: "9", tradeLimit: 1_000_000, marginLimit: 0, shortLimit: 0 } }),
@@ -189,7 +205,7 @@ export class EsunEmulator {
     "GET /util/MarketTime": () => ({ data: { isTradingDay: this.conditions.tradingDay, lastTradingDay: this.stamp(this.now() - DAY).date, nextTradingDay: this.stamp(this.now() + DAY).date } }),
     "GET /util/machineTime": () => ({ data: { time: this.stamp().clock } }),
     "GET /trade/orderResult": () => (this.count("orders"), { data: { orderResults: this.orders.map((r) => this.row(r)) } }),
-    "GET /trade/orderResultHistory": (q) => (this.count("orders"), this.checkRange(q, "AW00003"), { data: { orderResultHistory: this.orders.filter((r) => r.number).map((r) => this.historyRow(r)) } }),
+    "GET /trade/orderResultHistory": (q) => (this.count("orders"), this.checkRange(q, "market", "AW00003"), { data: { orderResultHistory: this.orders.filter((r) => r.number).map((r) => this.historyRow(r)) } }),
     "POST /RealtimeUsage/SdkToken": () => ({ provider: "esun", payload: btoa(`grant-${++this.seq}`) }),
     "POST /trade/order": (_, body) => this.place(body),
     "POST /trade/modifyVolume": (_, body) => this.modify(body, ["C", "D"]),
@@ -230,14 +246,15 @@ export class EsunEmulator {
   }
 
   private login(headers: Map<string, string>, body: string): Answer {
-    if (!headers.get("key")) throw new Refusal("AWA0001");
+    const key = headers.get("key");
+    if (!key && this.conditions.loginNeedsKey) throw new Refusal("AWA0001");
     let sent: { account?: unknown; password?: unknown };
     try {
       sent = JSON.parse(body) as typeof sent;
     } catch {
       throw new Refusal("AW00000");
     }
-    this.checkKey(headers.get("key"));
+    if (key) this.checkKey(key);
     this.checkCaller();
     this.count("login", "loginDay");
     if (!this.conditions.loginAllowed) throw new Refusal("AGA0010");
@@ -274,10 +291,12 @@ export class EsunEmulator {
     if (this.conditions.scope !== "A" && this.conditions.scope !== needs) throw new Refusal("AGA0008");
   }
 
-  private checkRange(q: URLSearchParams, code: "AW00002" | "AW00003"): void {
-    if (q.get("queryType") === "2") return;
+  private checkRange(q: URLSearchParams, kind: "queryType" | "market", code: "AW00002" | "AW00003"): void {
+    if (!/^[0-2]$/.test(q.get(kind) ?? "")) throw new Refusal("AW00000");
+    if (kind === "queryType" && q.get(kind) === "2") return;
     const [from, to] = [Date.parse(q.get("queryStarted") ?? ""), Date.parse(q.get("queryEnded") ?? "")];
-    if (!(to - from <= MAX_RANGE_DAYS * DAY)) throw new Refusal(code);
+    if (Number.isNaN(from) || Number.isNaN(to)) throw new Refusal("AW00000");
+    if (to < from || to - from > MAX_RANGE_DAYS * DAY) throw new Refusal(code);
   }
 
   // Orders
@@ -290,11 +309,11 @@ export class EsunEmulator {
     try {
       sent = JSON.parse(body) as typeof sent;
     } catch {
-      throw new Refusal("AW00000");
+      throw new Bare(200);
     }
-    if (typeof sent.plaintext !== "string" || typeof sent.signature !== "string") throw new Refusal("AW00000");
+    if (typeof sent.plaintext !== "string" || typeof sent.signature !== "string") throw new Bare(200);
     const f = sent.plaintext.split("_");
-    if (f.length !== 19 || !/^FA[A-Z]$/.test(f[0]!) || f[1] !== "S" || f[2] !== this.o.acct || !/^\d{17}$/.test(f[17]!)) throw new Refusal("AW00001");
+    if (f.length < 19 || !/^FA[A-Z]$/.test(f[0]!) || f[1] !== "S" || f[2] !== this.o.acct) throw new Refusal("AW00001");
     if (!(await verifyOrder(sent.plaintext, sent.signature, this.o.certificate, this.now()))) throw new Refusal("AG00001");
     if (this.conditions.suspended) throw new Refusal("AG00004");
     return f;
@@ -310,14 +329,18 @@ export class EsunEmulator {
     const f = await this.signedText(body);
     const [action, apCode, trade, side, symbol, quantity, , priceFlag, priceText, , bsFlag] = f.slice(5) as string[];
     const stock = this.stocks[symbol!];
-    const allowed = action === "N" && /^[1-5]$/.test(apCode!) && /^[034A]$/.test(trade!) && /^[BS]$/.test(side!) && /^[0-4]$/.test(priceFlag!) && /^[RIF]$/.test(bsFlag!) && /^[1-9]\d*$/.test(quantity!);
+    const allowed = action === "N" && /^[1-5]$/.test(apCode!) && /^[034A]$/.test(trade!) && /^[BS]$/.test(side!) && /^[0-4]$/.test(priceFlag!) && /^[RIF]$/.test(bsFlag!) && /^\d+$/.test(quantity!);
     const most = inLots(apCode!) ? 499 : apCode === "4" ? 499_000 : 999;
     const needsPrice = priceFlag === "0" && apCode !== "2";
-    if (!allowed || !stock || Number(quantity) > most || (needsPrice ? !/^\d+(\.\d+)?$/.test(priceText!) : priceText !== "")) throw new Refusal("AG00000");
-    if (needsPrice) this.checkPrice(stock, symbol!, Number(priceText));
+    if (!allowed || Number(quantity) > most || (needsPrice ? !/^\d+(\.\d+)?$/.test(priceText!) : priceText !== "")) throw new Refusal("AG00000");
+    if (!stock) throw new BusinessRefusal("unknown stock");
+    if (Number(quantity) === 0) throw new BusinessRefusal("no quantity");
     const { date, time, minutes } = this.stamp();
     const [opens, closes] = SESSION_MINUTES[apCode!]!;
+    if (this.conditions.tradingDay && minutes >= closes && apCode !== "1") throw new BusinessRefusal("session closed");
     const today = this.conditions.tradingDay && minutes >= opens && minutes < closes;
+    // A pre-order's price isn't looked at
+    if (needsPrice && today) this.checkPrice(stock, symbol!, Number(priceText));
     const n = ++this.seq;
     const order: Order = {
       number: today ? `A${String(n).padStart(4, "0")}` : "",
@@ -340,7 +363,8 @@ export class EsunEmulator {
     };
     this.orders.push(order);
     this.acknowledge(order, "O", 0);
-    return { data: { ordDate: date, ordTime: time, ordType: order.status, ordno: order.number, retcode: "000000", retmsg: "", workDate: order.workDate } };
+    if (today && apCode === "4" && this.conditions.emergingFills) this.fill(order.number, order.ordered);
+    return { data: { ordDate: date, ordTime: time, ordType: order.status, ordno: order.number || order.preNumber, retcode: "000000", retmsg: "", workDate: order.workDate } };
   }
 
   private open(o: Order): number {
@@ -353,8 +377,8 @@ export class EsunEmulator {
     if (!actions.includes(action!)) throw new Refusal("AG00000");
     const order = this.orders.find((o) => (o.number || o.preNumber) === number && o.stock === symbol);
     if (!order || !number) throw new Refusal("AG00003");
-    if (this.open(order) <= 0) throw new Refusal("AG00005");
     if (order.status === "1" && action !== "D") throw new Refusal("AG00006");
+    if (this.open(order) <= 0) throw new Refusal("AG00005");
     const before = this.open(order);
     if (action === "D") order.cancelled += before;
     else if (action === "C") {
@@ -365,7 +389,7 @@ export class EsunEmulator {
       this.checkPrice(this.stocks[order.stock]!, order.stock, Number(newPrice));
       order.price = Number(newPrice);
     }
-    this.acknowledge(order, action!, before);
+    this.acknowledge(order, action === "D" ? "C" : action!, before);
     const { date, time } = this.stamp();
     return { data: { ordDate: date, ordTime: time, retcode: "000000", retmsg: "" } };
   }
@@ -380,7 +404,7 @@ export class EsunEmulator {
     }
   }
 
-  /** An exchange fill, which the simulation never has; quantity in the order's unit. */
+  /** An exchange fill; quantity in the order's unit. */
   fill(number: string, quantity: number, price?: number): void {
     const order = this.orders.find((o) => o.number === number);
     if (!order || order.status !== "2" || quantity > this.open(order)) throw new Error(`Can't fill ${quantity} of ${number}`);
@@ -388,7 +412,20 @@ export class EsunEmulator {
     order.filled += quantity;
     order.paid += quantity * at;
     this.fills.push({ order, quantity: quantity * this.shares(order), price: at, at: this.now() });
-    this.push({ Kind: "MAT", OrdNo: number, StkNo: order.stock, ApCode: order.apCode, BuySell: order.side, Trade: order.trade, MatTime: this.stamp().time, MatPrice: at.toFixed(4), MatQty: String(quantity), PayPrice: String(Math.round(quantity * this.shares(order) * at)), MktSeqNum: String(++this.seq) });
+    this.push({ Kind: "MAT", OrdNo: number, StkNo: order.stock, ApCode: order.apCode, BuySell: order.side, Trade: order.trade, MatTime: this.stamp().time, MatPrice: decimal(at), MatQty: String(quantity), PayPrice: String(Math.round(quantity * this.shares(order) * at)), MktSeqNum: this.serial() });
+  }
+
+  private serial(): string {
+    return String(++this.seq).padStart(8, "0");
+  }
+
+  /** An emerging-board order's quantity comes back as 0 */
+  private orderedAsTold(o: Order): string {
+    return o.apCode === "4" ? "0" : String(o.ordered);
+  }
+
+  private priceAsTold(o: Order): string {
+    return decimal(o.priceFlag === "0" ? o.price : 0);
   }
 
   private shares(o: Order): number {
@@ -399,11 +436,11 @@ export class EsunEmulator {
 
   private row(o: Order) {
     return {
-      market: "H",
+      market: o.apCode === "4" ? "" : "T",
       workdate: o.workDate,
       orddate: o.date,
       ordtime: o.time,
-      syscode: "TW",
+      syscode: "FA",
       ordstatus: o.status,
       ordno: o.number,
       preordno: o.preNumber,
@@ -412,14 +449,14 @@ export class EsunEmulator {
       apcode: o.apCode,
       priceflag: o.priceFlag,
       trade: o.trade,
-      odprice: o.price.toFixed(4),
-      orgqty: String(o.ordered),
+      odprice: this.priceAsTold(o),
+      orgqty: this.orderedAsTold(o),
       matqty: String(o.filled),
       celqty: String(o.cancelled),
       celable: this.open(o) > 0 ? "1" : "2",
       errcode: "00000000",
       errmsg: "",
-      avgPrice: o.filled ? (o.paid / o.filled).toFixed(4) : "0",
+      avgPrice: o.filled ? decimal(Number((o.paid / o.filled).toFixed(4))) : "0",
       chgtime: o.time,
       chgdate: o.date,
       bsFlag: o.bsFlag,
@@ -467,21 +504,24 @@ export class EsunEmulator {
   connect(url: string, listener: (frame: string) => void): (() => void) | null {
     if (!this.tokenLives(new URL(url).searchParams.get("token") ?? "")) return null;
     this.streams.add(listener);
-    listener(this.frame(crypto.randomUUID()));
+    listener(this.frame(crypto.randomUUID(), 2));
     return () => this.streams.delete(listener);
   }
 
-  private frame(value: string): string {
-    return JSON.stringify({ $type: "Emulated.WebSocketMessage", messageType: 0, data: { $type: "System.String", $value: value } });
+  private frame(value: string, messageType = 0): string {
+    return JSON.stringify({ $type: "WebSocketManager.Common.Message", messageType, data: { $type: "System.String", $value: value } });
   }
 
-  private push(value: Record<string, string>): void {
+  private push(value: Record<string, string | null>): void {
     for (const listener of this.streams) listener(this.frame(JSON.stringify(value)));
   }
 
   private acknowledge(o: Order, act: string, before: number): void {
     const { date, time } = this.stamp();
-    this.push({ Kind: "ACK", WorkDate: o.workDate, RetDate: date, RetTime: time, OrdType: o.status, OrdNo: o.number || o.preNumber, OrgPreOrdNo: o.preNumber, StkNo: o.stock, ApCode: o.apCode, BuySell: o.side, Trade: o.trade, PriceFlag: o.priceFlag, OdPrice: o.price.toFixed(4), OrgQty: String(o.ordered), MatQty: String(o.filled), CelQty: String(o.cancelled), CelType: this.open(o) > 0 ? "1" : "2", ErrCode: "00000000", ErrMsg: "", Act: act, BfQty: String(before), AfQty: String(this.open(o)), BsFlag: o.bsFlag });
+    const emerging = o.apCode === "4";
+    const preOrder = o.status === "1";
+    const left = preOrder ? 0 : emerging ? Math.ceil(this.open(o) / this.stocks[o.stock]!.lot) : this.open(o);
+    this.push({ Kind: "ACK", WorkDate: o.workDate, RetDate: date, RetTime: time, OrgRequestNo: this.serial(), RequestNo: this.serial(), OrdType: o.status, OrdNo: o.number || o.preNumber, OrgPreOrdNo: preOrder ? "" : o.preNumber, StkNo: o.stock, ApCode: o.apCode, BuySell: o.side, Trade: o.trade, PriceFlag: o.priceFlag, OdPrice: this.priceAsTold(o), OrgQty: this.orderedAsTold(o), MatQty: String(o.filled), CelQty: String(o.cancelled), CelType: this.open(o) > 0 ? "1" : "2", ErrCode: preOrder ? "" : "00000000", ErrMsg: preOrder ? null : "", Act: act, BfQty: String(before), AfQty: String(left), BsFlag: emerging ? null : o.bsFlag });
   }
 
   // Fugle, as far as E.SUN's token exchange and an order's price check need it

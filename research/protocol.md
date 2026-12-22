@@ -106,7 +106,7 @@ Response (status 2xx) parsed as untyped JSON **[observed]**:
 - `data.token` (string, required; missing → panic, process abort) → bearer token for all later calls and the WebSocket URL.
 - `data.nationalID` (string, required) → the cert's subject CN must **start with** it (`A123456789-00-00` and `A123456789X` pass; `XYZA123456789`, `A12345678`, `" A123456789"`, a CN-less cert with `serialNumber=A123456789` fail) → otherwise `A00003: Cert and User ID not match`. Case-sensitive. **[observed]**
 - `data.ip` (string, optional; default `""`) → copied into every order plaintext (field 18). Presumably the client's public IP as the server sees it. **[observed]**
-- `data.acct` (string, optional; default `""`) → field 2 of every order plaintext. The real server sends the 11-digit account and refuses an order without it: HTTP 400 `AW00001: Parameter error`. The captures in `vectors/` predate this and leave it empty. **[verified against simulation, 2026-12-22]**
+- `data.acct` (string, optional; default `""`) → field 2 of every order plaintext. The real server sends the 11-digit account and refuses an order without it: HTTP 400 `AW00001: Parameter error`. An order with another number gets the same answer. The captures in `vectors/` predate this and leave it empty. **[verified against simulation, 2026-12-22]**
 - `data.volumeUnitNot1000Mapping` (optional object of stockNo → integer) → per-stock shares-per-lot table used by `getVolumePerUnit` and quantity conversions; default 1000. Values must be JSON integers (string `"100"` → panic). **[observed]**
 - Non-2xx response: if the body is `{"error":{"code":…,"message":…}}` the call fails with `"<code>: <message>"`; otherwise the core panics (aborting the host process). **[observed]**
 
@@ -251,7 +251,11 @@ ACK (`$value` must contain all of): `Kind, WorkDate, RetDate, RetTime, OrdType, 
 
 MAT: `Kind, OrdNo, StkNo, ApCode, BuySell, Trade, MatTime, MatPrice, MatQty, PayPrice, MktSeqNum` (strings) → `{kind, ordNo, stockNo, apCode, buySell, trade, matTime, matPrice, matQty, payPrice, mktSeqNum}`.
 
-`kind` is copied from `Kind`. The real server frame format is **unknown** beyond what the parser accepts (the `$type`/`$value` names suggest a .NET serializer; the field list was recovered with lldb, `harness/ws-fields.py`). Samples: `vectors/ws.jsonl`.
+Null is accepted for three ACK fields only: `ErrMsg` and `BsFlag` become `""`, `ErrCode` stays null. No field may be missing, and no MAT field may be null. **[observed]**
+
+`kind` is copied from `Kind`. The field list was recovered with lldb (`harness/ws-fields.py`). Samples: `vectors/ws.jsonl`.
+
+What the simulation sends **[verified against simulation, 2026-12-22]**: `$type` is `WebSocketManager.Common.Message` and the data's is `System.String`. The greeting has `messageType` 2 and a 36-character id; orders have 0. ACKs also carry `OrgRequestNo` and `RequestNo` (8 digits). A new order is Act `O`, a full cancel Act `C` with CelType 2. For a pre-order `OrdNo` is its pre-order number, `OrgPreOrdNo` and `ErrCode` are empty and `ErrMsg` is null. For an emerging-board order `BsFlag` is null.
 
 ## 8. Market-data token exchange (`@esun/marketdata`)
 

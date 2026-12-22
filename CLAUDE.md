@@ -32,7 +32,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.
 - Never log requests, tool arguments, answers, tokens, passwords, keys or account data. Observability is off in `wrangler.jsonc`.
-- Tests and research never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`).
+- Tests and research never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`), except `esun/survey.json`: codes and shapes the real simulation answered, without account data.
 - Real credentials never go into chat, the repo or the logs. The owner runs anything that needs them, such as the local setup page or the probe.
 
 ## Working here

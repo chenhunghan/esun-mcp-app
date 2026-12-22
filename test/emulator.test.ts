@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { saveCredentials } from "../src/credentials.js";
 import type { Env } from "../src/env.js";
 import { EsunApi } from "../src/esun/api.js";
@@ -8,8 +8,8 @@ import { toOrderObject, toOrderRef, type OrderRequest } from "../src/esun/rules.
 import { cancelPlaintext, changePricePlaintext, importSigningKey, newOrderPlaintext, orderTime, requestSignature, signPlaintext, toBase64 } from "../src/esun/sign.js";
 import type { OrderObject, OrderRef } from "../src/esun/types.js";
 import { EsunSession, SessionClient } from "../src/session.js";
-import { runSurvey, sealSurvey, type SurveyReport } from "../scripts/survey.js";
-import { BEHAVIOURS, SERVER_ERRORS, type ServerErrorCode } from "./emulator/behaviours.js";
+import { runSurvey, sealSurvey, type Observation, type SurveyReport } from "../scripts/survey.js";
+import { BEHAVIOURS, BUSINESS_ERRORS, SERVER_ERRORS, type ServerErrorCode } from "./emulator/behaviours.js";
 import { EsunEmulator } from "./emulator/emulator.js";
 import { FAKE_ACCOUNT as ACCOUNT } from "./emulator/serve.js";
 import { testEnv } from "./support/env.js";
@@ -43,9 +43,9 @@ function setup(at = TRADING) {
   const raw = async (o: { key?: string; secret?: string; timestamp?: string; nonce?: string; drop?: string }) => {
     const { token } = await login();
     const h: Record<string, string> = { key: o.key ?? ACCOUNT.apiKey, timestamp: o.timestamp ?? String(Math.floor(now / 1000)), nonce: o.nonce ?? "abcdefghij", authorization: `Bearer ${token}` };
-    h.signature = await requestSignature(h.key!, o.secret ?? ACCOUNT.apiSecret, h.timestamp!, h.nonce!, "/util/machineTime", "");
+    h.signature = await requestSignature(h.key!, o.secret ?? ACCOUNT.apiSecret, h.timestamp!, h.nonce!, "/user/TradeStatus", "");
     if (o.drop) delete h[o.drop];
-    const res = await emulator.fetch(`${HOST}/util/machineTime`, { headers: h });
+    const res = await emulator.fetch(`${HOST}/user/TradeStatus`, { headers: h });
     return { status: res.status, body: (await res.json()) as { error?: { code: string } } };
   };
   return { emulator, api, login, place, only, cancel, reprice, read, raw, pass: (ms: number) => (now += ms) };
@@ -74,7 +74,7 @@ const TRIGGERS: Record<ServerErrorCode, (s: Setup) => Promise<unknown>> = {
   AGA0006: (s) => s.raw({ key: "0000000000000000" }),
   AGA0007: (s) => ((s.emulator.conditions.keyDeleted = true), s.login()),
   AGA0008: (s) => ((s.emulator.conditions.scope = "C"), s.place()),
-  AGA0009: (s) => ((s.emulator.conditions.apiAllowed = false), s.read("/util/machineTime")),
+  AGA0009: (s) => ((s.emulator.conditions.apiAllowed = false), s.read("/user/TradeStatus")),
   AGA0010: (s) => ((s.emulator.conditions.loginAllowed = false), s.login()),
   AGA0011: (s) => ((s.emulator.conditions.accountTypeAllowed = false), s.login()),
   AGA0012: (s) => ((s.emulator.conditions.keyOfOther = true), s.login()),
@@ -101,10 +101,10 @@ const TRIGGERS: Record<ServerErrorCode, (s: Setup) => Promise<unknown>> = {
     const { token } = await s.login();
     await repeat(4, () => s.api.get(token, "/inventory/settlements"));
   },
-  AWA0001: (s) => s.emulator.fetch(`${HOST}/User/Login`, { method: "POST", body: "{}" }),
+  AWA0001: (s) => ((s.emulator.conditions.loginNeedsKey = true), s.emulator.fetch(`${HOST}/User/Login`, { method: "POST", body: "{}" })),
   AWA0004: (s) => s.raw({ nonce: "a" }),
   AWA0005: (s) => s.raw({ timestamp: "now" }),
-  AW00000: async (s) => s.api.post((await s.login()).token, "/trade/order", {}),
+  AW00000: (s) => s.read("/trade/orderResultHistory?market=0&queryStarted=2026-13-45&queryEnded=2026-12-22"),
   AW00001: (s) => s.place({}, { acct: "", ip: "203.0.113.7" }),
   AW00002: (s) => s.read(`/inventory/transactions?queryType=0&${days(200)}`),
   AW00003: (s) => s.read(`/trade/orderResultHistory?market=0&${days(200)}`),
@@ -127,6 +127,47 @@ describe("the emulator's ledger", () => {
     const s = setup();
     await TRIGGERS[code](s).catch((e: { code?: string }) => expect(e.code).toBe(code));
     expect([...s.emulator.refused]).toContain(code);
+  });
+});
+
+describe("what E.SUN's docs don't say", () => {
+  const session = (apCode: OrderObject["apCode"], quantity: string) => ({ apCode, quantity });
+  const refusal = (which: keyof typeof BUSINESS_ERRORS) => ({ ...BUSINESS_ERRORS[which].answer, maybeSent: false });
+
+  it("refuses an unknown stock, no quantity and a closed session with codes of digits", async () => {
+    await expect(setup().place({ stockNo: "9998" })).rejects.toMatchObject(refusal("unknown stock"));
+    await expect(setup().place({ quantity: "0" })).rejects.toMatchObject(refusal("no quantity"));
+    await expect(setup(EVENING).place(session("5", "100"))).rejects.toMatchObject(refusal("session closed"));
+    await expect(setup(EVENING).place()).resolves.toBeDefined();
+  });
+
+  it("leaves an order in doubt when the answer isn't JSON", async () => {
+    const s = setup();
+    await expect(s.api.post((await s.login()).token, "/trade/order", {})).rejects.toMatchObject({ maybeSent: true });
+  });
+
+  it("makes two orders of the same signed bytes", async () => {
+    const s = setup();
+    const plaintext = newOrderPlaintext(toOrderObject(BUY, 1000), orderTime(TRADING), { acct: ACCOUNT.acct, ip: "" });
+    const body = { memo: "", plaintext, signature: await signPlaintext(plaintext, key, ACCOUNT.certificate) };
+    const { token } = await s.login();
+    await s.api.post(token, "/trade/order", body);
+    await s.api.post(token, "/trade/order", body);
+    expect(s.emulator.orders).toHaveLength(2);
+  });
+
+  it("fills an emerging-board order at once, and our client reads it", async () => {
+    const s = setup();
+    const heard: ReturnType<typeof convert.wsMessage>[] = [];
+    const frames: string[] = [];
+    s.emulator.connect(`wss://x/ws?token=${encodeURIComponent((await s.login()).token)}`, (f) => frames.push(f));
+    await s.place(session("4", "1000"));
+    for (const f of frames.slice(1)) heard.push(convert.wsMessage(f));
+    expect(heard).toMatchObject([
+      { kind: "ACK", bsFlag: "", errMsg: "" },
+      { kind: "MAT", matQty: "1000" },
+    ]);
+    expect(s.only()).toMatchObject({ matQtyShare: 1000, orgQtyShare: 0, celable: "2" });
   });
 });
 
@@ -214,10 +255,9 @@ describe("the survey", () => {
   const REAL = "test/fixtures/esun/survey.json";
   const secrets = [ACCOUNT.password, ACCOUNT.apiKey, ACCOUNT.apiSecret, ACCOUNT.account, ACCOUNT.nationalID];
 
-  async function survey(at: number): Promise<SurveyReport> {
+  async function survey(at: number, { emulator = new EsunEmulator(ACCOUNT), keepOne = false } = {}): Promise<SurveyReport> {
     vi.useFakeTimers({ now: at, toFake: ["Date"] });
     try {
-      const emulator = new EsunEmulator(ACCOUNT);
       // The real run is paced to stay inside E.SUN's limits; this one isn't
       (emulator as unknown as { count(): void }).count = () => undefined;
       const webSocket = (url: string) => {
@@ -229,7 +269,7 @@ describe("the survey", () => {
         });
         return target as unknown as WebSocket;
       };
-      return await runSurvey({ ...ACCOUNT, entry: HOST, fugleBase: "https://api.fugle.tw/marketdata", signingKey: key, pace: 0, log: () => undefined, secrets, fetch: emulator.fetch as typeof fetch, webSocket });
+      return await runSurvey({ ...ACCOUNT, entry: HOST, fugleBase: "https://api.fugle.tw/marketdata", signingKey: key, keepOne, pace: 0, log: () => undefined, secrets, fetch: emulator.fetch as typeof fetch, webSocket });
     } finally {
       vi.useRealTimers();
     }
@@ -247,12 +287,33 @@ describe("the survey", () => {
     }
   });
 
-  it.runIf(existsSync(REAL))("gets the answers E.SUN's simulation system gave", async () => {
-    const real = JSON.parse(readFileSync(REAL, "utf8")) as SurveyReport[];
-    for (const r of real) {
-      const ours = await survey(Date.parse(r.takenAt));
-      const brief = (x: SurveyReport) => Object.fromEntries(x.observations.map((v) => [v.id, `${v.status} ${v.code ?? ""}`.trim()]));
-      expect(brief(ours)).toEqual(brief(r));
+  it("leaves one pre-order when asked, and the next run finds it", async () => {
+    const emulator = new EsunEmulator(ACCOUNT);
+    await survey(EVENING, { emulator, keepOne: true });
+    const left = () => emulator.orders.filter((o) => o.cancelled + o.filled < o.ordered);
+    expect(left()).toHaveLength(1);
+    emulator.startSession();
+    const r = await survey(TRADING, { emulator });
+    expect(r.orders["from before 1"]).toMatchObject({ ordstatus: "2", ordno: "alnum(5)", preordno: "alnum(8)" });
+  });
+
+  it("gives the answers E.SUN's simulation system gave", async () => {
+    // Values our report left out as [digits] can be any digits
+    const like = (ours: string, real: string) => (real === "[digits]" && /^(\d+|\[digits\])$/.test(ours) ? real : ours);
+    const facts = (ours: Record<string, string> = {}, real: Record<string, string>) => Object.fromEntries(Object.keys(real).map((k) => [k, like(ours[k] ?? "absent", real[k]!)]));
+    for (const real of JSON.parse(readFileSync(REAL, "utf8")) as SurveyReport[]) {
+      const ours = await survey(Date.parse(real.takenAt));
+      const shared = real.observations.filter((r) => ours.observations.some((o) => o.id === r.id));
+      expect(shared.length).toBeGreaterThan(90);
+      const answer = (o: Observation) => ({ status: String(o.status), code: o.code ?? "", message: o.message ?? "", ...o.facts });
+      for (const r of shared) expect(facts(answer(ours.observations.find((o) => o.id === r.id)!), answer(r)), r.id).toEqual(answer(r));
+      for (const [id, row] of Object.entries(real.orders)) expect(facts(ours.orders[id], row), id).toEqual(row);
+      // The id is what was going on when a message came, which depends on the network
+      const asked = new Set(real.observations.map((o) => o.id));
+      const sorted = (s: SurveyReport) => s.stream.filter((m) => asked.has(m.after)).map((m) => m.facts).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+      const heard = sorted(ours);
+      expect(heard).toHaveLength(sorted(real).length);
+      sorted(real).forEach((m, i) => expect(facts(heard[i], m), `stream message ${i}`).toEqual(m));
     }
   });
 });

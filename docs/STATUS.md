@@ -1,24 +1,34 @@
 # Status (2026-12-22)
 
-On `main` in the private repo. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
+On the branches `fix/order-account-field` and `feat/esun-emulator`, not pushed. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
 ## Waiting on
 
 E.SUN approved API access on 2026-12-22, and accepted the simulation order (placed with E.SUN's own Node SDK) the same day, so a production key can be created. The key site refuses logins over a VPN: turn the VPN off.
 
-Our own client's first order was refused with `AW00001: Parameter error`: the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it. Fixed, and still to be confirmed with another probe run.
+Our own client's orders and cancels work: the survey placed 27 simulated orders signed by our code on 2026-12-22, and E.SUN accepted them. An earlier one was refused with `AW00001: Parameter error`, because the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it.
 
 ## Emulator
 
-`test/emulator/` imitates E.SUN's server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. What it can't settle by itself is marked `assumed` in `behaviours.ts`: most errors' HTTP status, what some codes are triggered by, the clock tolerance, how pre-orders turn into orders at the open, and the stream's order and fill messages.
+`test/emulator/` imitates E.SUN's simulation server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. `test/fixtures/esun/survey.json` holds what the real simulation answered on 2026-12-22 at 14:58 Taiwan time (codes and shapes, no account data), and the emulator tests compare every answer, order row and stream message with it.
 
-To replace the assumptions:
+What the real run taught us, beyond E.SUN's docs:
 
-1. The owner runs `npm run survey -- --ini <ini> --p12 <p12>` twice: outside trading hours, and between 09:00 and 13:30 Taiwan time.
-2. Put the reports, as a JSON array, in `test/fixtures/esun/survey.json`. The emulator tests then compare every answer, and fail where the emulator differs.
-3. Fix the emulator and update `behaviours.ts`.
+- **No replay protection:** the same signed bytes sent twice made two orders. This is why writes must never be retried.
+- **Pre-orders are barely checked:** any price, on or off the ladder or the day's band, was accepted. A price change or partial cancel is refused (`AG00006`).
+- **After the close,** a regular order becomes a pre-order; odd lots and after-hours sessions are refused with a 6-digit code and a Chinese message.
+- **Simulated emerging-board orders fill at once,** although E.SUN's docs say simulated orders never fill.
+- **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
+- **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
-Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers, and going over the rate limits. Fills only happen in production.
+What's still a guess is marked `assumed` in `behaviours.ts`. To replace the guesses, the owner runs:
+
+1. Outside trading hours: `npm run survey -- --ini <ini> --p12 <p12> --keep-one`. It leaves one simulated pre-order standing.
+2. Between 09:00 and 13:30 Taiwan time on a trading day: the same without `--keep-one`. It also records what became of that pre-order, if it's still listed.
+
+Each run writes its own `survey-report-<Taiwan time>.json`. Add the reports to the array in `survey.json`; the tests then fail where the emulator differs. Fix the emulator and `behaviours.ts`.
+
+Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
 
 ## Running the probe (the owner does this; never paste secrets into chat)
 
@@ -31,7 +41,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
    ```sh
    npm run probe -- --ini <path to the .ini> --p12 <path to the .p12> --stream 120 --order 2884@<a valid price>
    ```
-   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. E.SUN requires one simulation order before it issues a production key, and simulated orders never fill.
+   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. E.SUN requires one simulation order before it issues a production key, and a simulated regular order never fills.
    - Pick a price inside today's limit band on a 0.05 tick for 2884; any price shows whether E.SUN accepts our signatures.
    - The summary and `probe-report.json` hold only field names, types and value patterns, so they can be pasted into the chat.
 4. Then try the real server locally:
@@ -44,10 +54,10 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Responses:** the real response values and formats. The converters match the SDK on captured shapes only.
 - **Login token:** how long it lasts, and how an expired one is reported. The client logs in again once on 401/403, and every 12 hours.
 - **Orders:**
-  - Whether E.SUN accepts our order signatures, and the IP inside the signed order (login IP versus the Worker's egress).
-  - How rejections come back: HTTP error, or a non-zero `retcode`. A non-zero code is treated as "unconfirmed" for now.
+  - Whether production ignores the IP inside the signed order, as the simulation does (login IP versus the Worker's egress).
+  - Whether a rejection can also be a non-zero `retcode`; the simulation's were all HTTP 400 with an `error`. A non-zero code is treated as "unconfirmed" for now.
 - **Market data:** whether the token exchange works with a simulation key (E.SUN says market data has no simulation environment), and Fugle's quote volume units, which are inferred.
-- **Order stream:** the frame format, keep-alive behaviour, and whether a Worker-initiated upgrade works.
+- **Order stream:** keep-alive behaviour, and whether a Worker-initiated upgrade works.
 
 ## Decisions still open
 

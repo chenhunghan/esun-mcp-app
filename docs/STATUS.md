@@ -8,6 +8,18 @@ E.SUN approved API access on 2026-12-22, and accepted the simulation order (plac
 
 Our own client's first order was refused with `AW00001: Parameter error`: the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it. Fixed, and still to be confirmed with another probe run.
 
+## Emulator
+
+`test/emulator/` imitates E.SUN's server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. What it can't settle by itself is marked `assumed` in `behaviours.ts`: most errors' HTTP status, what some codes are triggered by, the clock tolerance, how pre-orders turn into orders at the open, and the stream's order and fill messages.
+
+To replace the assumptions:
+
+1. The owner runs `npm run survey -- --ini <ini> --p12 <p12>` twice: outside trading hours, and between 09:00 and 13:30 Taiwan time.
+2. Put the reports, as a JSON array, in `test/fixtures/esun/survey.json`. The emulator tests then compare every answer, and fail where the emulator differs.
+3. Fix the emulator and update `behaviours.ts`.
+
+Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers, and going over the rate limits. Fills only happen in production.
+
 ## Running the probe (the owner does this; never paste secrets into chat)
 
 1. Log in to https://esuntradingapi.esunsec.com.tw/keys/ and download:

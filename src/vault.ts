@@ -94,14 +94,32 @@ export class Vault {
     const version = ((await this.storage.get<number>("credentials-version")) ?? (await this.credentials())?.version ?? 0) + 1;
     await this.storage.put("credentials-version", version);
     await this.storage.put("credentials", { sealed, info: { ...info, savedAt: this.now() }, version });
-    // Answers for the old key may be for another account or environment
-    await this.cacheDrop();
+    await this.dropForOldKey();
+    // The same account's copy stays: without it, shares already recorded as filled would be recorded again
+    const account = `${info.environment}:${info.account}`;
+    if ((await this.storage.get<string>("order-snapshot-account")) !== account) {
+      await this.storage.delete(`cache:${ORDER_SNAPSHOT}`);
+      await this.storage.put("order-snapshot-account", account);
+    }
     return version;
   }
 
   async clearCredentials(): Promise<void> {
     await this.storage.delete("credentials");
+    await this.dropForOldKey();
+  }
+
+  /**
+   * What was asked for or prepared with the old key may be for another account
+   * or environment: its answers go, and so do the orders nobody confirmed yet.
+   */
+  private async dropForOldKey(): Promise<void> {
+    const copy = await this.storage.get(`cache:${ORDER_SNAPSHOT}`);
     await this.cacheDrop();
+    if (copy) await this.storage.put(`cache:${ORDER_SNAPSHOT}`, copy);
+    for (const [key, t] of await this.storage.list<{ state: string }>({ prefix: "ticket:" })) {
+      if (t.state === "pending") await this.storage.delete(key);
+    }
   }
 
   async settings(): Promise<OrderSettings> {
@@ -297,9 +315,12 @@ export class Vault {
 
   /**
    * Records changes found against snapshot `version` with the copy they lead
-   * to, unless another check recorded since: false means compare again with its copy.
+   * to, unless another check recorded since: false means compare again with its
+   * copy. Also false when the orders were read with another key than the saved
+   * one, whose version is `key` (0 for none).
    */
-  async commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number): Promise<boolean> {
+  async commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number, key: number): Promise<boolean> {
+    if (((await this.credentials())?.version ?? 0) !== key) return false;
     if (((await this.storage.get<number>("order-snapshot-version")) ?? 0) !== version) return false;
     for (const e of events) await this.appendEvent(e);
     await this.cachePut(ORDER_SNAPSHOT, sealed, ttlMs);

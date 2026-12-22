@@ -119,8 +119,8 @@ describe("events", () => {
     const first = await vault.orderSnapshot();
     expect(first).toEqual({ sealed: null, version: 0 });
     const e = { eventId: "o1:filled:1000", name: "x", sealed: "s", at: now };
-    expect(await vault.commitOrderChanges(first.version, [e], "copy-1", 60_000)).toBe(true);
-    expect(await vault.commitOrderChanges(first.version, [{ ...e, eventId: "o1:filled:2000" }], "copy-stale", 60_000)).toBe(false);
+    expect(await vault.commitOrderChanges(first.version, [e], "copy-1", 60_000, 0)).toBe(true);
+    expect(await vault.commitOrderChanges(first.version, [{ ...e, eventId: "o1:filled:2000" }], "copy-stale", 60_000, 0)).toBe(false);
     expect(await vault.orderSnapshot()).toEqual({ sealed: "copy-1", version: 1 });
     expect((await vault.events(0)).map((x) => x.eventId)).toEqual(["o1:filled:1000"]);
   });
@@ -168,6 +168,49 @@ describe("cache", () => {
 });
 
 describe("credentials", () => {
+  const simulation = { account: "1", environment: "simulation" as const, entry: "x" };
+  const event = { eventId: "o1:accepted", name: "x", sealed: "s", at: 0 };
+
+  it("cancels waiting orders when the key is replaced or removed, and keeps what the others came to", async () => {
+    const change = [() => vault.saveCredentials("b", simulation), () => vault.clearCredentials()];
+    for (const [i, changeKey] of change.entries()) {
+      await vault.createTicket(`waiting-${i}`, "sealed", 60_000);
+      await vault.createTicket(`sending-${i}`, "sealed", 60_000);
+      await vault.createTicket(`done-${i}`, "sealed", 60_000);
+      await vault.takeTicket(`sending-${i}`);
+      await vault.takeTicket(`done-${i}`);
+      await vault.settleTicket(`done-${i}`, "sent");
+      await changeKey();
+      expect(await vault.takeTicket(`waiting-${i}`)).toBeNull();
+      expect(await vault.ticketResult(`waiting-${i}`)).toBeNull();
+      expect((await vault.ticketResult(`sending-${i}`))!.state).toBe("taken");
+      expect((await vault.ticketResult(`done-${i}`))!.result).toBe("sent");
+    }
+  });
+
+  it("refuses order changes read with another key", async () => {
+    const old = await vault.saveCredentials("a", simulation);
+    const now = await vault.saveCredentials("b", { ...simulation, account: "2" });
+    const { version } = await vault.orderSnapshot();
+    expect(await vault.commitOrderChanges(version, [event], "copy", 60_000, old)).toBe(false);
+    expect(await vault.events(0)).toEqual([]);
+    expect(await vault.commitOrderChanges(version, [event], "copy", 60_000, now)).toBe(true);
+  });
+
+  it("keeps the copy of today's orders only for the same account and environment", async () => {
+    const commit = async (key: number) => vault.commitOrderChanges((await vault.orderSnapshot()).version, [], "copy", 60_000, key);
+    const copy = async () => (await vault.orderSnapshot()).sealed;
+    expect(await commit(await vault.saveCredentials("a", simulation))).toBe(true);
+    await vault.saveCredentials("new password", simulation);
+    expect(await copy()).toBe("copy");
+    await vault.clearCredentials();
+    expect(await commit(await vault.saveCredentials("added again", simulation))).toBe(true);
+    expect(await copy()).toBe("copy");
+    expect(await commit(await vault.saveCredentials("b", { ...simulation, environment: "production" }))).toBe(true);
+    await vault.saveCredentials("c", { ...simulation, environment: "production", account: "2" });
+    expect(await copy()).toBeNull();
+  });
+
   it("never numbers a key saved after a removal like the removed one", async () => {
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
     expect(await vault.saveCredentials("a", info)).toBe(1);

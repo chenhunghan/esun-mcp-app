@@ -46,6 +46,8 @@ const SESSION_MINUTES: Record<string, [number, number]> = {
 const GRACE_MS = 15 * MIN;
 const TICK_MS = MIN;
 const CHECK_MS = 5 * MIN;
+/** After the close, how long to keep trying for one last look at the orders */
+const FINAL_CHECK_MS = 15 * MIN;
 /** E.SUN's keep-alive is unknown: a socket this quiet may be dead without a close */
 const SILENCE_MS = 10 * MIN;
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -117,6 +119,8 @@ interface State {
   reloginAt: number;
   spans: [number, number][];
   checkedAt: number;
+  /** Set while orders are watched: they get one last look after the close, tried until then at most */
+  finalCheckBy: number;
   day: string;
   connectedMs: number;
   badFrames: number;
@@ -131,6 +135,7 @@ const INITIAL: State = {
   reloginAt: 0,
   spans: [],
   checkedAt: 0,
+  finalCheckBy: 0,
   day: "",
   connectedMs: 0,
   badFrames: 0,
@@ -218,25 +223,34 @@ export class EsunStream extends DurableObject<Env> {
   private async decide(s: State, now: number): Promise<number | null> {
     if (demoMode(this.env) || !inWindow(now) || s.connectedMs >= MAX_CONNECTED_MS_PER_DAY) {
       this.disconnect();
-      Object.assign(s, { spans: [], checkedAt: 0, failures: 0, retryAt: 0 });
+      if (s.finalCheckBy && !demoMode(this.env)) {
+        const checked = await this.check(s, now);
+        if (!checked && now < s.finalCheckBy) return now + TICK_MS;
+      }
+      Object.assign(s, { spans: [], checkedAt: 0, finalCheckBy: 0, failures: 0, retryAt: 0 });
       return s.armed && !demoMode(this.env) ? nextOpen(now + 1) : null;
     }
-    if (now >= s.graceUntil) {
-      const checked = now - s.checkedAt < CHECK_MS || (await this.check(s, now));
+    s.finalCheckBy = now + FINAL_CHECK_MS;
+    const inGrace = now < s.graceUntil;
+    // While no socket would tell of a change, reading the orders is the only way to see one
+    const unwatched = !this.ws && now < s.retryAt;
+    const sessionEnded = s.spans.some(([, to]) => s.checkedAt < to && to <= now);
+    const due = now - s.checkedAt >= CHECK_MS || sessionEnded;
+    const checked = !due || (inGrace && !unwatched) || (await this.check(s, now));
+    if (!inGrace) {
       if (!s.spans.some(([from, to]) => from <= now && now < to)) {
         this.disconnect();
         const later = s.spans.map(([from]) => from).filter((from) => from > now);
+        if (!checked && (s.armed || s.spans.length)) return now + TICK_MS;
         if (later.length) return Math.min(...later);
-        if (!checked && s.armed) return now + TICK_MS;
-        s.armed = false;
+        Object.assign(s, { armed: false, finalCheckBy: 0 });
         return null;
       }
     }
     if (this.ws && now - this.lastFrameAt >= SILENCE_MS) this.disconnect();
     if (!this.ws) {
-      if (now < s.retryAt) return s.retryAt;
-      await this.open(s, now);
-      if (!this.ws) return s.retryAt;
+      if (now >= s.retryAt) await this.open(s, now);
+      if (!this.ws) return Math.min(s.retryAt, Math.max(now + TICK_MS, s.checkedAt + CHECK_MS));
     }
     return now + TICK_MS;
   }
@@ -244,10 +258,11 @@ export class EsunStream extends DurableObject<Env> {
   /** Records what changed and which open orders can still change today; false when E.SUN couldn't be read. */
   private async check(s: State, now: number): Promise<boolean> {
     try {
-      const { orders } = await recordOrderChanges(this.env, accountFor(this.env));
-      s.spans = liveSpans(orders, now);
-      s.checkedAt = now;
-      return true;
+      const { orders, stale } = await recordOrderChanges(this.env, accountFor(this.env), true);
+      // An older answer can't end a session that just closed: its last fills may be missing
+      if (!stale || !s.spans.length) s.spans = liveSpans(orders, now);
+      s.checkedAt = stale ? now - CHECK_MS + TICK_MS : now;
+      return !stale;
     } catch (err) {
       if (err instanceof NotConfiguredError) {
         Object.assign(s, { spans: [], checkedAt: now, armed: false });
@@ -361,7 +376,7 @@ export class EsunStream extends DurableObject<Env> {
     const waiting = [...this.pending.keys()];
     let seen = new Set<string>();
     try {
-      seen = new Set((await recordOrderChanges(this.env, accountFor(this.env))).changes.map((c) => c.event.orderNo));
+      seen = new Set((await recordOrderChanges(this.env, accountFor(this.env), true)).changes.map((c) => c.event.orderNo));
     } catch {
       // Looked at again below, within the follow-ups
     }

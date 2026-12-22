@@ -13,7 +13,7 @@ const ID = /^[A-Za-z0-9_-]{16,64}$/;
 function gone(): Response {
   return page({
     title: "Order expired",
-    body: `<h1>Nothing to approve</h1><p>This order was already handled, or it expired (10 minutes). Nothing more will be sent. Ask your assistant to prepare it again if you still want it.</p>`,
+    body: `<h1>Nothing to approve</h1><p>This order was already handled, it expired (10 minutes), or the E.SUN key was changed. Nothing more will be sent. Ask your assistant to prepare it again if you still want it.</p>`,
     status: 404,
   });
 }

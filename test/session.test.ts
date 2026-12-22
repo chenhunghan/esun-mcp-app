@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
+import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
 import { NotConfiguredError } from "../src/esun/client.js";
 import { toBase64 } from "../src/esun/sign.js";
+import { execute, preparePlace } from "../src/orders.js";
 import { EsunSession, SessionClient } from "../src/session.js";
+import { DEFAULT_SETTINGS, type Vault } from "../src/vault.js";
 import { MemoryStorage } from "./support/memory-storage.js";
-import { testEnv } from "./support/env.js";
+import { ORIGIN, testEnv } from "./support/env.js";
 import { BASE, pemToDer, requests } from "./support/esun-vectors.js";
 
 const ENTRY = "https://esuntradingapi-simulation.esunsec.com.tw/api/v1";
@@ -158,7 +162,7 @@ describe("the E.SUN session", () => {
 
   it("signs orders with the certificate and E.SUN's view of our address", async () => {
     const { client } = await setup();
-    const r = await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "m");
+    const r = await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "m", 1);
     expect(r.ordNo).toBeTruthy();
     const sent = esun.calls.find((c) => c.path === "/trade/order")!;
     const body = JSON.parse(sent.body!) as { memo: string; plaintext: string; signature: string };
@@ -170,14 +174,14 @@ describe("the E.SUN session", () => {
   it("signs orders with the account number E.SUN gives at login", async () => {
     const { client } = await setup();
     esun.overrides.set("/User/Login", () => Response.json({ data: { token: "TOK123", ip: "1.2.3.4", nationalID: "A123456789", acct: "99900001111" } }));
-    await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "36", bsFlag: "R" }, "");
+    await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "36", bsFlag: "R" }, "", 1);
     const sent = esun.calls.find((c) => c.path === "/trade/order")!;
     expect((JSON.parse(sent.body!) as { plaintext: string }).plaintext).toMatch(/^FAJ_S_99900001111_0_0_N_/);
   });
 
   it("won't sign with a certificate of another person", async () => {
     const { client } = await setup({ ...CREDS, certificateCN: "B987654321" });
-    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "")).rejects.toMatchObject({
+    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "", 1)).rejects.toMatchObject({
       code: "A00003",
       maybeSent: false,
     });
@@ -187,7 +191,7 @@ describe("the E.SUN session", () => {
   it("never sends an order twice when the answer is lost", async () => {
     const { client } = await setup();
     esun.overrides.set("/trade/order", () => new Response("bad gateway", { status: 502 }));
-    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "")).rejects.toMatchObject({
+    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "", 1)).rejects.toMatchObject({
       maybeSent: true,
     });
     expect(esun.calls.filter((c) => c.path === "/trade/order")).toHaveLength(1);
@@ -196,7 +200,7 @@ describe("the E.SUN session", () => {
   it("treats a non-zero return code as unconfirmed", async () => {
     const { client } = await setup();
     esun.overrides.set("/trade/order", () => Response.json({ data: { ordDate: "20241231", ordTime: "0930", ordType: "2", ordno: "", retcode: "9999", retmsg: "rejected", workDate: "20241231" } }));
-    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "")).rejects.toMatchObject({
+    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "", 1)).rejects.toMatchObject({
       code: "9999",
       maybeSent: true,
     });
@@ -224,6 +228,183 @@ describe("the E.SUN session", () => {
     await client.balance();
     await client.forget();
     expect(await storage.get("session")).toBeUndefined();
+  });
+});
+
+const PRODUCTION: Credentials = { ...CREDS, entry: "https://esuntradingapi.esunsec.com.tw/api/v1", environment: "production", apiKey: "prodkey", apiSecret: "prodsecret" };
+
+/** Every request with its host and key, and a login token that names the key it was given for. */
+function watchKeys() {
+  const seen: { host: string; path: string; key: string | null; token: string }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const u = new URL(url);
+    const h = new Headers(init.headers as [string, string][]);
+    seen.push({ host: u.host, path: u.pathname.slice(BASE.length), key: h.get("key"), token: h.get("authorization") ?? "" });
+    const res = await esun.fetch(url, init);
+    return u.pathname.endsWith("/User/Login") ? new Response((await res.text()).replaceAll("TOK123", `token-of-${h.get("key")}`)) : res;
+  });
+  return seen;
+}
+
+describe("a key replaced or removed meanwhile", () => {
+  const vaultFor = (env: Env) => env.VAULT.get(env.VAULT.idFromName("owner")) as unknown as Vault;
+  const BUY = { symbol: "2884", side: "buy", shares: 1000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" } as const;
+
+  async function withOrders() {
+    const t = await setup();
+    const wake = vi.fn(async () => undefined);
+    (t.env as unknown as { STREAM: unknown }).STREAM = { idFromName: () => "owner", get: () => ({ wake }) };
+    const vault = vaultFor(t.env);
+    await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    return { ...t, vault, wake, account: new Account(t.env, t.client) };
+  }
+
+  it("cancels the orders waiting for confirmation", async () => {
+    const { env, account } = await withOrders();
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    expect(p.description).toContain("simulation (practice) environment");
+    await saveCredentials(env, PRODUCTION);
+    const out = await execute(env, account, p.id);
+    expect(out.status).toBe("refused");
+    expect(out.message).toContain("Nothing was sent to E.SUN");
+    expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
+    expect((await preparePlace(env, ORIGIN, account, BUY)).description).toContain("production: real money");
+  });
+
+  it("refuses an order confirmed just before", async () => {
+    const { env, account, vault, wake } = await withOrders();
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    const reserve = vault.reserveOrder.bind(vault);
+    vault.reserveOrder = async (...args) => {
+      await saveCredentials(env, PRODUCTION);
+      return reserve(...args);
+    };
+    const out = await execute(env, account, p.id);
+    expect(out.status).toBe("refused");
+    expect(out.message).toContain("key was changed");
+    expect(out.message).not.toContain("E.SUN refused");
+    expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
+    expect((await vault.budget()).usedTwd).toBe(0);
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it("refuses an order prepared while it was being saved", async () => {
+    const { env, account, vault } = await withOrders();
+    const create = vault.createTicket.bind(vault);
+    vault.createTicket = async (...args) => {
+      await saveCredentials(env, PRODUCTION);
+      return create(...args);
+    };
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    expect((await execute(env, account, p.id)).status).toBe("refused");
+    expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
+  });
+
+  it("doesn't send an order again with the new key after a refused token", async () => {
+    const { env, client } = await withOrders();
+    esun.overrides.set("/trade/order", async () => {
+      await saveCredentials(env, PRODUCTION);
+      return new Response("", { status: 401 });
+    });
+    const order = { apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" } as const;
+    await expect(client.placeOrder(order, "", 1)).rejects.toMatchObject({ code: "KEY_CHANGED", maybeSent: false });
+    expect(esun.calls.filter((c) => c.path === "/trade/order")).toHaveLength(1);
+  });
+
+  it("never signs a request with one key and sends the other's token", async () => {
+    const seen = watchKeys();
+    const { env, session } = await setup();
+    await session.call("balance", []);
+    const credentials = vaultFor(env).credentials.bind(vaultFor(env));
+    for (const nth of [1, 2, 3]) {
+      seen.length = 0;
+      await saveCredentials(env, CREDS);
+      let asked = 0;
+      vaultFor(env).credentials = async () => {
+        const c = await credentials();
+        if (++asked === nth) await saveCredentials(env, PRODUCTION);
+        return c;
+      };
+      await session.call("balance", []);
+      vaultFor(env).credentials = credentials;
+      for (const r of seen.filter((x) => x.path !== "/User/Login")) {
+        expect(r.token).toBe(`Bearer token-of-${r.key}`);
+        expect(r.host).toBe(new URL(r.key === "prodkey" ? PRODUCTION.entry : CREDS.entry).host);
+      }
+      expect(seen.some((r) => r.path === "/user/BankBalance")).toBe(true);
+    }
+  });
+
+  it("leaves no login behind once it's removed", async () => {
+    const { env, storage, session } = await setup();
+    const seal = Sealer.prototype.seal;
+    const spy = vi.spyOn(Sealer.prototype, "seal").mockImplementation(async function (this: Sealer, name: string, value: unknown) {
+      const sealed = await seal.call(this, name, value);
+      if (name === "esun-session") {
+        await vaultFor(env).clearCredentials();
+        await session.forget();
+      }
+      return sealed;
+    });
+    await session.call("balance", []);
+    spy.mockRestore();
+    expect(await storage.get("session")).toBeUndefined();
+  });
+
+  it("leaves no login behind when a call had just read the removed key", async () => {
+    const { env, storage, session } = await setup();
+    const vault = vaultFor(env);
+    const credentials = vault.credentials.bind(vault);
+    let first = true;
+    vault.credentials = async () => {
+      const c = await credentials();
+      if (first) {
+        first = false;
+        await vault.clearCredentials();
+        await session.forget();
+      }
+      return c;
+    };
+    await session.call("balance", []);
+    expect(await storage.get("session")).toBeUndefined();
+  });
+
+  it("leaves no market-data token behind once it's removed", async () => {
+    const { env, storage, session } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let asked = false;
+    esun.overrides.set("/RealtimeUsage/SdkToken", () => Response.json({ provider: "esun", payload: "P" }));
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (!url.startsWith("https://api.fugle.tw/")) return esun.fetch(url, init);
+      asked = true;
+      await held;
+      return Response.json({ token: "MDTOKEN" });
+    });
+    const asking = session.marketDataToken();
+    await until(() => asked);
+    await vaultFor(env).clearCredentials();
+    await session.forget();
+    release();
+    await asking;
+    expect(await storage.get("market-token")).toBeUndefined();
+  });
+});
+
+describe("a 401 that isn't about the token", () => {
+  it.each(["AWA0001", "AWA0004", "AWA0005"])("%s doesn't use up logins", async (code) => {
+    const { client } = await setup();
+    esun.overrides.set("/user/BankBalance", () => Response.json({ error: { code, message: "refused" } }, { status: 401 }));
+    for (let i = 0; i < 12; i++) await expect(client.balance()).rejects.toMatchObject({ code });
+    expect(esun.logins()).toBe(1);
+  });
+
+  it("doesn't send an order again", async () => {
+    const { client } = await setup();
+    esun.overrides.set("/trade/order", () => Response.json({ error: { code: "AWA0005", message: "Invalid Timestamp" } }, { status: 401 }));
+    await expect(client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" }, "", 1)).rejects.toMatchObject({ code: "AWA0005", maybeSent: false });
+    expect(esun.calls.filter((c) => c.path === "/trade/order")).toHaveLength(1);
+    expect(esun.logins()).toBe(1);
   });
 });
 

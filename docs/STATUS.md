@@ -1,6 +1,6 @@
 # Status (2026-12-22)
 
-On the branches `fix/order-account-field` and `feat/esun-emulator` (which contains it), not merged. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
+On the branches `fix/order-account-field`, `feat/esun-emulator` (which contains it) and `fix/tla-ts-key-change-and-stream` (which contains both), not merged. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
 ## Waiting on
 
@@ -32,7 +32,7 @@ What's still a guess is marked `assumed` in `behaviours.ts`. More reports replac
    - `501002` is an unknown stock, `501008` a quantity of 0, and a good order's `errcode` is `00000000`.
 2. **Scheduled** on the owner's Mac for 2026-12-23 06:00 (12:00 in Taiwan) by `~/Library/LaunchAgents/local.esun-survey.plist`, with the passwords in the keychain. Its log is `~/esun-simulation/scheduled-survey.log`. It records trading hours, closer clock offsets and what became of the pre-order. If it didn't run: `npm run survey -- --ini <ini> --p12 <p12>` between 09:00 and 13:30 Taiwan time.
 
-Then add all three reports to the array in `survey.json`; the tests fail where the emulator differs. Fix the emulator and `behaviours.ts`, and check how our client treats a 401 that has an E.SUN code: it now logs in again and retries, which can't help a wrong clock. Afterwards the owner removes the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist).
+Then add all three reports to the array in `survey.json`; the tests fail where the emulator differs. Fix the emulator and `behaviours.ts`. In the trading-hours report, check whether an order's `ordDate` stays the same overnight and whether numbers start over: order events are told apart by date and number. Afterwards the owner removes the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist).
 
 Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
 
@@ -97,7 +97,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
   - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
 - OAuth with the PIN, a setup page, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - `npm run probe` for the first contact with E.SUN.
-- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed.
+- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed. The second (2026-12-22) covered replacing the key and the order stream and found 10 more, all fixed; the worst sent an order prepared for the simulation to production when the key was replaced in between.
 
 ## Known gaps
 

@@ -202,24 +202,24 @@ describe("our client against the emulator", () => {
   });
 
   it("places, changes, partly cancels and cancels an order", async () => {
-    const placed = await client.placeOrder(toOrderObject(BUY, 1000), "");
+    const placed = await client.placeOrder(toOrderObject(BUY, 1000), "", 1);
     expect(placed).toMatchObject({ retCode: "000000", ordType: "2" });
     const order = async () => (await client.orders())[0]!;
-    await client.modifyPrice(toOrderRef(await order()), { price: 36.5 });
+    await client.modifyPrice(toOrderRef(await order()), { price: 36.5 }, 1);
     expect((await order()).odPrice).toBe(36.5);
-    await client.cancelQuantity(toOrderRef(await order()), 1);
+    await client.cancelQuantity(toOrderRef(await order()), 1, 1);
     expect(await order()).toMatchObject({ ordNo: placed.ordNo, celQtyShare: 1000, celable: "1" });
-    await client.cancelQuantity(toOrderRef(await order()), 0);
+    await client.cancelQuantity(toOrderRef(await order()), 0, 1);
     expect(await order()).toMatchObject({ celQtyShare: 3000, celable: "2" });
-    await expect(client.cancelQuantity(toOrderRef(await order()), 0)).rejects.toMatchObject({ code: "AG00005", maybeSent: false });
+    await expect(client.cancelQuantity(toOrderRef(await order()), 0, 1)).rejects.toMatchObject({ code: "AG00005", maybeSent: false });
   });
 
   it("cancels a pre-order by its pre-order number", async () => {
     await start(EVENING);
-    await client.placeOrder(toOrderObject(BUY, 1000), "");
+    await client.placeOrder(toOrderObject(BUY, 1000), "", 1);
     const [order] = await client.orders();
     expect(order).toMatchObject({ ordNo: "", ordStatus: "1" });
-    await client.cancelQuantity(toOrderRef(order!), 0);
+    await client.cancelQuantity(toOrderRef(order!), 0, 1);
     expect((await client.orders())[0]).toMatchObject({ celable: "2" });
   });
 
@@ -230,7 +230,7 @@ describe("our client against the emulator", () => {
       if (greeting.length === 0) greeting.push(f);
       else frames.push(convert.wsMessage(f));
     });
-    const { ordNo } = await client.placeOrder(toOrderObject(BUY, 1000), "");
+    const { ordNo } = await client.placeOrder(toOrderObject(BUY, 1000), "", 1);
     emulator.fill(ordNo, 2, 35.9);
     expect(frames).toMatchObject([
       { kind: "ACK", ordNo },

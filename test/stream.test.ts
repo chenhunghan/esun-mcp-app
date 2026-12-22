@@ -171,7 +171,7 @@ describe("the order stream", () => {
     t.sockets[0]!.emit("message", forOrder(ACK, ordNo));
     await vi.advanceTimersByTimeAsync(1_000);
     await until(async () => (await t.ids()).length === 1, "accepted");
-    expect(await t.ids()).toEqual([`${ordNo}:accepted`]);
+    expect(await t.ids()).toEqual([`demo:2026-12-21:${ordNo}:accepted`]);
 
     await t.owner.cachePut("inventories", "sealed", 3_600_000);
     await t.owner.cachePut("balance", "sealed", 3_600_000);
@@ -182,7 +182,7 @@ describe("the order stream", () => {
     expect(await t.owner.cacheGet("balance")).toBeNull();
     await vi.advanceTimersByTimeAsync(1_000);
     await until(async () => (await t.ids()).length === 2, "filled");
-    expect(await t.ids()).toEqual([`${ordNo}:accepted`, `${ordNo}:filled:1000`]);
+    expect(await t.ids()).toEqual([`demo:2026-12-21:${ordNo}:accepted`, `demo:2026-12-21:${ordNo}:filled:1000`]);
     const [, filled] = await t.owner.events(0);
     expect(filled!.name).toBe("esun.order_updated");
   });
@@ -201,7 +201,7 @@ describe("the order stream", () => {
 
     vi.setSystemTime(Date.now() + 10_000);
     await refreshOrderEvents(t.env, accountFor(t.env));
-    expect(await t.ids()).toEqual([`${ordNo}:accepted`, `${ordNo}:filled:1000`]);
+    expect(await t.ids()).toEqual([`demo:2026-12-21:${ordNo}:accepted`, `demo:2026-12-21:${ordNo}:filled:1000`]);
   });
 
   it("doesn't record a fill twice when a poll saw it first, and looks again only a bounded number of times", async () => {
@@ -214,7 +214,7 @@ describe("the order stream", () => {
     Object.assign(t.fake.placed[0]!, { matQty: 2, matQtyShare: 2000, avgPrice: 25, celable: "0" });
     vi.setSystemTime(Date.now() + 10_000);
     await refreshOrderEvents(t.env, new Account(t.env, accountFor(t.env).client));
-    expect(await t.ids()).toEqual([`${ordNo}:accepted`, `${ordNo}:filled:2000`]);
+    expect(await t.ids()).toEqual([`demo:2026-12-21:${ordNo}:accepted`, `demo:2026-12-21:${ordNo}:filled:2000`]);
 
     const before = t.orderReads();
     t.sockets[0]!.emit("message", forOrder(MAT, ordNo));
@@ -224,7 +224,7 @@ describe("the order stream", () => {
     }
     expect(t.orderReads() - before).toBeLessThanOrEqual(3);
     expect(t.orderReads() - before).toBeGreaterThanOrEqual(1);
-    expect(await t.ids()).toEqual([`${ordNo}:accepted`, `${ordNo}:filled:2000`]);
+    expect(await t.ids()).toEqual([`demo:2026-12-21:${ordNo}:accepted`, `demo:2026-12-21:${ordNo}:filled:2000`]);
   });
 
   it("counts frames it can't read and never throws on them", async () => {
@@ -352,6 +352,115 @@ describe("the order stream", () => {
     expect(t.relogin).toHaveBeenCalledTimes(1);
     while (t.storage.alarm !== null && t.storage.alarm < MONDAY_10 + 45 * MIN) await t.fire();
     expect(t.relogin).toHaveBeenCalledTimes(2);
+  });
+
+  /** The work an alarm or a closed socket starts goes on in real time. */
+  const settle = () => new Promise((r) => realSetTimeout(r, 15));
+
+  it.each([1, 2, 60])("reads open orders at least every six minutes when connections last %i minutes", async (life) => {
+    const t = setup();
+    await t.place();
+    await t.stream.wake("order");
+    let lastRead = Date.now();
+    let reads = t.orderReads();
+    let longest = 0;
+    let opened = Date.now();
+    let sockets = t.sockets.length;
+    for (;;) {
+      const closes = (await t.stream.status()).connected ? opened + life * MIN : Infinity;
+      const next = Math.min(closes, t.storage.alarm ?? Infinity);
+      if (next > MONDAY_10 + 90 * MIN) break;
+      if (closes <= next) {
+        vi.setSystemTime(closes);
+        t.sockets.at(-1)!.emit("close");
+      } else await t.fire(Math.max(Date.now(), next));
+      await settle();
+      if (t.sockets.length > sockets) opened = Date.now();
+      sockets = t.sockets.length;
+      if (t.orderReads() > reads) {
+        longest = Math.max(longest, Date.now() - lastRead);
+        lastRead = Date.now();
+        reads = t.orderReads();
+      } else if ((await t.stream.status()).connected) lastRead = Math.max(lastRead, Math.min(Date.now(), MONDAY_10 + 15 * MIN));
+    }
+    expect(Math.max(longest, Date.now() - lastRead)).toBeLessThanOrEqual(6 * MIN);
+  });
+
+  /** An emerging-board order that fills at 14:59 while the stream can't connect. */
+  async function fillsJustBeforeTheClose() {
+    const t = setup(taipei(2026, 12, 21, 14, 52));
+    t.upgrade.answer = () => ({ status: 503, webSocket: null, body: null });
+    const ordNo = await t.place();
+    const order = t.fake.placed[0]!;
+    order.apCode = "4";
+    await t.stream.wake("order");
+    const runUntil = async (at: number) => {
+      while (t.storage.alarm !== null && t.storage.alarm < at) await t.fire(Math.max(Date.now(), t.storage.alarm));
+    };
+    await runUntil(taipei(2026, 12, 21, 14, 59));
+    vi.setSystemTime(taipei(2026, 12, 21, 14, 59));
+    Object.assign(order, { matQty: 2, matQtyShare: 2000 });
+    return { ...t, ordNo, runUntil };
+  }
+
+  it("records the last fill before it sleeps, without a socket", async () => {
+    const t = await fillsJustBeforeTheClose();
+    await t.runUntil(taipei(2026, 12, 21, 18));
+    expect(await t.ids()).toContain(`demo:2026-12-21:${t.ordNo}:filled:2000`);
+  });
+
+  it("looks again after the close until E.SUN answers, for a quarter of an hour at most", async () => {
+    const t = await fillsJustBeforeTheClose();
+    const orders = t.fake.orders.bind(t.fake);
+    t.fake.orders = async () => {
+      if (Date.now() < taipei(2026, 12, 21, 15, 10)) throw new Error("down");
+      return orders();
+    };
+    await t.runUntil(taipei(2026, 12, 21, 18));
+    expect(await t.ids()).toContain(`demo:2026-12-21:${t.ordNo}:filled:2000`);
+
+    const down = await fillsJustBeforeTheClose();
+    let last = 0;
+    down.fake.orders = async () => {
+      last = Date.now();
+      throw new Error("down");
+    };
+    await down.runUntil(taipei(2026, 12, 21, 18));
+    expect(last).toBeGreaterThan(taipei(2026, 12, 21, 15, 10));
+    expect(last).toBeLessThan(taipei(2026, 12, 21, 15, 25));
+  });
+
+  it("looks again after a session's close when the rate limit left only an older answer", async () => {
+    const t = setup(taipei(2026, 12, 21, 13));
+    const ordNo = await t.place();
+    await t.stream.wake("order");
+    await t.fire(taipei(2026, 12, 21, 13, 32));
+    vi.setSystemTime(taipei(2026, 12, 21, 13, 35));
+    Object.assign(t.fake.placed[0]!, { matQty: 2, matQtyShare: 2000 });
+    for (let i = 0; i < 10; i++) await t.owner.rateLimit("esun:orders", 10, MIN);
+    await t.fire(taipei(2026, 12, 21, 13, 35) + 30_000);
+    expect(t.storage.alarm).toBe(taipei(2026, 12, 21, 13, 36) + 30_000);
+    await t.fire();
+    expect(await t.ids()).toContain(`demo:2026-12-21:${ordNo}:filled:2000`);
+    expect(t.storage.alarm).toBeNull();
+  });
+
+  it("asks E.SUN again at each look after a frame, not the cache", async () => {
+    const t = setup();
+    const ordNo = await t.place();
+    await t.stream.wake("order");
+    await vi.advanceTimersByTimeAsync(1_100);
+    await settle();
+    vi.setSystemTime(Date.now() + 20_000);
+    const before = t.orderReads();
+    t.sockets[0]!.emit("message", forOrder(ACK, ordNo));
+    const reads: number[] = [];
+    for (const ms of [1_100, 3_100, 10_100]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      await settle();
+      reads.push(t.orderReads() - before);
+    }
+    expect(reads).toEqual([1, 2, 3]);
   });
 
   it("never connects in demo mode", async () => {

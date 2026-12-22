@@ -93,8 +93,8 @@ export class EsunVault extends DurableObject<Env> {
   orderSnapshot() {
     return this.vault.orderSnapshot();
   }
-  commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number) {
-    return this.vault.commitOrderChanges(version, events, sealed, ttlMs);
+  commitOrderChanges(version: number, events: Omit<StoredEvent, "seq">[], sealed: string, ttlMs: number, key: number) {
+    return this.vault.commitOrderChanges(version, events, sealed, ttlMs, key);
   }
   events(afterSeq: number, limit?: number) {
     return this.vault.events(afterSeq, limit);

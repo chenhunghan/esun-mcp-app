@@ -14,6 +14,7 @@
     "test": "vitest run",
     "build:check": "wrangler deploy --dry-run --outdir dist",
     "probe": "node --import ./scripts/ts-loader.mjs scripts/probe.ts",
+    "survey": "node --import ./scripts/ts-loader.mjs scripts/survey.ts",
     "verify": "node scripts/verify.mjs"
   },
   "engines": {

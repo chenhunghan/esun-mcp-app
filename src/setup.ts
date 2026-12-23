@@ -18,7 +18,8 @@ import { checkPin, pinConfigured, PIN_MIN_LENGTH, sameOrigin } from "./pin.js";
 import { SessionClient } from "./session.js";
 import type { CredentialInfo, OrderSettings } from "./vault.js";
 
-const COOKIE = "esun_setup";
+/** Demo mode on the owner's own computer has another: browsers would send both servers there the same one */
+const cookieName = (env: Env) => (env.OWN_COMPUTER && demoMode(env) ? "esun_setup_demo" : "esun_setup");
 const SESSION_MS = 15 * 60_000;
 const MAX_INI_BYTES = 16 * 1024;
 const MAX_P12_BYTES = 64 * 1024;
@@ -33,16 +34,16 @@ function sealer(env: Env) {
   return new Sealer(() => encryptionKey(env));
 }
 
-function cookieOf(request: Request): string | null {
+function cookieOf(request: Request, env: Env): string | null {
   for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === COOKIE) return v.join("=");
+    if (k === cookieName(env)) return v.join("=");
   }
   return null;
 }
 
 async function hasSession(request: Request, env: Env): Promise<boolean> {
-  const c = cookieOf(request);
+  const c = cookieOf(request, env);
   if (!c) return false;
   try {
     const s = await sealer(env).open<{ until: number }>("setup-session", c);
@@ -54,7 +55,7 @@ async function hasSession(request: Request, env: Env): Promise<boolean> {
 
 /** Not Secure on http://127.0.0.1: Safari would drop it */
 function cookie(env: Env, value: string, maxAgeSeconds: number): string {
-  return `${COOKIE}=${value}; HttpOnly; ${env.OWN_COMPUTER ? "" : "Secure; "}SameSite=Strict; Path=/setup; Max-Age=${maxAgeSeconds}`;
+  return `${cookieName(env)}=${value}; HttpOnly; ${env.OWN_COMPUTER ? "" : "Secure; "}SameSite=Strict; Path=/setup; Max-Age=${maxAgeSeconds}`;
 }
 
 async function sessionCookie(env: Env): Promise<string> {

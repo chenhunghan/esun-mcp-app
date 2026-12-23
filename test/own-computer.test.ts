@@ -136,6 +136,16 @@ describe("setup on the owner's own computer", () => {
     expect((await c.send("/setup", { action: "logout" })).cookie).toBe("esun_setup=; HttpOnly; SameSite=Strict; Path=/setup; Max-Age=0");
   });
 
+  it("signs in to the made-up account without ending the session of the real one", async () => {
+    // Browsers send both servers the same cookies: they don't look at the port
+    const name = async (extra: Partial<Env>) => (await computer(extra).signIn()).cookie!.split("=")[0];
+    expect(await name({ ESUN_DEMO: "1" })).not.toBe(await name({}));
+    const demo = await computer({ ESUN_DEMO: "1" });
+    await demo.signIn();
+    expect((await demo.send("/setup", { action: "settings", orders: "on", dailyLimitTwd: "1", perOrderLimitTwd: "1", actionsPerHour: "1" })).html).not.toContain("Your PIN");
+    expect((await demo.send("/setup", { action: "logout" })).cookie).toMatch(/^esun_setup_demo=;/);
+  });
+
   it("sends an owner without a PIN to the setup page, where it's chosen", async () => {
     const c = computer({ OWNER_PIN: "", ESUN_DEMO: "1" });
     const first = await c.open("/");

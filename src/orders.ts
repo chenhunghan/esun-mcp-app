@@ -5,7 +5,7 @@
  */
 import { Account } from "./account.js";
 import { asksForCertificate, demoMode } from "./backend.js";
-import { Sealer, randomId } from "./crypto.js";
+import { Sealer, UnsealError, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
@@ -72,7 +72,7 @@ async function keyInUse(env: Env): Promise<{ key: number; money: Money; where: s
 async function saveTicket(env: Env, origin: string, { key, money, where }: Awaited<ReturnType<typeof keyInUse>>, prepared: DistributiveOmit<Ticket, "key" | "money">): Promise<Prepared> {
   const ticket: Ticket = { ...prepared, key, money, description: `${prepared.description} · ${where}` };
   const id = randomId();
-  await vaultOf(env).createTicket(id, await sealer(env).seal(`ticket:${id}`, ticket), TICKET_TTL_MS);
+  await vaultOf(env).createTicket(id, await sealer(env).seal(`order:${id}`, ticket), TICKET_TTL_MS);
   return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
 }
 
@@ -145,12 +145,26 @@ function writeError(err: unknown): EsunError {
   return new EsunError(String((err as Error)?.message ?? err), undefined, !(err instanceof NotConfiguredError));
 }
 
-/** The ticket and its description, to show before confirming; null when it's gone or expired. */
+/**
+ * Null when an earlier version of this server prepared it. Those are sealed
+ * as "ticket:…" and lack what the approval page has to show, such as whether
+ * it's real money.
+ */
+function openTicket(env: Env, id: string, sealed: string): Promise<Ticket | null> {
+  return sealer(env)
+    .open<Ticket>(`order:${id}`, sealed)
+    .catch((err: unknown) => {
+      if (err instanceof UnsealError) return null;
+      throw err;
+    });
+}
+
+/** The ticket and its description, to show before confirming; null when it's gone, expired or from an earlier version. */
 export async function describeTicket(env: Env, id: string): Promise<{ description: string; state: string; ticket: Ticket } | null> {
   const t = await vaultOf(env).peekTicket(id);
   if (!t) return null;
-  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, t.sealed);
-  return { description: ticket.description, state: t.state, ticket };
+  const ticket = await openTicket(env, id, t.sealed);
+  return ticket && { description: ticket.description, state: t.state, ticket };
 }
 
 /** The person said no: nothing can send this ticket any more. If a confirmation came first, that one's answer. */
@@ -169,7 +183,12 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
   const vault = vaultOf(env);
   const sealed = await vault.takeTicket(id);
   if (!sealed) return untaken(env, id);
-  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, sealed);
+  const ticket = await openTicket(env, id, sealed);
+  if (!ticket) {
+    const outcome: Outcome = { status: "refused", message: "This was prepared before this server was updated, so it wasn't carried out. Nothing was sent to E.SUN. Prepare it again if you still want it." };
+    await vault.settleTicket(id, JSON.stringify(outcome));
+    return outcome;
+  }
   const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined);
   if (!reservation.ok) {
     const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.`, limit: reservation.reason };

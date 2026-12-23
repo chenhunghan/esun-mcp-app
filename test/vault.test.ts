@@ -132,6 +132,22 @@ describe("the setup steps", () => {
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
   });
 
+  it("never starts over with steps that were used, also after others, until no page of theirs is left", async () => {
+    const info = { account: "1", environment: "simulation" as const, entry: "x" };
+    await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+    await vault.finishSetup("a", "login", info);
+    expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBeNull();
+    await vault.keepSetupPart("b", "key", "k2", 15 * MIN);
+    expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBeNull();
+    expect([await vault.setupParts("a"), await vault.setupParts("b")]).toEqual(["used", { key: "k2" }]);
+    await vault.finishSetup("b", "login 2", info);
+    expect([await vault.setupParts("a"), await vault.setupParts("b")]).toEqual(["used", "used"]);
+    now += 15 * MIN;
+    await vault.keepSetupPart("c", "key", "k3", 15 * MIN);
+    await vault.finishSetup("c", "login 3", info);
+    expect(JSON.stringify([...storage.data])).not.toMatch(/"[ab]"/);
+  });
+
   it("saves a retyped password once, and only over the login it was typed for", async () => {
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
     const version = await vault.saveCredentials("login", info);

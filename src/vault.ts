@@ -78,13 +78,15 @@ export interface SetupParts {
 interface SetupSteps {
   id: string;
   until: number;
-  parts?: SetupParts;
+  parts: SetupParts;
 }
 
 const PIN = { perClient: { limit: 5, windowMs: 15 * 60_000 }, all: { limit: 20, windowMs: 86_400_000 } };
 const KEEP_EVENTS = 1000;
 const ORDER_SNAPSHOT = "order-snapshot";
 const SETUP = "setup-steps";
+/** The ids of finished steps, and until when a page of theirs may still be open */
+const USED = "setup-used";
 
 /** The date in Taipei (UTC+8, no daylight saving), YYYY-MM-DD. */
 export function taipeiDay(now: number): string {
@@ -167,7 +169,8 @@ export class Vault {
    */
   async keepSetupPart(id: string, part: keyof SetupParts, sealed: string, ttlMs: number): Promise<number | null> {
     const until = this.now() + ttlMs;
-    const parts = part === "key" ? {} : await this.setupParts(id);
+    const before = await this.setupParts(id);
+    const parts = part === "key" && before !== "used" ? {} : before;
     if (!parts || parts === "used") return null;
     await this.storage.put(SETUP, { id, until, parts: { ...parts, [part]: sealed } });
     return until;
@@ -176,25 +179,32 @@ export class Vault {
   /** What the steps with this id have so far; "used" once the last one is through, null when it's gone. */
   async setupParts(id: string): Promise<SetupParts | "used" | null> {
     const s = await this.storage.get<SetupSteps>(SETUP);
-    if (!s || s.id !== id || s.until <= this.now()) return null;
-    return s.parts ?? "used";
+    if (s?.id === id && s.until > this.now()) return s.parts;
+    return Object.hasOwn(await this.usedSteps(), id) ? "used" : null;
+  }
+
+  private async usedSteps(): Promise<Record<string, number>> {
+    const used = (await this.storage.get<Record<string, number>>(USED)) ?? {};
+    return Object.fromEntries(Object.entries(used).filter(([, until]) => until > this.now()));
   }
 
   /** The steps the owner is in the middle of. */
   async setupId(): Promise<string | null> {
     const s = await this.storage.get<SetupSteps>(SETUP);
-    return s?.parts && s.until > this.now() ? s.id : null;
+    return s && s.until > this.now() ? s.id : null;
   }
 
   /**
    * The last step, all at once: saves the key made of these parts and deletes
    * them. Null when they're used or gone, so a double press saves and logs in
-   * once. The id stays a while, to tell that press from a lost one.
+   * once. The id stays a while, to tell that press from a lost one and never
+   * to start over with it.
    */
   async finishSetup(id: string, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
     const s = await this.storage.get<SetupSteps>(SETUP);
-    if (!s?.parts || s.id !== id || s.until <= this.now()) return null;
-    await this.storage.put(SETUP, { id, until: s.until });
+    if (s?.id !== id || s.until <= this.now()) return null;
+    await this.storage.delete(SETUP);
+    await this.storage.put(USED, { ...(await this.usedSteps()), [id]: s.until });
     return this.saveCredentials(sealed, info);
   }
 
@@ -203,7 +213,7 @@ export class Vault {
     return (await this.credentials())?.version === version ? this.saveCredentials(sealed, info) : null;
   }
 
-  /** Deletes everything about the steps, or with `expired` only what's past its time: when to look again, if anything is left. */
+  /** Deletes what the steps have so far, or with `expired` only what's past its time: when to look again, if anything is left. */
   async dropSetup(expired = false): Promise<number | null> {
     const s = await this.storage.get<SetupSteps>(SETUP);
     if (expired && s && s.until > this.now()) return s.until;

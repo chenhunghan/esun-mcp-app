@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountFor, demoMode } from "../src/backend.js";
 import { openCredentials, saveCredentials } from "../src/credentials.js";
+import { Sealer } from "../src/crypto.js";
+import { encryptionKey } from "../src/env.js";
 import { EsunError } from "../src/esun/client.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICKET_TTL_MS } from "../src/orders.js";
@@ -167,6 +169,10 @@ describe("connecting an assistant", () => {
     await p.go(late);
     expect(await p.see("Connect", "2 Too late")).toContain("This took too long");
     vi.useRealTimers();
+    // A form that an earlier version sealed, opened before the update
+    const old = await new Sealer(() => encryptionKey(env)).seal("authorize", { authRequest: {}, client: { name: "Claude", verified: true, host: "claude.ai" }, until: Date.now() + 60_000 });
+    await p.go(new Request(`${ORIGIN}/authorize`, { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": "203.0.113.7" }, body: new URLSearchParams({ tx: old, pin: PIN }) }));
+    expect(p.text).toContain("This took too long");
 
     await p.open(link);
     for (let i = 0; i < 6; i++) await p.press("Allow", { pin: "111111" });

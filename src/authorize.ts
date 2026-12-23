@@ -38,6 +38,9 @@ interface Pending extends Connecting {
   until: number;
 }
 
+/** What the form is sealed as. Earlier versions used "authorize" for one with other contents. */
+const FORM = "connect-app";
+
 function sealer(env: Env) {
   return new Sealer(() => encryptionKey(env));
 }
@@ -106,7 +109,7 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
       ? { name: consent.clientDomain ?? consent.clientName, from: "this computer" }
       : { name: consent.redirectHost, from: "unknown" };
   const pending: Pending = { authRequest, app, until: Date.now() + TTL_MS };
-  return form(pending, env, await sealer(env).seal("authorize", pending));
+  return form(pending, env, await sealer(env).seal(FORM, pending));
 }
 
 async function finish(request: Request, env: Env): Promise<Response> {
@@ -121,7 +124,7 @@ async function finish(request: Request, env: Env): Promise<Response> {
     return errorPage("Something went wrong", "Go back to your assistant and connect again.");
   }
   const pending = await sealer(env)
-    .open<Pending>("authorize", sealed)
+    .open<Pending>(FORM, sealed)
     .catch(() => null);
   if (!pending || pending.until < Date.now()) return errorPage("This took too long", "Go back to your assistant and connect again.");
   const checked = await checkPin(env, request, pin);

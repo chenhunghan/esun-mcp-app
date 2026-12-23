@@ -4,7 +4,7 @@ An MCP server for your E.SUN Securities (玉山證券) account, for Claude, Chat
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
-> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet. The version for your own computer has only been tried against an imitation of E.SUN, and comes to npm with the first release.
+> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet. The version for your own computer has only been tried against an imitation of E.SUN.
 
 ## How it works
 

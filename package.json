@@ -1,7 +1,22 @@
 {
   "name": "esun-mcp-app",
   "version": "0.0.0",
-  "description": "E.SUN Securities (玉山證券) trading and market data as an MCP server. Runs on your own computer or in your own Cloudflare account. Unofficial, not affiliated with E.SUN Securities.",
+  "mcpName": "io.github.chenhunghan/esun-mcp-app",
+  "description": "MCP server for E.SUN Securities (玉山證券): ask Claude, ChatGPT or another AI assistant about your holdings, quotes and orders, and prepare Taiwan stock limit orders that you approve. Runs on your own computer or in your own Cloudflare account. Unofficial, not affiliated with E.SUN Securities.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "esun",
+    "玉山證券",
+    "taiwan-stock",
+    "台股",
+    "trading",
+    "claude",
+    "chatgpt"
+  ],
+  "homepage": "https://github.com/chenhunghan/esun-mcp-app#readme",
+  "bugs": "https://github.com/chenhunghan/esun-mcp-app/issues",
   "license": "MIT",
   "repository": {
     "type": "git",

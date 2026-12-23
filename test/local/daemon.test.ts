@@ -62,8 +62,10 @@ describe("the PIN chosen on the first page", () => {
   it("is the first of two sent at once", async () => {
     const env = testEnv({ OWNER_PIN: undefined });
     const { kept, store } = disk(() => undefined);
-    expect((await Promise.all([keepPin(store, env, "123456"), keepPin(store, env, "654321")])).sort()).toEqual([false, true]);
+    const saved = await Promise.all([keepPin(store, env, "123456"), keepPin(store, env, "654321")]);
     expect(kept).toHaveLength(1);
+    // Each page can say whether its own was
+    expect(saved).toEqual([env.OWNER_PIN === "123456", env.OWNER_PIN === "654321"]);
   });
 });
 

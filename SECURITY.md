@@ -19,7 +19,7 @@ Use **Report a vulnerability** on this repository's *Security* tab. Please don't
 ## On Cloudflare
 
 - Assistants connect with OAuth, and each connection needs the PIN.
-- The E.SUN key, the passwords it needs and the key that signs orders are sealed with AES-GCM. The server makes the sealing key itself, or uses the `TOKEN_ENCRYPTION_KEY` secret. The certificate's password and the `.p12` aren't kept.
+- The E.SUN key, the passwords it needs and the key that signs orders are sealed with AES-GCM. The server makes the sealing key itself, or uses the `TOKEN_ENCRYPTION_KEY` secret. The certificate's password isn't kept. The `.p12` waits sealed between the steps of setup, for 15 minutes at most, and is then deleted.
 - Whoever controls your Cloudflare account or your GitHub copy controls the server. Use two-step verification on both.
 
 ## On your own computer
@@ -34,7 +34,7 @@ Use **Report a vulnerability** on this repository's *Security* tab. Please don't
 So turn orders on only on a computer you trust, or leave them off there.
 
 **What makes it weaker:**
-- **A short password.** Someone who has a copy of the files can try passwords without a limit. Use a long one that you use nowhere else. The setup page refuses one that's the same as your login password, PIN, account number or ID number.
+- **A short password.** Someone who has a copy of the files can try passwords without a limit. Use a long one that you use nowhere else. Setup refuses one that's the same as your login password, PIN, account number or ID number, and later a new login password that's the same as the certificate's.
 - **The `.p12` left on the computer.** With its password it can sign orders. Move it elsewhere or delete it after uploading.
 - **The password saved in the browser.** Then it's only as safe as the browser's saved passwords. A password manager with a lock of its own is better.
 - **Backups.** Removing or replacing the key overwrites it in the file, but a copy in a backup stays. Leave the folder out of backups.
@@ -43,5 +43,5 @@ So turn orders on only on a computer you trust, or leave them off there.
 - **Who can use it.** Any program that runs as you can start the command, so there's no OAuth and no list of connected apps. The folder `.esun-mcp-app` in your home folder is open to your user account only.
 - **The pages** answer on 127.0.0.1 only, and only under that name, so a website can't reach them through a name of its own. All of the computer counts as one network: 5 wrong tries lock everyone on it out. Wrong certificate passwords have the same limits as wrong PINs.
 - **Other people with an account on this computer** can open the pages, but not without the PIN. If the page asks for a PIN before you chose one, someone else did: run `npx -y esun-mcp-app reset`. While the server is off, another account could answer at its address. So open the pages with `npx -y esun-mcp-app setup` or a link your assistant just gave you, not from a bookmark.
-- **The setup page's cookie** can't be marked `Secure`, because Safari drops such cookies at `http://127.0.0.1`. Browsers also send it to other programs' pages at 127.0.0.1. Such a program could use your open setup page for up to 15 minutes, or until you press **Done**. It couldn't approve an order.
+- **The settings' cookie** can't be marked `Secure`, because Safari drops such cookies at `http://127.0.0.1`. Browsers also send it to other programs' pages at 127.0.0.1. Such a program could use your settings for up to 15 minutes. Press **Close settings** when you're done, and browsers stop sending it. It couldn't approve an order.
 - **Updates** come from npm each time an assistant starts the command. This repository's release workflow publishes them without a stored token, and npm shows which commit each was built from. To decide yourself when to update, name a version: `npx -y esun-mcp-app@0.1.0`.

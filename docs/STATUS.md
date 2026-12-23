@@ -12,7 +12,7 @@ Our own client's orders and cancels work: the survey placed 27 simulated orders 
 
 It runs the same code (`src/local/`, [how it works](how-it-works.md#7-on-your-own-computer)). The built command is tested against the emulator on Node 24.0.0 and the current Node, and every answer is compared with the deployed server's. Still open:
 
-- **Never tried against the real E.SUN,** not the simulation either. First try: `npx -y esun-mcp-app setup` with a simulation key, **Test connection**, then an order in trading hours to see the stream.
+- **Never tried against the real E.SUN,** not the simulation either. First try: `npx -y esun-mcp-app setup` with a simulation key (the last step logs in to E.SUN), then an order in trading hours to see the stream.
 - **npm:** 0.0.0 was published by hand on 2026-12-23, packed from `332dac0`. Trusted publishing isn't set up yet, on purpose: npm drops it when nothing is released with it within 2 days. So set it up **right before the first release pull request ([#1](https://github.com/chenhunghan/esun-mcp-app/pull/1)) is merged**, which waits until the owner's first deployment works. On npmjs.com, open the package: *Settings → Trusted publishing*, repository `chenhunghan/esun-mcp-app`, workflow `release-please.yml`. From then on each release publishes itself. If this step is forgotten, only the release's npm job fails. Set it up and run that job again.
 - **Private vulnerability reporting** has to be turned on in the repository's settings: `SECURITY.md` points there.
 - **Windows and Linux desktops:** CI runs it on Linux. Windows is written for but never tried.
@@ -36,7 +36,7 @@ What the real runs taught us, beyond E.SUN's docs:
 - **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
 - **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
-`test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too. `test/local/` does the same with the command for your own computer.
+`test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, one refused with "Don't buy", a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too. `test/local/` does the same with the command for your own computer.
 
 What's still a guess is marked `assumed` in `behaviours.ts`. The surveys left these open:
 
@@ -62,7 +62,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
    - The summary and `probe-report.json` hold only field names, types and value patterns, so they can be pasted into the chat.
 4. Then try the real server locally:
    - Put `OWNER_PIN=…` in `.dev.vars`, run `npm run dev`, and open http://localhost:8787/setup.
-   - Upload the ini and the `.p12`, then click **Test connection**.
+   - Follow the steps: the ini, the E.SUN password, the `.p12` and its password. The last one logs in to E.SUN.
    - Optionally run `claude mcp add --transport http esun-local http://localhost:8787/mcp` and ask about holdings, orders and quotes.
 
 ## What the probe tells us (unverified until then)
@@ -101,10 +101,11 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - `EsunSession` Durable Object: one login shared by every request, within E.SUN's login limits; also the market-data token.
 - `EsunStream` Durable Object: E.SUN's order stream, connected only in trading hours while orders are live. A burst of frames triggers a re-read and diff, so streamed and polled events never duplicate.
 - Order safety:
-  - Tickets need the PIN (or confirmation in chat), and run at most once.
+  - Tickets need the PIN (or confirmation in chat), and run at most once. The page shows the order first and asks for the PIN on the next one; "Don't buy" ends the ticket.
   - Never retried; lost answers are "unconfirmed".
   - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
-- OAuth with the PIN, a setup page, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
+- OAuth with the PIN, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
+- Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`.
 - `npm run probe` for the first contact with E.SUN.
 - Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed. The second (2026-12-22) covered replacing the key and the order stream and found 10 more, all fixed; the worst sent an order prepared for the simulation to production when the key was replaced in between.
 
@@ -116,5 +117,6 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
 - **Deploy button:** never tried yet.
+- **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message hasn't been tried.
 - **Docs:** a developer guide is still to write.
 - **Not needed for now:** an in-chat order ticket (MCP Apps).

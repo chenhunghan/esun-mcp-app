@@ -24,19 +24,24 @@ export function pinConfigured(env: Env): boolean {
   return (env.OWNER_PIN ?? "").length >= PIN_MIN_LENGTH;
 }
 
+/** For phones: whether the PIN can be typed on the number keys. */
+export function pinIsDigits(env: Env): boolean {
+  return /^\d+$/.test(env.OWNER_PIN ?? "");
+}
+
 export type PinCheck = { ok: true } | { ok: false; message: string };
 
 /**
  * Runs `check` if there's a try left. The try counts before it's checked, so
  * many at once gain nothing, and is taken back when it was right (not null).
  */
-export async function limitedTry<T>(env: Env, request: Request, what: "pin" | "certificate", check: () => Promise<T | null>): Promise<{ answer: T | null } | { lockedForMinutes: number }> {
+export async function limitedTry<T>(env: Env, request: Request, what: "pin" | "certificate", check: () => Promise<T | null>): Promise<{ answer: T | null } | { lockedFor: string }> {
   const vault = vaultOf(env);
   const client = `${await clientKey(request)}${what === "pin" ? "" : `:${what}`}`;
   // Names the current PIN without revealing it, so a new PIN clears old lockouts
   const tag = (await sha256Hex(`esun-mcp-app:pin-tag:${await encryptionKey(env)}:${env.OWNER_PIN}`)).slice(0, 32);
   const attempt = await vault.pinAttempt(client, tag);
-  if (!attempt.ok) return { lockedForMinutes: Math.ceil(attempt.retryAfterMs / 60_000) };
+  if (!attempt.ok) return { lockedFor: inWords(attempt.retryAfterMs) };
   const answer = await check();
   if (answer !== null) await vault.pinCorrect(client, attempt.at);
   return { answer };
@@ -49,11 +54,14 @@ export async function checkPin(env: Env, request: Request, input: string): Promi
     return { ok: false, message: `This server has no PIN yet. ${how}` };
   }
   const tried = await limitedTry(env, request, "pin", async () => (await constantTimeEqual(input, pin)) || null);
-  if ("lockedForMinutes" in tried) {
-    const startOver = env.OWN_COMPUTER ? `run "${env.OWN_COMPUTER.reset}" in a terminal to forget everything and start over` : "set a new OWNER_PIN in Cloudflare";
-    return { ok: false, message: `Too many wrong PINs. Try again in ${tried.lockedForMinutes} minutes, or ${startOver}.` };
-  }
-  return tried.answer ? { ok: true } : { ok: false, message: "That PIN isn't right." };
+  if ("lockedFor" in tried) return { ok: false, message: `Too many wrong PINs. Try again in ${tried.lockedFor}.` };
+  return tried.answer ? { ok: true } : { ok: false, message: "That PIN isn't right. Try again." };
+}
+
+function inWords(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes > 90) return `${Math.ceil(minutes / 60)} hours`;
+  return minutes === 1 ? "a minute" : `${minutes} minutes`;
 }
 
 /** A form post from one of this server's own pages, not another site. */

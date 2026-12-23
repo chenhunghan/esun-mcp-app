@@ -1,97 +1,848 @@
-import { describe, expect, it } from "vitest";
-import { Account } from "../src/account.js";
-import { handleApprove } from "../src/approve.js";
-import { FakeEsun } from "../src/esun/fake.js";
-import { preparePlace } from "../src/orders.js";
-import { handleSetup, readSettings } from "../src/setup.js";
-import { DEFAULT_SETTINGS } from "../src/vault.js";
-import { ORIGIN, post, testEnv } from "./support/env.js";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountFor, demoMode } from "../src/backend.js";
+import { openCredentials, saveCredentials } from "../src/credentials.js";
+import { EsunError } from "../src/esun/client.js";
+import type { OrderRequest } from "../src/esun/rules.js";
+import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICKET_TTL_MS } from "../src/orders.js";
+import { readAmount } from "../src/setup.js";
+import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
+import { ORIGIN } from "./support/env.js";
+import { Person, testServer } from "./support/person.js";
 
-const owner = (env: ReturnType<typeof testEnv>) => env.VAULT.get(env.VAULT.idFromName("owner"));
+// Market data only names the stock and gives its band; the real one is another service
+vi.mock("../src/market.js", async (original) => {
+  const market = await original<typeof import("../src/market.js")>();
+  return {
+    ...market,
+    stockToday: async (_env: unknown, symbol: string) => {
+      const t = await new market.FakeMarket().ticker(symbol).catch(() => null);
+      return t && { name: t.name, nameEn: t.nameEn, band: null };
+    },
+  };
+});
 
-describe("/setup", () => {
-  it("asks for the PIN, then keeps a session in a cookie", async () => {
-    const env = testEnv({ ESUN_DEMO: "1" });
-    const first = await handleSetup(new Request(`${ORIGIN}/setup`), env);
-    expect(await first.text()).toContain('name="pin"');
+const PIN = "246810";
+const PASSWORD = "esun-login-password";
+const CERT_PASSWORD = "certpass";
+const SECRET = "the-api-secret-itself";
+const ACCOUNT = "88400001178";
+const PRACTICE = "esuntradingapi-simulation.esunsec.com.tw";
 
-    const wrong = await handleSetup(post("/setup", { action: "pin", pin: "000000" }), env);
-    expect(wrong.status).toBe(400);
-    expect(wrong.headers.get("Set-Cookie")).toBeNull();
+const ini = ({ host = PRACTICE, account = ACCOUNT, environment = "SIMULATION" } = {}) =>
+  new File([`[Core]\nEntry = https://${host}/api/v1\nEnvironment = ${environment}\n[Cert]\nPath = \n[Api]\nKey = the-api-key\nSecret = ${SECRET}\n[User]\nAccount = ${account}\n`], "config.simulation.ini.example");
+const p12 = () => new File([readFileSync("test/fixtures/esun/cert1/legacy.p12")], "R123456789.p12");
 
-    const right = await handleSetup(post("/setup", { action: "pin", pin: "246810" }), env);
-    const cookie = right.headers.get("Set-Cookie")!;
-    expect(cookie).toMatch(/^esun_setup=[\w.-]+; HttpOnly; Secure; SameSite=Strict; Path=\/setup; Max-Age=900$/);
-    expect(await right.text()).toContain("No E.SUN key yet");
+/** The E.SUN login saved, as after the steps. */
+const saveLogin = (env: Parameters<typeof saveCredentials>[0], environment: "simulation" | "production" = "simulation") =>
+  saveCredentials(
+    env,
+    { entry: `https://${PRACTICE}/api/v1`, environment, apiKey: "k", apiSecret: SECRET, account: ACCOUNT, password: PASSWORD, keyPkcs8: "AAAA", certificate: "AAAA", certificateCN: "A1" },
+    "2027-06-30",
+  );
 
-    const saved = await handleSetup(
-      post("/setup", { action: "settings", orders: "on", dailyLimitTwd: "20000", perOrderLimitTwd: "10000", actionsPerHour: "5", confirm: "chat" }, { Cookie: cookie.split(";")[0]! }),
-      env,
-    );
-    expect(saved.status).toBe(200);
-    expect(await owner(env).settings()).toEqual({ orders: "on", dailyLimitTwd: 20000, perOrderLimitTwd: 10000, actionsPerHour: 5, confirm: "chat" });
+beforeEach(() => {
+  vi.stubGlobal("fetch", () => {
+    throw new Error("The tests must not reach another service");
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+async function signedIn(server: ReturnType<typeof testServer>, at = "/setup"): Promise<Person> {
+  const p = await new Person(server.env).open(at);
+  return p.press("Next", { pin: PIN });
+}
+
+/** An app that wants to connect, as far as its sign-in link. */
+async function signInLink(person: Person, redirect: string, name = "Some app"): Promise<string> {
+  const res = await person.send(
+    new Request(`${ORIGIN}/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.1" },
+      body: JSON.stringify({ client_name: name, redirect_uris: [redirect], token_endpoint_auth_method: "none" }),
+    }),
+  );
+  const { client_id } = (await res.json()) as { client_id: string };
+  const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+  return `/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: redirect, state: "s", code_challenge: challenge, code_challenge_method: "S256", resource: `${ORIGIN}/mcp` })}`;
+}
+const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
+
+describe("the first visit", () => {
+  it("goes one step at a time to each assistant", async () => {
+    const { env } = testServer();
+    const p = await new Person(env).open("/");
+    expect(await p.see("First visit", "1 Which assistant")).toContain("Which assistant do you use?");
+    expect(p.link("Settings")).toBe("/setup");
+
+    await p.follow("Claude");
+    expect(await p.see("First visit", "2 Copy the address")).toContain(`${ORIGIN}/mcp`);
+    expect(p.headers.get("Content-Security-Policy")).toMatch(/script-src 'sha256-/);
+    await p.open(p.link("Copy"));
+    await p.see("First visit", "3 Add it in Claude");
+    expect(p.link("Open Claude")).toBe("https://claude.ai/customize/connectors");
+
+    for (const [name, last] of [
+      ["ChatGPT", "3 Add it in ChatGPT"],
+      ["Muse", "3 Paste it in Muse"],
+      ["Another one", "3 Another assistant"],
+    ] as const) {
+      await p.open("/");
+      await p.follow(name);
+      await p.see("First visit", `2 Copy for ${name}`);
+      await p.follow("Copy");
+      await p.see("First visit", last);
+    }
   });
 
-  it("refuses changes without the session", async () => {
-    const env = testEnv();
-    const res = await handleSetup(post("/setup", { action: "settings", orders: "on", dailyLimitTwd: "1", perOrderLimitTwd: "1", actionsPerHour: "1" }), env);
-    expect(await res.text()).toContain("Enter your PIN again");
-    expect((await owner(env).settings()).orders).toBe("off");
+  it("says when the account is made up", async () => {
+    const p = await new Person(testServer({ ESUN_DEMO: "1" }).env).open("/");
+    expect(await p.see("First visit", "1 In demo mode")).toContain("made-up account");
   });
 
-  it("refuses posts from other sites", async () => {
-    const env = testEnv();
-    const res = await handleSetup(post("/setup", { action: "pin", pin: "246810" }, { Origin: "https://evil.example" }), env);
-    expect(res.headers.get("Set-Cookie")).toBeNull();
-  });
-
-  it("checks the limits", () => {
-    const form = (o: Record<string, string>) => {
-      const f = new FormData();
-      for (const [k, v] of Object.entries(o)) f.set(k, v);
-      return f;
-    };
-    expect(readSettings(form({ dailyLimitTwd: "100", perOrderLimitTwd: "200", actionsPerHour: "5" }))).toMatch(/more than the daily limit/);
-    expect(readSettings(form({ dailyLimitTwd: "1e9", perOrderLimitTwd: "1", actionsPerHour: "5" }))).toMatch(/whole TWD/);
-    expect(readSettings(form({ dailyLimitTwd: "100", perOrderLimitTwd: "1", actionsPerHour: "0" }))).toMatch(/between 1 and 60/);
-    expect(readSettings(form({ dailyLimitTwd: "100", perOrderLimitTwd: "1", actionsPerHour: "2" }))).toEqual({ orders: "off", dailyLimitTwd: 100, perOrderLimitTwd: 1, actionsPerHour: 2, confirm: "page" });
+  it("tells the owner what the server still needs, on every page", async () => {
+    for (const at of ["/", "/setup", "/authorize?client_id=x"]) {
+      const p = await new Person(testServer({ OWNER_PIN: "" }).env).open(at);
+      expect(p.status).toBe(503);
+      expect(await p.see("Not ready", "No PIN", { technical: true })).toContain("OWNER_PIN");
+    }
+    const p = await new Person(testServer({ TOKEN_ENCRYPTION_KEY: "short" }).env).open("/");
+    expect(p.status).toBe(503);
+    await p.see("Not ready", "Bad key", { technical: true, words: 45 });
   });
 });
 
-describe("/approve/<ticket>", () => {
-  async function ticket() {
-    const env = testEnv({ ESUN_DEMO: "1" });
-    await owner(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
-    const p = await preparePlace(env, ORIGIN, new Account(env, new FakeEsun()), { symbol: "2884", side: "buy", shares: 1000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" });
-    return { env, path: `/approve/${p.id}` };
+describe("connecting an assistant", () => {
+  it("asks for the PIN, then goes back to it", async () => {
+    const { env, owner } = testServer();
+    await saveLogin(env);
+    const p = new Person(env);
+    await p.open(await signInLink(p, CLAUDE, "Not Claude at all"));
+    const asked = await p.see("Connect", "1 Claude");
+    expect(asked).toContain("Let Claude see your E.SUN account?");
+    expect(asked).toContain("It can't buy or sell unless your settings allow it.");
+    expect(asked).not.toContain("Not Claude at all");
+
+    await p.press("Allow", { pin: "111111" });
+    expect(p.status).toBe(400);
+    expect(await p.see("Connect", "1 Wrong PIN")).toContain("That PIN isn't right");
+    await p.press("Allow", { pin: PIN });
+    expect(await p.see("Connect", "2 Done")).toContain("Done. Go back to Claude.");
+    expect(p.link("Go back to Claude")).toMatch(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=/);
+    expect((await owner.settings()).orders).toBe("off");
+  });
+
+  it("says when it doesn't know the app", async () => {
+    const { env } = testServer();
+    const p = new Person(env);
+    await p.open(await signInLink(p, "https://assistant.example/callback", "Claude"));
+    const asked = await p.see("Connect", "1 Unknown app");
+    expect(asked).toContain("Let assistant.example see your E.SUN account?");
+    expect(asked).toContain("We don't know this app");
+    await p.open(await signInLink(p, "http://127.0.0.1:9/callback", "My tool"));
+    expect(await p.see("Connect", "1 App on this computer")).toContain("It calls itself");
+  });
+
+  it("connects nothing after No, a stale page, another site or too many tries", async () => {
+    const { env } = testServer();
+    await saveLogin(env);
+    const p = new Person(env);
+    const link = await signInLink(p, CLAUDE);
+    await p.open(link);
+    await p.follow("No");
+    expect(await p.see("Connect", "2 No")).toContain("nothing was connected");
+
+    await p.open(link);
+    const elsewhere = await p.copy().go(p.form("Allow", { pin: PIN }, { Origin: "https://evil.example" }));
+    expect(elsewhere.status).toBe(403);
+    await elsewhere.see("Connect", "2 From another site");
+
+    const late = p.form("Allow", { pin: PIN });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 16 * 60_000 });
+    await p.go(late);
+    expect(await p.see("Connect", "2 Too late")).toContain("This took too long");
+    vi.useRealTimers();
+
+    await p.open(link);
+    for (let i = 0; i < 6; i++) await p.press("Allow", { pin: "111111" });
+    expect(await p.see("Connect", "1 Too many wrong PINs")).toContain("Too many wrong PINs");
+    await p.press("Allow", { pin: PIN });
+    expect(p.status).toBe(400);
+
+    await p.open("/authorize?client_id=nobody");
+    await p.see("Connect", "1 Bad link");
+    for (let i = 0; i < 20; i++) await p.open("/authorize?client_id=nobody");
+    expect(p.status).toBe(429);
+    await p.see("Connect", "1 Too many visits");
+  });
+
+  it("goes on to the E.SUN login when there's none, and lets the app in at the end", async () => {
+    const { env, owner } = testServer();
+    const p = new Person(env);
+    await p.open(await signInLink(p, CLAUDE));
+    await p.press("Allow", { pin: PIN });
+    expect(p.address).toBe("/setup?at=key");
+    expect(p.text).toContain("Choose your key file");
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(await p.see("Connect", "3 Done after the E.SUN login")).toContain("Done. Go back to Claude.");
+    expect(p.link("Go back to Claude")).toMatch(/\?code=/);
+    expect(await owner.credentials()).not.toBeNull();
+    // The visit is over
+    expect((await p.open("/setup")).text).toContain("Enter your PIN");
+  });
+
+  it("connects nothing when the steps are cancelled", async () => {
+    const { env } = testServer();
+    const p = new Person(env);
+    await p.open(await signInLink(p, CLAUDE));
+    await p.press("Allow", { pin: PIN });
+    await p.press("Next", { ini: ini() });
+    await p.press("Cancel");
+    expect(await p.see("Connect", "3 Cancelled")).toContain("nothing was connected");
+    expect(p.seen.join()).not.toContain("?code=");
+    expect((await p.open("/setup")).text).toContain("Enter your PIN");
+  });
+});
+
+describe("the E.SUN login, a step at a time", () => {
+  it("asks for the key file, its password, the certificate and its password", async () => {
+    const server = testServer();
+    const { env, owner, esun } = server;
+    const p = await new Person(env).open("/setup");
+    expect(await p.see("Set up", "1 PIN")).toContain("Enter your PIN");
+    await p.press("Next", { pin: PIN });
+    expect(p.cookie).toMatch(/^esun_setup=/);
+    expect(p.seen.join()).toMatch(/HttpOnly; Secure; SameSite=Strict; Path=\/setup; Max-Age=900/);
+    expect(p.headers.get("Referrer-Policy")).toBe("same-origin");
+    // Nothing is saved yet, so the first question is the key file
+    await p.see("Set up", "2 Key file");
+    await p.follow("I don't have it yet");
+    await p.see("Set up", "2 Where to get it", { words: 45 });
+    await p.follow("I have them");
+
+    await p.press("Next", { ini: new File(["hello"], "notes.txt") });
+    expect(await p.see("Set up", "2 Wrong file")).toContain("isn't a key file from E.SUN");
+    await p.press("Next", { ini: ini({ host: "evil.example" }) });
+    expect(p.text).toContain("isn't a key file from E.SUN");
+    await p.press("Next", { ini: ini() });
+    const password = await p.see("Set up", "3 E.SUN password");
+    expect(password).toContain("Practice, no real money");
+    expect(password).toContain("8840•••••78");
+
+    await p.press("Next", { password: PASSWORD });
+    await p.see("Set up", "4 Certificate");
+    await p.press("Next", { p12: new File(["not DER"], "photo.p12") });
+    expect(await p.see("Set up", "4 Wrong file")).toContain("isn't a certificate");
+    await p.press("Next", { p12: new File([new Uint8Array([0x30, 1, 2, 3])], "broken.p12") });
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(await p.see("Set up", "4 Unreadable file")).toContain("couldn't be read");
+    await p.press("Next", { p12: p12() });
+    await p.see("Set up", "5 Certificate password");
+    await p.press("Next", { "certificate-password": "nope" });
+    expect(await p.see("Set up", "5 Wrong password")).toContain("That password isn't right");
+    expect(esun.logins).toBe(0);
+
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    const done = await p.see("Set up", "6 Done");
+    expect(done).toContain("Done. Now connect your assistant.");
+    expect(done).toContain("It can't buy or sell anything.");
+    expect(esun.logins).toBe(1);
+    expect((await owner.settings()).orders).toBe("off");
+    const saved = (await owner.credentials())!;
+    expect(saved.info).toMatchObject({ account: ACCOUNT, environment: "simulation" });
+    expect(await openCredentials(env, saved.sealed)).toMatchObject({ account: ACCOUNT, password: PASSWORD, apiSecret: SECRET });
+
+    // No page, address, cookie or stored value ever held them readable
+    const kept = JSON.stringify([p.seen, ...[...env.vaults.values()].map((v) => [...(v as unknown as { storage: { data: Map<string, unknown> } }).storage.data])]);
+    for (const secret of [PASSWORD, CERT_PASSWORD, SECRET, "the-api-key"]) expect(kept).not.toContain(secret);
+    // And the steps' copies are gone
+    expect(await owner.setupId()).toBeNull();
+    expect(kept).not.toContain('"parts"');
+  });
+
+  it("asks for the account number when the file has none, and shows real money", async () => {
+    const server = testServer();
+    const p = await signedIn(server);
+    // The address decides, not what the file calls itself
+    await p.press("Next", { ini: ini({ host: "esuntradingapi.esunsec.com.tw", account: "<your account>" }) });
+    const asked = await p.see("Set up", "3 With the account number");
+    expect(asked).toContain("Real money");
+    expect(asked).toContain("Account number");
+    await p.press("Next", { account: "me", password: PASSWORD });
+    expect(await p.see("Set up", "3 Wrong account number")).toContain("isn't an account number");
+    await p.press("Next", { account: ACCOUNT, password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect((await server.owner.credentials())!.info).toMatchObject({ account: ACCOUNT, environment: "production" });
+  });
+
+  it("does nothing twice on a double press, and survives the back button", async () => {
+    const { env, esun, owner } = testServer();
+    const p = await signedIn({ env, esun, owner });
+    const chosen = p.form("Next", { ini: ini() });
+    const again = chosen.clone() as Request;
+    await p.go(chosen);
+    await p.go(again);
+    expect(p.address).toBe("/setup?at=password");
+    const typed = p.form("Next", { password: PASSWORD });
+    const twice = typed.clone() as Request;
+    await Promise.all([p.go(typed), p.copy().go(twice)]);
+    await p.open("/setup?at=certificate");
+    await p.press("Next", { p12: p12() });
+
+    // Back to the password, another one, and on again: the certificate is still there
+    await p.open("/setup?at=password");
+    await p.press("Next", { password: "a-better-one" });
+    await p.open("/setup?at=certificate-password");
+    const last = p.form("Next", { "certificate-password": CERT_PASSWORD });
+    const lastAgain = last.clone() as Request;
+    const muchLater = last.clone() as Request;
+    const other = p.copy();
+    await Promise.all([p.go(last), other.go(lastAgain)]);
+    expect([p.text, other.text].map((t) => t.slice(0, 5))).toEqual(["Done.", "Done."]);
+    expect(esun.logins).toBe(1);
+    const first = await owner.credentials();
+    expect(first!.version).toBe(1);
+    await other.go(muchLater);
+    expect(other.text).toContain("Done.");
+    expect((await owner.credentials())!.version).toBe(first!.version);
+    expect((await openCredentials(env, first!.sealed)).password).toBe("a-better-one");
+
+    // Back after the end finds no files: it starts with the key file
+    await p.open("/setup?at=certificate-password");
+    expect(p.text).toContain("Choose your key file");
+  });
+
+  it("never mixes two windows, and forgets the files when it takes too long", async () => {
+    let now = Date.now();
+    const server = testServer({}, () => now);
+    const one = await signedIn(server);
+    await one.press("Next", { ini: ini({ account: "11110000001" }) });
+    const two = await one.copy().open("/setup?at=key");
+    await two.press("Next", { ini: ini({ account: "22220000002" }) });
+    await one.press("Next", { password: "for account 1111" });
+    expect(await one.see("Set up", "Started over elsewhere")).toContain("Let's start again");
+    expect(two.text).toContain("2222");
+    await two.press("Next", { password: PASSWORD });
+
+    now += 16 * 60_000;
+    await two.press("Next", { p12: p12() });
+    expect(two.text).toContain("Let's start again");
+    expect(await server.owner.setupId()).toBeNull();
+    expect(await server.owner.credentials()).toBeNull();
+  });
+
+  it("drops the files on Cancel", async () => {
+    const server = testServer();
+    const p = await signedIn(server);
+    await p.press("Next", { ini: ini() });
+    await p.press("Cancel");
+    expect(p.text).toContain("Settings");
+    expect(await server.owner.setupId()).toBeNull();
+  });
+
+  it("says why E.SUN refuses the login, and asks only for what's wrong", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    const p = await signedIn(server);
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: "wrong-one" });
+    await p.press("Next", { p12: p12() });
+    esun.refuse = "Wrong account or password (AGA0000)";
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(await p.see("Set up", "6 E.SUN refuses the password")).toContain("didn't accept that password");
+
+    esun.refuse = "IP not allowed (AGA0002)";
+    await p.press("Next", { password: PASSWORD });
+    const open = await owner.credentials();
+    expect((await openCredentials(env, open!.sealed)).password).toBe(PASSWORD);
+    expect((await openCredentials(env, open!.sealed)).certificate).not.toBe("");
+    expect(open!.info.certExpires).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await p.see("Set up", "6 The server isn't on the list")).toContain("0.0.0.0/0");
+
+    esun.refuse = "E.SUN is closed for maintenance";
+    await p.press("Try again");
+    expect(await p.see("Set up", "6 Another refusal")).toContain("The login doesn't work yet E.SUN is closed for maintenance.");
+    esun.refuse = null;
+    await p.press("Try again");
+    expect(p.text).toContain("Done.");
+  });
+});
+
+describe("settings", () => {
+  const connect = async (env: Parameters<typeof saveCredentials>[0], redirect = CLAUDE) => {
+    const p = new Person(env);
+    await p.open(await signInLink(p, redirect));
+    await p.press("Allow", { pin: PIN });
+  };
+
+  it("opens only with the PIN, for 15 minutes, from its own pages", async () => {
+    const server = testServer();
+    await saveLogin(server.env);
+    const p = await new Person(server.env).open("/setup");
+    await p.press("Next", { pin: "000000" });
+    expect(p.status).toBe(400);
+    expect(p.cookie).toBe("");
+    expect(await p.see("Settings", "1 Wrong PIN")).toContain("That PIN isn't right");
+    const elsewhere = await p.copy().go(p.form("Next", { pin: PIN }, { Origin: "https://evil.example" }));
+    expect(elsewhere.cookie).toBe("");
+    await elsewhere.see("Settings", "1 From another site");
+
+    await p.press("Next", { pin: PIN });
+    expect(await p.see("Settings", "2 List")).toMatch(/E\.SUN login Practice, account 8840•••••78 Orders Off Assistants None yet/);
+    await p.follow("Orders");
+    const stale = p.form("20,000 TWD");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 16 * 60_000 });
+    await p.go(stale);
+    expect(await p.see("Settings", "1 Expired")).toContain("It's been a while");
+    expect((await server.owner.settings()).orders).toBe("off");
+    await p.press("Next", { pin: PIN });
+    expect(p.text).toContain("How much in one day");
+
+    // Without the visit's cookie nothing changes
+    const stranger = p.copy();
+    stranger.cookie = "esun_setup=forged";
+    await stranger.press("20,000 TWD");
+    expect(stranger.text).toContain("Enter your PIN again");
+    expect((await server.owner.settings()).orders).toBe("off");
+    expect((await p.go(new Request(`${ORIGIN}/setup`, { method: "DELETE" }))).status).toBe(405);
+  });
+
+  it("turns orders on with one answer", async () => {
+    const server = testServer();
+    await saveLogin(server.env);
+    const p = await signedIn(server);
+    await p.follow("Orders");
+    const asked = await p.see("Orders", "1 How much in one day");
+    expect(asked).toContain("You approve each order with your PIN.");
+    await p.press("20,000 TWD");
+    expect(await p.see("Orders", "2 On")).toContain("Up to 20,000 TWD a day, and 20,000 TWD in one order.");
+    expect(await server.owner.settings()).toEqual({ orders: "on", dailyLimitTwd: 20_000, perOrderLimitTwd: 20_000, actionsPerHour: 10, confirm: "page" });
+    await p.press("Close settings");
+    expect(await p.see("Settings", "9 Finished")).toContain("You can close this page.");
+    expect((await p.open("/setup")).text).toContain("Enter your PIN");
+  });
+
+  it("changes each limit on its own, within its bounds", async () => {
+    const server = testServer();
+    const { owner } = server;
+    await saveLogin(server.env);
+    const p = await signedIn(server);
+    await p.follow("Orders");
+    await p.follow("Another amount");
+    await p.see("Orders", "1 Another amount");
+    for (const bad of ["lots", "10,000,001", "-5", "1.5"]) await p.press("Save", { amount: bad });
+    expect(await p.see("Orders", "1 Not an amount")).toContain("whole number from 0 to 10,000,000");
+    expect((await owner.settings()).orders).toBe("off");
+    await p.press("Save", { amount: "300,000" });
+    expect(await owner.settings()).toMatchObject({ orders: "on", dailyLimitTwd: 300_000, perOrderLimitTwd: 50_000 });
+
+    await p.follow("Change this");
+    expect(await p.see("Orders", "3 List")).toMatch(/in one day 300,000 TWD .*in one order 50,000 TWD .*in an hour 10 .*With your PIN/);
+    await p.follow("At most in one order");
+    expect(await p.see("Orders", "4 In one order")).not.toContain("500,000");
+    await p.follow("Another amount");
+    await p.press("Save", { amount: "300001" });
+    expect(await p.see("Orders", "4 More than the day")).toContain("That's more than your 300,000 TWD for one day");
+    await p.press("Save", { amount: "300000" });
+    // Less for the day lowers what one order may be
+    await p.follow("At most in one day");
+    await p.press("100,000 TWD");
+    expect(await owner.settings()).toMatchObject({ dailyLimitTwd: 100_000, perOrderLimitTwd: 100_000 });
+
+    await p.follow("Orders and changes in an hour");
+    await p.see("Orders", "4 In one hour");
+    await p.follow("Another number");
+    await p.press("Save", { amount: "0" });
+    expect(p.text).toContain("from 1 to 60");
+    await p.open("/setup?at=hour");
+    await p.press("5");
+
+    await p.follow("How you approve");
+    await p.see("Orders", "4 How to approve", { words: 45 });
+    await p.press("In the chat");
+    expect(await owner.settings()).toEqual({ orders: "on", dailyLimitTwd: 100_000, perOrderLimitTwd: 100_000, actionsPerHour: 5, confirm: "chat" });
+
+    await p.follow("Turn orders off");
+    await p.see("Orders", "4 Turn off");
+    await p.press("Turn off");
+    expect(await owner.settings()).toMatchObject({ orders: "off", confirm: "chat" });
+    // Turning them on again says what's true with the answer kept from before
+    await p.follow("Orders");
+    expect(await p.see("Orders", "1 With approval in the chat")).toContain("You say yes to each order in the chat.");
+  });
+
+  it("reads the amounts people type", () => {
+    const bounds = { min: 0, max: 10_000_000 };
+    expect(["100,000", " 100 000 ", "0", "10000000"].map((t) => readAmount(t, bounds))).toEqual([100_000, 100_000, 0, 10_000_000]);
+    expect(["", "1e5", "1.5", "-1", "+1", "0x10", "10000001", "100k", "１００"].map((t) => readAmount(t, bounds))).toEqual(Array(9).fill(null));
+  });
+
+  it("tests, renews and removes the E.SUN login", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server);
+    await p.follow("E.SUN login");
+    expect(await p.see("E.SUN login", "1 Login")).toContain("The certificate ends on 2027-06-30.");
+    await p.press("See if it works");
+    expect(await p.see("E.SUN login", "2 It works")).toContain("It works");
+
+    await p.open("/setup?at=new-password");
+    await p.see("E.SUN login", "2 New password");
+    const typed = p.form("Next", { password: "the-new-one" });
+    const twice = typed.clone() as Request;
+    const { version } = (await owner.credentials())!;
+    await Promise.all([p.go(typed), p.copy().go(twice)]);
+    expect((await owner.credentials())!.version).toBe(version + 1);
+    expect(await openCredentials(env, (await owner.credentials())!.sealed)).toMatchObject({ password: "the-new-one", account: ACCOUNT, certificateCN: "A1" });
+
+    await p.open("/setup?at=login");
+    await p.follow("Remove it");
+    await p.see("E.SUN login", "2 Remove");
+    await p.press("Remove");
+    expect(await p.see("E.SUN login", "3 Removed")).toContain("deleted here");
+    expect(await owner.credentials()).toBeNull();
+    expect(esun.forgotten).toBe(1);
+    expect((await p.follow("Back to settings")).text).toContain("Not set up yet");
+    await p.open("/setup?at=login");
+    expect(p.text).toContain("Choose your key file");
+  });
+
+  it("lists the assistants and disconnects one", async () => {
+    const server = testServer();
+    const { env } = server;
+    await saveLogin(env);
+    const p = await signedIn(server);
+    await p.follow("Assistants");
+    await p.see("Assistants", "1 None");
+    await connect(env);
+    await connect(env, "https://chatgpt.com/connector_platform_oauth_redirect");
+    await p.open("/setup");
+    expect(p.text).toMatch(/Assistants .*Claude/);
+    await p.follow("Assistants");
+    expect(await p.see("Assistants", "1 List")).toMatch(/Claude Since \d+ \w+ 20\d\d/);
+    await p.follow("ChatGPT");
+    expect(await p.see("Assistants", "2 Disconnect")).toContain("Disconnect ChatGPT?");
+    const twice = p.form("Disconnect");
+    await p.press("Disconnect");
+    await p.see("Assistants", "3 Disconnected");
+    await p.go(twice);
+    await p.open("/setup?at=assistants");
+    expect(p.text).toContain("Claude");
+    expect(p.text).not.toContain("ChatGPT");
+    await p.open("/setup?at=assistant&id=gone");
+    expect(p.text).toContain("Who can see your account?");
+    // With one connected, the end of the steps says what it can do
+    expect((await p.open("/setup?at=login")).status).toBe(200);
+    await p.open("/setup?at=new-password");
+    await p.press("Next", { password: PASSWORD });
+    expect(await p.see("Set up", "6 Done, with an assistant")).toContain("Done. Your assistant can see your holdings.");
+    await p.follow("Let it prepare orders too");
+    expect(p.text).toContain("How much in one day");
+  });
+
+  it("offers updates only while they're off", async () => {
+    const off = testServer({ UPDATES_OFF: "unknown" });
+    await saveLogin(off.env);
+    const p = await signedIn(off);
+    await p.follow("Updates");
+    await p.see("Updates", "1 Turn on");
+    expect(p.link("Open GitHub")).toMatch(new RegExp(`^${ORIGIN}/updates/`));
+    await p.open(new URL(p.link("Open GitHub")).pathname);
+    expect(await p.see("Updates", "2 By hand", { technical: true, words: 60 })).toContain("Commit changes");
+
+    const on = await signedIn(testServer(), "/setup?at=updates");
+    expect(on.text).toMatch(/^Settings/);
+    expect(on.text).not.toContain("Updates");
+  });
+});
+
+describe("approving an order", () => {
+  const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 3000, price: 36, session: "regular", timeInForce: "ROD", trade: "cash" };
+  const LIMITS: OrderSettings = { ...DEFAULT_SETTINGS, orders: "on", dailyLimitTwd: 500_000, perOrderLimitTwd: 300_000, actionsPerHour: 60 };
+
+  async function desk(environment: "simulation" | "production" = "production", extra: Parameters<typeof testServer>[0] = {}) {
+    let ahead = 0;
+    const server = testServer(extra, () => Date.now() + ahead);
+    if (!demoMode(server.env)) await saveLogin(server.env, environment);
+    await server.owner.saveSettings(LIMITS);
+    const p = new Person(server.env);
+    const path = (url: string) => new URL(url).pathname;
+    return {
+      ...server,
+      p,
+      later: (ms: number) => void (ahead += ms),
+      sent: () => server.esun.client.calls.filter((c) => ["placeOrder", "modifyPrice", "cancelQuantity"].includes(c)).length,
+      place: async (order: Partial<OrderRequest> = {}) => path((await preparePlace(server.env, ORIGIN, accountFor(server.env), { ...BUY, ...order })).approveUrl),
+      /** An order already at E.SUN */
+      standing: async (order: Partial<OrderRequest> = {}) => {
+        const { id } = await preparePlace(server.env, ORIGIN, accountFor(server.env), { ...BUY, ...order });
+        return (await execute(server.env, accountFor(server.env), id)).orderNo!;
+      },
+      change: async (no: string, price: number) => path((await prepareChangePrice(server.env, ORIGIN, accountFor(server.env), no, price)).approveUrl),
+      cancel: async (no: string, shares: number | "all" = "all") => path((await prepareCancel(server.env, ORIGIN, accountFor(server.env), no, shares)).approveUrl),
+    };
   }
 
-  it("shows the order and sends it after the PIN, once", async () => {
-    const { env, path } = await ticket();
-    const page = await handleApprove(new Request(`${ORIGIN}${path}`), env);
-    const html = await page.text();
-    expect(html).toContain("Buy 1,000 shares (1 lot) of 2884 at 25.00 TWD");
-    expect(page.headers.get("Referrer-Policy")).toBe("same-origin");
+  it("shows the order, then asks for the PIN, then sends that order once", async () => {
+    const { p, place, esun, sent } = await desk();
+    await p.open(await place());
+    const order = await p.see("Approve", "1 Buy");
+    expect(order).toMatch(/^Real money Buy 3,000 shares of E\.SUN FHC\? 108,000 TWD At most 36\.00 each, stock 2884 玉山金\. Buy Don't buy/);
+    expect(order).toContain("Buy 3,000 shares (3 lots) of 2884 at 36.00 TWD, ROD, cash, regular session");
+    expect(p.headers.get("Referrer-Policy")).toBe("same-origin");
+    // Nothing a password manager could fill in, and "Buy" only opens the next page
+    expect(p.html).not.toMatch(/type="password"/);
+    await p.follow("Buy");
+    expect(await p.see("Approve", "2 PIN")).toContain("Real money Enter your PIN To buy 3,000 shares of E.SUN FHC for 108,000 TWD.");
+    expect(p.html.match(/<button/g)).toHaveLength(1);
+    expect(sent()).toBe(0);
 
-    const wrong = await handleApprove(post(path, { pin: "135790" }), env);
-    expect(wrong.status).toBe(400);
-    expect(await wrong.text()).toContain("That PIN isn&#39;t right");
+    await p.press("Buy", { pin: "111111" });
+    expect(p.status).toBe(400);
+    expect(await p.see("Approve", "2 Wrong PIN")).toContain("That PIN isn't right");
+    expect(sent()).toBe(0);
+    await p.press("Buy", { pin: PIN });
+    expect(await p.see("Approve", "3 Sent")).toContain("Sent to E.SUN");
+    expect(esun.client.placed).toMatchObject([{ stockNo: "2884", buySell: "B", odPrice: 36, orgQtyShare: 3000 }]);
 
-    const sent = await handleApprove(post(path, { pin: "246810" }), env);
-    expect(await sent.text()).toContain("E.SUN accepted the order");
-    const again = await handleApprove(post(path, { pin: "246810" }), env);
-    expect(await again.text()).toContain("Already handled");
+    // Back, reload, and the first screen again
+    await p.reload();
+    expect(await p.see("Approve", "4 Opened again")).toContain("Already sent to E.SUN");
+    expect(sent()).toBe(1);
   });
 
-  it("ignores posts from other sites", async () => {
-    const { env, path } = await ticket();
-    const res = await handleApprove(post(path, { pin: "246810" }, { Origin: "https://evil.example" }), env);
-    expect(await res.text()).toContain("must be sent from this page");
+  it("sends nothing from the first screen or without the PIN, whatever is posted", async () => {
+    const { p, place, sent, owner } = await desk();
+    const at = await place();
+    const post = (path: string, body: Record<string, string>, headers: Record<string, string> = { Origin: ORIGIN }) =>
+      p.go(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", ...headers }, body: new URLSearchParams(body) }));
+    for (const path of [at, `${at}?step=2`, `${at}?step=done`]) {
+      for (const body of [{}, { answer: "yes" }, { pin: "" }, { "certificate-password": PIN }, { username: PIN }] as Record<string, string>[]) await post(path, body);
+      await p.open(path);
+      await p.open(`${path}${path.includes("?") ? "&" : "?"}pin=${PIN}&answer=yes`);
+    }
+    expect(sent()).toBe(0);
+    // The right PIN, but from another site or from none
+    await post(at, { pin: PIN }, { Origin: "https://evil.example" });
+    expect(await p.see("Approve", "2 From another site")).toContain("didn't come from this page");
+    await post(at, { pin: PIN }, {});
+    await post(at, { answer: "no" }, { Origin: "https://evil.example" });
+    expect(sent()).toBe(0);
+    expect((await owner.budget()).usedTwd).toBe(0);
+    // "No" wins over a PIN in the same request
+    await post(at, { answer: "no", pin: PIN });
+    expect(p.text).toContain("OK, nothing was bought.");
+    expect(sent()).toBe(0);
   });
 
-  it("knows nothing of unknown tickets", async () => {
-    const env = testEnv();
-    expect((await handleApprove(new Request(`${ORIGIN}/approve/nope`), env)).status).toBe(404);
-    expect((await handleApprove(new Request(`${ORIGIN}/approve/${"x".repeat(22)}`), env)).status).toBe(404);
+  it("really refuses the order on \"Don't buy\"", async () => {
+    const { p, place, sent } = await desk();
+    const at = await place();
+    await p.open(at);
+    const pin = await p.copy().follow("Buy");
+    await p.press("Don't buy");
+    expect(await p.see("Approve", "3 Not bought")).toContain("OK, nothing was bought.");
+    await pin.press("Buy", { pin: PIN });
+    expect(pin.text).toContain("OK, nothing was bought.");
+    expect(sent()).toBe(0);
+    expect((await p.open(at)).text).toContain("OK, nothing was bought.");
+  });
+
+  it("doesn't say nothing was bought when it was sent already", async () => {
+    const { p, place, sent } = await desk();
+    await p.open(await place());
+    const no = p.copy();
+    await p.follow("Buy");
+    await p.press("Buy", { pin: PIN });
+    await no.press("Don't buy");
+    expect(no.text).toContain("Already sent to E.SUN");
+    expect(sent()).toBe(1);
+  });
+
+  it("sends once on a double press, and both get the same answer", async () => {
+    const { p, place, esun, sent } = await desk();
+    const send = esun.client.placeOrder.bind(esun.client);
+    esun.client.placeOrder = async (...args: Parameters<typeof send>) => {
+      await new Promise((r) => setTimeout(r, 30));
+      return send(...args);
+    };
+    await p.open(await place());
+    await p.follow("Buy");
+    const second = p.copy();
+    await Promise.all([p.press("Buy", { pin: PIN }), new Promise((r) => setTimeout(r, 10)).then(() => second.press("Buy", { pin: PIN }))]);
+    expect(p.text).toContain("Sent to E.SUN");
+    expect(second.text).toContain("sent to E.SUN");
+    expect(sent()).toBe(1);
+  });
+
+  it("sends nothing once it expired or the E.SUN key changed, even from an open PIN page", async () => {
+    const { env, p, place, later, sent } = await desk();
+    await p.open(await place());
+    await p.follow("Buy");
+    later(TICKET_TTL_MS + 1000);
+    await p.press("Buy", { pin: PIN });
+    expect(p.status).toBe(404);
+    expect(await p.see("Approve", "Expired")).toContain("This order has expired Nothing was sent.");
+
+    await p.open(await place({ price: 35 }));
+    await p.follow("Buy");
+    await saveLogin(env);
+    await p.press("Buy", { pin: PIN });
+    expect(p.status).toBe(404);
+    expect(await p.see("Approve", "Gone")).toContain("This order isn't here any more");
+    expect(sent()).toBe(0);
+    for (const at of ["/approve/nope", `/approve/${"x".repeat(22)}`]) expect((await p.open(at)).status).toBe(404);
+  });
+
+  it("sends the order that was shown, not a later one", async () => {
+    const { p, place, esun } = await desk();
+    await p.open(await place());
+    await p.follow("Buy");
+    await place({ shares: 9000, price: 30 });
+    await p.press("Buy", { pin: PIN });
+    expect(esun.client.placed).toMatchObject([{ odPrice: 36, orgQtyShare: 3000 }]);
+  });
+
+  it("asks the same way to sell, change a price and cancel", async () => {
+    const { p, place, standing, change, cancel, esun } = await desk("simulation");
+    await p.open(await place({ side: "sell" }));
+    expect(await p.see("Approve", "1 Sell")).toContain("Practice, no real money Sell 3,000 shares of E.SUN FHC? 108,000 TWD At least 36.00 each, stock 2884 玉山金.");
+    await p.press("Don't sell");
+    expect(p.text).toContain("nothing was sold");
+
+    const no = await standing();
+    const at = await change(no, 36.5);
+    await p.open(at);
+    expect(await p.see("Approve", "1 Change the price")).toContain("Change the price to 36.50? 109,500 TWD To buy 3,000 shares of E.SUN FHC. The price is 36.00 now, stock 2884 玉山金.");
+    await p.press("Keep 36.00");
+    expect(p.text).toContain("the price stays 36.00");
+    await p.open(await change(no, 36.5));
+    await p.follow("Change it");
+    expect(await p.see("Approve", "2 PIN to change")).toContain("To change the price from 36.00 to 36.50, for 3,000 shares of E.SUN FHC.");
+    await p.press("Change it", { pin: PIN });
+    expect(await p.see("Approve", "3 Sent, practice")).toContain("Practice, no real money Sent to E.SUN");
+    expect(esun.client.placed[0]!.odPrice).toBe(36.5);
+
+    await p.open(await cancel(no, 1000));
+    expect(await p.see("Approve", "1 Cancel a part")).toContain("Cancel part of your order? 1,000 of 3,000 shares They're waiting to be bought at 36.50 each, stock 2884.");
+    await p.follow("Cancel that part");
+    expect(p.text).toContain("To cancel 1,000 of 3,000 shares in your order to buy stock 2884.");
+    await p.press("Cancel that part", { pin: PIN });
+    expect(esun.client.placed[0]!.celQtyShare).toBe(1000);
+    await p.open(await cancel(no));
+    expect(await p.see("Approve", "1 Cancel")).toContain("Cancel your order? 2,000 shares");
+    await p.press("Keep it");
+    expect(p.text).toContain("your order stays");
+    await p.open(await cancel(no));
+    await p.follow("Cancel the order");
+    await p.press("Cancel the order", { pin: PIN });
+    expect(esun.client.placed[0]!.celQtyShare).toBe(3000);
+  });
+
+  it.each([
+    [{ trade: "margin" }, "Paid with money you borrow (融資)."],
+    [{ trade: "margin", side: "sell" }, "Sells shares bought with borrowed money (融資)."],
+    [{ trade: "short", side: "sell" }, "Sells shares you borrow and must buy back (融券)."],
+    [{ trade: "short" }, "Gives back shares you borrowed (融券)."],
+    [{ trade: "day_trade_sell", side: "sell" }, "You must buy them back today (當沖)."],
+    [{ session: "after_hours" }, "at the day's closing price (盤後定價)."],
+    [{ session: "after_hours_odd", shares: 10 }, "as an odd lot (盤後零股)."],
+    [{ session: "emerging" }, "no daily price limits (興櫃)."],
+    [{ timeInForce: "IOC" }, "What doesn't trade at once is cancelled (IOC)."],
+    [{ timeInForce: "FOK" }, "All of it at once, or nothing (FOK)."],
+  ] as [Partial<OrderRequest>, string][])("points out what's unusual on both screens: %o", async (order, note) => {
+    const { p, place } = await desk();
+    await p.open(await place(order));
+    expect(await p.see("Unusual orders", note)).toContain(note);
+    expect(p.html).toContain('class="warn"');
+    await p.follow(order.side === "sell" ? "Sell" : "Buy");
+    expect(await p.see("Unusual orders", `PIN: ${note}`)).toContain(note);
+  });
+
+  it("fits a page with everything unusual at once, and has nothing to point out on a plain order", async () => {
+    const { p, place } = await desk();
+    await p.open(await place({ trade: "short", side: "sell", timeInForce: "FOK" }));
+    await p.see("Unusual orders", "Two at once");
+    await p.open(await place());
+    expect(p.html).not.toContain('class="warn"');
+    await p.open(await place({ shares: 1, session: "intraday_odd", symbol: "1101" }));
+    expect(p.text).toContain("Buy 1 share of stock 1101? 36 TWD At most 36.00 each, stock 1101.");
+  });
+
+  it("says what E.SUN and the limits have against it", async () => {
+    const { p, place, esun, owner, sent } = await desk();
+    const answer = async (at: string) => {
+      await p.open(at);
+      await p.follow("Buy");
+      return p.press("Buy", { pin: PIN });
+    };
+    esun.client.placeOrder = async () => {
+      throw new EsunError("Not enough money to buy", "AGR0021");
+    };
+    await answer(await place());
+    expect(await p.see("Approve", "3 Refused by E.SUN")).toContain("It didn't go through E.SUN refused it: Not enough money to buy (AGR0021). Nothing was changed.");
+
+    esun.client.placeOrder = async () => {
+      throw new EsunError("timed out", undefined, true);
+    };
+    const lost = await place();
+    await answer(lost);
+    expect(await p.see("Approve", "3 Unknown")).toContain("We don't know if it was sent Check your orders in the E.SUN app before you try again.");
+    await p.open(lost);
+    expect(p.text).toContain("We don't know if it was sent");
+
+    const over = await place();
+    await owner.saveSettings({ ...LIMITS, perOrderLimitTwd: 1000 });
+    await answer(over);
+    expect(await p.see("Approve", "3 Over a limit")).toContain("It wasn't sent This order is about 108,000 TWD; the limit for one order is 1,000 TWD.");
+    expect(p.link("Change your limits")).toBe("/setup?at=orders");
+    await owner.saveSettings({ ...LIMITS, orders: "off" });
+    await answer(await place({ price: 35 }));
+    expect(await p.see("Approve", "3 Orders are off")).toContain("It wasn't sent Orders are turned off");
+    expect(sent()).toBe(0);
+  });
+
+  it("knows nothing while the order is being sent, and says so", async () => {
+    const { p, place, owner } = await desk();
+    const at = await place();
+    await owner.takeTicket(at.slice("/approve/".length));
+    await p.open(at);
+    expect(await p.see("Approve", "3 Being sent")).toContain("We don't know if it was sent");
+  });
+
+  it("locks out after wrong PINs, with the order still waiting", async () => {
+    const { p, place, sent } = await desk();
+    await p.open(await place());
+    await p.follow("Buy");
+    for (let i = 0; i < 6; i++) await p.press("Buy", { pin: "111111" });
+    expect(await p.see("Approve", "2 Too many wrong PINs")).toContain("Too many wrong PINs");
+    await p.press("Buy", { pin: PIN });
+    expect(sent()).toBe(0);
+  });
+
+  it("keeps a made-up order made up", async () => {
+    const { p, place, sent } = await desk("simulation", { ESUN_DEMO: "1" });
+    await p.open(await place());
+    expect(await p.see("Approve", "1 Demo")).toContain("Demo, no real money");
+    await p.follow("Buy");
+    await p.press("Buy", { pin: PIN });
+    expect(p.text).toContain("Demo, no real money");
+    expect(sent()).toBe(0);
+  });
+
+  it("tells the assistant that the person said no", async () => {
+    const { env, place } = await desk();
+    const id = (await place()).slice("/approve/".length);
+    expect(await decline(env, id)).toMatchObject({ status: "declined" });
+    expect(await decline(env, id)).toMatchObject({ status: "declined" });
+    expect(await execute(env, accountFor(env), id)).toMatchObject({ status: "declined" });
   });
 });

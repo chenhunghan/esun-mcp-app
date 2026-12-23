@@ -36,13 +36,10 @@ export async function handleUpdates(request: Request, env: Env, template: string
     return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
   }
   return page({
-    title: "Turn on automatic updates",
-    body: `<h1>Turn on automatic updates</h1>
-<ol class="steps">
-<li>On GitHub, open your copy of esun-mcp-app (the repository Cloudflare made when you deployed).</li>
-<li>Add a file named <code>${WORKFLOW_PATH}</code> with the contents of <code>${TEMPLATE_PATH}</code> from that repository.</li>
-<li>Click <strong>Commit changes</strong>.</li>
-</ol>
-<p class="muted">From then on your copy checks for a new release once a day, and Cloudflare redeploys your server.</p>`,
+    title: "Turn on updates",
+    body: `<ol><li>On GitHub, open your copy of esun-mcp-app, which Cloudflare made for you.</li>
+<li>Add a file named <b>${WORKFLOW_PATH}</b>, with what's in <b>${TEMPLATE_PATH}</b> there.</li>
+<li>Press <b>Commit changes</b>.</li></ol>
+<p>It then updates itself every day.</p>`,
   });
 }

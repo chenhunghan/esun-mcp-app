@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { FAKE_ACCOUNT } from "../emulator/serve.js";
 import { Browser } from "../e2e/browser.js";
-import { ORDERS_ON, running, startComputer, until, type Computer } from "./computer.js";
+import { allowOrders, running, startComputer, until, type Computer } from "./computer.js";
 
 let computer: Computer;
 beforeEach(async () => {
@@ -39,7 +39,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const apps = await Promise.all(Array.from({ length: 5 }, () => computer.assistant()));
     await until("the others to end", () => computer.servers().length === 1);
     const owner = await computer.owner();
-    await owner.submit("/setup", ORDERS_ON);
+    await allowOrders(owner);
     for (const app of apps) expect(await limits(app)).toMatchObject({ ordersOn: true });
     await apps[0]!.close();
     expect(await limits(apps[1]!)).toMatchObject({ ordersOn: true });
@@ -98,7 +98,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
   it("keeps its data and address after a crash, for this user only", async () => {
     const a = await bareAssistant();
     const owner = await computer.owner();
-    await owner.submit("/setup", ORDERS_ON);
+    await allowOrders(owner);
     process.kill(computer.server(), "SIGKILL");
     // The assistant sees that it ended, and starts it again
     expect(await a.exit).toBe(1);
@@ -117,13 +117,16 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const owner = new Browser(new URL(url).origin);
     expect((await owner.open("/setup")).html).toContain("Choose a PIN");
     const choose = (pin: string, again = pin) => owner.submit("/setup", { "new-pin": pin, again });
-    expect((await choose("12345")).html).toContain("at least 6 characters");
-    expect((await choose("123456", "123457")).html).toContain("differ");
-    expect((await choose("123456")).status).toBe(303);
-    const late = await choose("999999");
-    expect([late.status, late.html]).toEqual([409, expect.stringContaining("You already have a PIN")]);
-    expect((await owner.submit("/setup", { action: "pin", pin: "999999" })).status).toBe(400);
-    expect((await owner.submit("/setup", { action: "pin", pin: "123456" })).html).toContain("No E.SUN key yet");
+    expect((await choose("12345")).html).toContain("That&#39;s too short");
+    expect((await choose("123456", "123457")).html).toContain("weren&#39;t the same");
+    // The window that comes second: neither its PIN nor a way into the settings
+    const second = new Browser(owner.origin);
+    const [first, late] = [await choose("123456"), await second.submit("/setup", { "new-pin": "999999", again: "999999" })];
+    expect(first.html).toContain("Choose your key file");
+    expect(late).toMatchObject({ status: 409, html: expect.stringContaining("What you typed now wasn't saved") });
+    expect((await second.open("/setup")).html).toContain("Enter your PIN");
+    expect((await second.submit("/setup", { action: "pin", pin: "999999" })).status).toBe(400);
+    expect((await second.submit("/setup", { action: "pin", pin: "123456" })).html).toContain("Choose your key file");
     process.kill(computer.server(), "SIGKILL");
     await computer.run(["setup"]);
     expect((await owner.submit("/setup", { action: "pin", pin: "123456" })).status).toBe(200);
@@ -139,17 +142,18 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const answers = await Promise.all(pins.map((pin) => post({ "new-pin": pin, again: pin })));
     expect(answers.map((r) => r.status).sort()).toEqual([303, 409, 409, 409, 409]);
     for (const r of answers) {
-      expect(r.headers.getSetCookie()).toEqual([]);
-      if (r.status === 409) expect(await r.text()).toContain("You already have a PIN");
+      // Only the one whose PIN it is gets into the settings
+      expect(r.headers.getSetCookie()).toHaveLength(r.status === 303 ? 1 : 0);
+      if (r.status === 409) expect(await r.text()).toContain("What you typed now wasn't saved");
     }
-    const signedIn = await Promise.all(pins.map(async (pin) => (await post({ action: "pin", pin })).status === 200));
+    const signedIn = await Promise.all(pins.map(async (pin) => (await post({ action: "pin", pin })).status === 303));
     expect(signedIn).toEqual(answers.map((r) => r.status === 303));
   });
 
   it("lets no website in", async () => {
     const owner = await computer.owner();
     const app = await computer.assistant();
-    await owner.submit("/setup", { ...ORDERS_ON });
+    await allowOrders(owner);
     const port = Number(new URL(owner.origin).port);
     const raw = (method: string, path: string, headers: Record<string, string>, body = "") =>
       new Promise<{ status: number; html: string }>((done) => {
@@ -240,8 +244,8 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const data = join(computer.dir, "data.sqlite");
     const setUp = async () => {
       const owner = await computer.owner();
-      expect((await owner.saveKey(FAKE_ACCOUNT)).html).toContain("Key saved");
-      await owner.submit("/setup", ORDERS_ON);
+      expect((await owner.saveKey(FAKE_ACCOUNT)).html).toContain("Done. Your assistant can see your holdings.");
+      await allowOrders(owner);
       return owner;
     };
     const isNew = async () => {
@@ -290,13 +294,13 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const [app, demoApp] = await Promise.all([computer.assistant(), computer.assistant(demo)]);
     const demoOwner = await computer.owner(demo);
     expect(demoOwner.origin).not.toBe(real.origin);
-    await demoOwner.submit("/setup", ORDERS_ON);
+    await allowOrders(demoOwner);
     expect(await limits(app)).toMatchObject({ ordersOn: false, environment: "simulation" });
     expect(await limits(demoApp)).toMatchObject({ ordersOn: true, environment: null });
 
     const { approveUrl } = (await demoApp.callTool({ name: "esun_place_order", arguments: { symbol: "2884", side: "buy", shares: 1000, price: 25 } })).structuredContent as { approveUrl: string };
-    expect((await demoOwner.open(approveUrl)).html).toContain("demo: made-up account");
-    expect((await demoOwner.approve(approveUrl)).html).toContain("E.SUN accepted the order");
+    expect((await demoOwner.open(approveUrl)).html).toContain("Demo, no real money");
+    expect((await demoOwner.approve(approveUrl)).html).toContain("Sent to E.SUN");
     expect(computer.emulator.orders).toHaveLength(0);
 
     await computer.run(["reset"], demo);

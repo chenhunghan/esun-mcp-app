@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, taipeiDay, Vault } from "../src/vault.js";
+import { EsunVault } from "../src/vault-do.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 
 let now = Date.UTC(2026, 11, 21, 1, 0); // 09:00 in Taipei
@@ -75,6 +76,91 @@ describe("confirmations", () => {
     now += 60_001;
     expect(await vault.ticketResult("t1")).toMatchObject({ state: "taken", expired: true });
     expect(await vault.ticketResult("t2")).toMatchObject({ state: "pending", expired: true });
+  });
+
+  it("ends a ticket the person said no to, but never one that was confirmed", async () => {
+    await vault.createTicket("t1", "sealed", 60_000);
+    expect(await vault.declineTicket("t1", "no")).toBe(true);
+    expect(await vault.takeTicket("t1")).toBeNull();
+    expect(await vault.declineTicket("t1", "no again")).toBe(false);
+    expect(await vault.ticketResult("t1")).toMatchObject({ state: "done", result: "no" });
+
+    await vault.createTicket("t2", "sealed", 60_000);
+    await vault.takeTicket("t2");
+    expect(await vault.declineTicket("t2", "no")).toBe(false);
+    expect(await vault.ticketResult("t2")).toMatchObject({ state: "taken" });
+
+    await vault.createTicket("t3", "sealed", 60_000);
+    now += 60_000;
+    expect(await vault.declineTicket("t3", "no")).toBe(false);
+    expect(await vault.declineTicket("never", "no")).toBe(false);
+  });
+});
+
+describe("the setup steps", () => {
+  const MIN = 60_000;
+
+  it("keeps the parts of one set of steps, and starts over with a new key file", async () => {
+    expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
+    expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBe(now + 15 * MIN);
+    await vault.keepSetupPart("a", "password", "p", 15 * MIN);
+    expect(await vault.setupId()).toBe("a");
+    expect(await vault.setupParts("a")).toEqual({ key: "k", password: "p" });
+    await vault.keepSetupPart("b", "key", "k2", 15 * MIN);
+    expect(await vault.setupParts("a")).toBeNull();
+    expect(await vault.keepSetupPart("a", "certificate", "c", 15 * MIN)).toBeNull();
+    expect(await vault.setupParts("b")).toEqual({ key: "k2" });
+  });
+
+  it("deletes the parts when they're used, dropped or old, and remembers a used one for a second press", async () => {
+    await vault.keepSetupPart("a", "key", "the sealed file", 15 * MIN);
+    const info = { account: "1", environment: "simulation" as const, entry: "x" };
+    expect(await vault.finishSetup("another", "login", info)).toBeNull();
+    expect(await vault.setupParts("a")).toEqual({ key: "the sealed file" });
+    // Pressed twice: one saves, the other learns that it's done
+    expect([await vault.finishSetup("a", "login", info), await vault.finishSetup("a", "login", info)]).toEqual([1, null]);
+    expect((await vault.credentials())!.version).toBe(1);
+    expect([await vault.setupParts("a"), await vault.setupId()]).toEqual(["used", null]);
+    expect(JSON.stringify([...storage.data])).not.toContain("the sealed file");
+    expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
+    await vault.dropSetup();
+    expect([...storage.data.keys()]).not.toContain("setup-steps");
+
+    await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+    now += 15 * MIN;
+    expect([await vault.setupParts("a"), await vault.setupId()]).toEqual([null, null]);
+    expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
+  });
+
+  it("saves a retyped password once, and only over the login it was typed for", async () => {
+    const info = { account: "1", environment: "simulation" as const, entry: "x" };
+    const version = await vault.saveCredentials("login", info);
+    expect([await vault.replaceCredentials(version, "retyped", info), await vault.replaceCredentials(version, "retyped", info)]).toEqual([version + 1, null]);
+    expect(await vault.credentials()).toMatchObject({ sealed: "retyped", version: version + 1 });
+    await vault.clearCredentials();
+    expect(await vault.replaceCredentials(version + 1, "retyped", info)).toBeNull();
+    expect(await vault.credentials()).toBeNull();
+  });
+
+  it("deletes abandoned files by itself", async () => {
+    const alarms: number[] = [];
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const ctx = { storage: Object.assign(storage, { setAlarm: async (at: number) => void alarms.push(at) }) };
+    const object = new EsunVault(ctx as never, {} as never);
+    await object.keepSetupPart("a", "key", "k", 15 * MIN);
+    vi.setSystemTime(now + 5 * MIN);
+    await object.keepSetupPart("a", "password", "p", 15 * MIN);
+    expect(alarms).toEqual([now + 15 * MIN, now + 20 * MIN]);
+    // An alarm that rings while there's time left looks again later
+    vi.setSystemTime(now + 15 * MIN);
+    await object.alarm();
+    expect(alarms.at(-1)).toBe(now + 20 * MIN);
+    expect(storage.data.size).toBe(1);
+    vi.setSystemTime(now + 20 * MIN);
+    await object.alarm();
+    expect(storage.data.size).toBe(0);
+    expect(alarms).toHaveLength(3);
+    vi.useRealTimers();
   });
 });
 

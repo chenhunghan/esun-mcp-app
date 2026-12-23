@@ -50,9 +50,9 @@ export const app = {
   pages:
     ({ env }: Running, choosePin: (pin: string) => Promise<boolean>) =>
     async (request: Request): Promise<Response> => {
-      // The PIN form also when it comes second, to say that there's a PIN already
+      // The PIN form also when it comes second, to say that it wasn't saved
       const choosing = new URL(request.url).pathname === "/setup" && (!env.OWNER_PIN || (await isPinForm(request)));
-      return choosing ? choosePinPage(request, choosePin) : site(request, env);
+      return choosing ? choosePinPage(request, env, choosePin) : site(request, env);
     },
 
   server: ({ env, origin }: Running) => createServer({ env, origin, account: accountFor(env), version: pkg.version, updatesLink: null }),

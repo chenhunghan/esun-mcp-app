@@ -12,7 +12,7 @@ import type { Browser } from "../e2e/browser.js";
 import { PIN } from "../e2e/worker.js";
 import { FAKE_ACCOUNT } from "../emulator/serve.js";
 import { pemToDer } from "../support/esun-vectors.js";
-import { end, ORDERS_ON, PASSWORD, running, startComputer, until, type Computer } from "./computer.js";
+import { allowOrders, end, PASSWORD, running, startComputer, until, type Computer } from "./computer.js";
 
 const ORDER = "/trade/order";
 const BUY = { symbol: "2884", side: "buy", shares: 3000, price: 36 };
@@ -25,8 +25,8 @@ let app: Client;
 beforeEach(async () => {
   computer = await startComputer();
   owner = await computer.owner();
-  expect((await owner.saveKey(FAKE_ACCOUNT)).html).toContain("Key saved and logged in to E.SUN (simulation)");
-  await owner.submit("/setup", ORDERS_ON);
+  expect((await owner.saveKey(FAKE_ACCOUNT)).html).toContain("Done. Your assistant can see your holdings.");
+  await allowOrders(owner);
   app = await computer.assistant();
 }, 30_000);
 afterEach(async () => {
@@ -50,8 +50,8 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
   it("is sent once, after the certificate's password", async () => {
     const { approveUrl, ticket } = await prepare();
     const page = await owner.open(approveUrl);
-    expect(page.html).toContain("simulation (practice) environment");
-    expect(page.html).toContain('name="certificate-password"');
+    expect(page.html).toContain("Practice, no real money");
+    expect((await owner.open(`${approveUrl}?step=2`)).html).toContain('name="certificate-password"');
     for (const wrong of [["pin", PIN], ["certificate-password", PIN], ["certificate-password", FAKE_ACCOUNT.password]] as const) {
       expect((await owner.approve(approveUrl, { [wrong[0]]: wrong[1] })).html).toContain("Nothing was sent");
     }
@@ -60,7 +60,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     expect((await call("esun_order_result", { ticket })).data).toMatchObject({ state: "pending" });
 
     const both = await Promise.all([owner.approve(approveUrl, PASSWORD), owner.approve(approveUrl, PASSWORD)]);
-    expect(both.map((r) => r.html).join()).toContain("E.SUN accepted the order");
+    expect(both.map((r) => r.html).join()).toContain("Sent to E.SUN");
     await owner.approve(approveUrl, PASSWORD);
     expect(computer.count(ORDER)).toBe(1);
     expect(computer.emulator.orders).toMatchObject([{ stock: "2884", side: "B", price: 36, ordered: 3 }]);
@@ -71,7 +71,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     // Node's own fetch would send it again
     computer.gate.status.set(ORDER, 421);
     const { approveUrl } = await prepare();
-    expect((await owner.approve(approveUrl, PASSWORD)).html).not.toContain("E.SUN accepted");
+    expect((await owner.approve(approveUrl, PASSWORD)).html).not.toContain("ent to E.SUN");
     expect(computer.count(ORDER)).toBe(1);
   });
 
@@ -96,8 +96,10 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     app = await computer.assistant();
     expect((await call("esun_order_result", { ticket })).text).toContain("it may have gone through");
     expect((await call("esun_order_limits")).data).toMatchObject({ usedTodayTwd: VALUE });
-    for (let i = 0; i < 2; i++) expect((await owner.approve(approveUrl, PASSWORD)).html).toContain("being sent or was already sent");
-    await wait(500);
+    expect((await owner.open(approveUrl)).html).toContain("We don&#39;t know if it was sent");
+    // It waits a while for an answer that never comes
+    const again = owner.approve(approveUrl, PASSWORD).catch(() => undefined);
+    await Promise.race([again, wait(1500)]);
     expect(computer.count(ORDER)).toBe(1);
     expect(computer.emulator.orders).toHaveLength(taken);
     expect((await call("esun_orders")).data.orders).toHaveLength(taken);
@@ -108,7 +110,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     await crash();
     app = await computer.assistant();
     expect((await call("esun_order_result", { ticket })).data).toMatchObject({ state: "pending" });
-    expect((await owner.approve(approveUrl, PASSWORD)).html).toContain("E.SUN accepted the order");
+    expect((await owner.approve(approveUrl, PASSWORD)).html).toContain("Sent to E.SUN");
     expect(computer.count(ORDER)).toBe(1);
   });
 
@@ -118,7 +120,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     app = await computer.assistant();
     owner = await computer.owner();
     await owner.saveKey(FAKE_ACCOUNT);
-    await owner.submit("/setup", ORDERS_ON);
+    await allowOrders(owner);
     const { approveUrl } = await prepare();
     let answer = () => {};
     computer.gate.after = (path) => (path.endsWith(ORDER) ? new Promise((r) => (answer = r)) : Promise.resolve());
@@ -131,7 +133,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     await wait(500);
     expect(computer.servers()).toHaveLength(1);
     answer();
-    expect((await page).html).toContain("E.SUN accepted the order");
+    expect((await page).html).toContain("Sent to E.SUN");
     expect(await reset).toMatchObject({ code: 0 });
     await until("the server to end", () => computer.servers().length === 0);
   });
@@ -142,7 +144,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     app = await computer.assistant();
     owner = await computer.owner();
     await owner.saveKey(FAKE_ACCOUNT);
-    await owner.submit("/setup", ORDERS_ON);
+    await allowOrders(owner);
     await owner.approve((await prepare()).approveUrl, PASSWORD);
     await app.close();
     const pid = computer.server();
@@ -235,7 +237,7 @@ describe("what's kept of the key", { timeout: 30_000 }, () => {
     const middle = (s: string) => Buffer.from(s.slice(1000, 1100));
     for (const bytes of files()) expect(bytes.includes(middle(first.sealed))).toBe(false);
     expect(files()[0]!.includes(middle(second.sealed))).toBe(true);
-    expect((await owner.submit("/setup", { action: "forget" })).html).toContain("Key removed");
+    expect((await owner.submit("/setup", { action: "remove" })).html).toContain("Your E.SUN login is removed");
     for (const bytes of files()) expect(bytes.includes(middle(second.sealed))).toBe(false);
   });
 });

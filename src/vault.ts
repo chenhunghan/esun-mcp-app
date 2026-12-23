@@ -68,9 +68,23 @@ export interface StoredEvent {
   at: number;
 }
 
+/** Sealed one by one, so steps sent at the same moment can't undo each other */
+export interface SetupParts {
+  key?: string;
+  password?: string;
+  certificate?: string;
+}
+
+interface SetupSteps {
+  id: string;
+  until: number;
+  parts?: SetupParts;
+}
+
 const PIN = { perClient: { limit: 5, windowMs: 15 * 60_000 }, all: { limit: 20, windowMs: 86_400_000 } };
 const KEEP_EVENTS = 1000;
 const ORDER_SNAPSHOT = "order-snapshot";
+const SETUP = "setup-steps";
 
 /** The date in Taipei (UTC+8, no daylight saving), YYYY-MM-DD. */
 export function taipeiDay(now: number): string {
@@ -128,6 +142,60 @@ export class Vault {
 
   async saveSettings(s: OrderSettings): Promise<void> {
     await this.storage.put("settings", s);
+  }
+
+  // ---- The owner's files and password between the setup steps ----
+
+  /**
+   * Keeps one sealed part until the last step. The key file starts over with
+   * its own id; the others are taken only for that id, so two windows can't
+   * mix one key with another's password. Returns when it's deleted by itself,
+   * or null if it wasn't kept.
+   */
+  async keepSetupPart(id: string, part: keyof SetupParts, sealed: string, ttlMs: number): Promise<number | null> {
+    const until = this.now() + ttlMs;
+    const parts = part === "key" ? {} : await this.setupParts(id);
+    if (!parts || parts === "used") return null;
+    await this.storage.put(SETUP, { id, until, parts: { ...parts, [part]: sealed } });
+    return until;
+  }
+
+  /** What the steps with this id have so far; "used" once the last one is through, null when it's gone. */
+  async setupParts(id: string): Promise<SetupParts | "used" | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (!s || s.id !== id || s.until <= this.now()) return null;
+    return s.parts ?? "used";
+  }
+
+  /** The steps the owner is in the middle of. */
+  async setupId(): Promise<string | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    return s?.parts && s.until > this.now() ? s.id : null;
+  }
+
+  /**
+   * The last step, all at once: saves the key made of these parts and deletes
+   * them. Null when they're used or gone, so a double press saves and logs in
+   * once. The id stays a while, to tell that press from a lost one.
+   */
+  async finishSetup(id: string, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (!s?.parts || s.id !== id || s.until <= this.now()) return null;
+    await this.storage.put(SETUP, { id, until: s.until });
+    return this.saveCredentials(sealed, info);
+  }
+
+  /** The login with something retyped. Null when it was replaced or removed since `version`, so a double press saves it once. */
+  async replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
+    return (await this.credentials())?.version === version ? this.saveCredentials(sealed, info) : null;
+  }
+
+  /** Deletes everything about the steps, or with `expired` only what's past its time: when to look again, if anything is left. */
+  async dropSetup(expired = false): Promise<number | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (expired && s && s.until > this.now()) return s.until;
+    await this.storage.delete(SETUP);
+    return null;
   }
 
   // ---- Sliding-window rate limits ----
@@ -224,7 +292,7 @@ export class Vault {
   async reserveOrder(amountTwd: number, orderValueTwd = amountTwd): Promise<Reservation> {
     const s = await this.settings();
     if (s.orders !== "on") {
-      return { ok: false, reason: "orders_off", message: "Orders are turned off for this server. The owner can turn them on on the setup page." };
+      return { ok: false, reason: "orders_off", message: "Orders are turned off in the settings." };
     }
     if (orderValueTwd > s.perOrderLimitTwd) {
       return { ok: false, reason: "per_order", message: `This order is about ${orderValueTwd.toLocaleString("en-US")} TWD; the limit for one order is ${s.perOrderLimitTwd.toLocaleString("en-US")} TWD.` };
@@ -275,6 +343,14 @@ export class Vault {
   async peekTicket(id: string): Promise<{ sealed: string; state: string } | null> {
     const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
     return t && t.until > this.now() ? { sealed: t.sealed, state: t.state } : null;
+  }
+
+  /** Ends a ticket the person said no to, in one step: false when it was confirmed first, expired or gone. */
+  async declineTicket(id: string, result: string): Promise<boolean> {
+    const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
+    if (!t || t.state !== "pending" || t.until <= this.now()) return false;
+    await this.storage.put(`ticket:${id}`, { ...t, state: "done", result });
+    return true;
   }
 
   async settleTicket(id: string, result: string): Promise<void> {

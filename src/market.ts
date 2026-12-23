@@ -44,12 +44,18 @@ export function marketFor(env: Env): MarketSource {
   return new FugleClient({ getToken: (fresh) => session.marketDataToken(fresh), rateLimit: (b, l, w) => vault.rateLimit(b, l, w) });
 }
 
-/** Today's price band for a symbol, or null when market data can't say (no key, unknown code, emerging stock, Fugle down). */
-export async function limitBand(env: Env, symbol: string): Promise<{ limitUp: number; limitDown: number; reference: number } | null> {
+export interface StockToday {
+  name: string;
+  nameEn: string | null;
+  /** Null for a stock without one (emerging) */
+  band: { limitUp: number; limitDown: number } | null;
+}
+
+/** A stock's name and today's price band, or null when market data can't say (no key, unknown code, Fugle down). */
+export async function stockToday(env: Env, symbol: string): Promise<StockToday | null> {
   try {
-    const t = await marketFor(env).ticker(symbol.toUpperCase());
-    if (t.limitUp === null || t.limitDown === null || t.referencePrice === null) return null;
-    return { limitUp: t.limitUp, limitDown: t.limitDown, reference: t.referencePrice };
+    const { name, nameEn, limitUp, limitDown } = await marketFor(env).ticker(symbol.toUpperCase());
+    return { name, nameEn, band: limitUp === null || limitDown === null ? null : { limitUp, limitDown } };
   } catch {
     return null;
   }

@@ -1,5 +1,6 @@
 // One order ticket, confirmed on the approval page and in the chat at the same
-// time, with execute() split at each await. Any request can end between two
+// time, and refused with "Don't buy" from another window, with execute() and
+// decline() split at each await. Any request can end between two
 // steps, a vault call can fail, and E.SUN's answer can be lost or come back
 // as an error from the session object after E.SUN took the order.
 import { DEFAULT_SETTINGS, Vault } from "../src/vault.js";
@@ -7,7 +8,7 @@ import { memoryStorage } from "./storage.js";
 
 type Runner = "page" | "chat";
 type Phase = "idle" | "untaken" | "took" | "reserved" | "releasing" | "settling" | "changing" | "done" | "gone";
-type Status = "sent" | "refused" | "failed" | "unconfirmed";
+type Status = "sent" | "refused" | "failed" | "unconfirmed" | "declined";
 type Said = "nothing yet" | "nothing sent" | "waiting" | "running" | "expired: nothing sent" | "unknown: nothing sent" | Status;
 
 const TICKET_TTL_MS = 10 * 60_000;
@@ -29,6 +30,9 @@ let reservedDay: Record<Runner, string> = { page: "", chat: "" };
 let atEsun: Record<Runner, "nothing" | "placed" | "maybe"> = { page: "nothing", chat: "nothing" };
 // What each confirmation told the person (the approval page or the chat reply)
 let reply: Record<Runner, Said> = { page: "nothing yet", chat: "nothing yet" };
+// "Don't buy", and what it told the person
+let no: "idle" | "too late" | "done" = "idle";
+let answerToNo: Said = "nothing yet";
 // What esun_order_result last told the assistant
 let result: Said = "nothing yet";
 
@@ -76,6 +80,19 @@ export const reserve = async (r: Runner) => {
   }
   reservedDay = { ...reservedDay, [r]: reservation.day };
   phase = { ...phase, [r]: "reserved" };
+};
+
+export const decline = async () => {
+  if (!prepared || no !== "idle") return;
+  const declined = await vault.declineTicket(ID, JSON.stringify({ status: "declined" }));
+  no = declined ? "done" : "too late";
+  if (declined) answerToNo = "declined";
+};
+
+export const explainTooLate = async (works: boolean) => {
+  if (no !== "too late") return;
+  no = "done";
+  answerToNo = works ? said(await vault.ticketResult(ID)) : "running";
 };
 
 // Opening the ticket or reserving throws; the tool answers "Nothing was sent"
@@ -126,7 +143,7 @@ export const askResult = async (works: boolean) => {
   result = works ? said(await vault.ticketResult(ID)) : "running";
 };
 
-const deniesASend = (said: Said) => said === "nothing sent" || said === "refused" || said === "failed" || said === "expired: nothing sent" || said === "unknown: nothing sent";
+const deniesASend = (said: Said) => said === "nothing sent" || said === "refused" || said === "declined" || said === "failed" || said === "expired: nothing sent" || said === "unknown: nothing sent";
 const sentOrMaybe = () => (atEsun.page === "nothing" ? 0 : 1) + (atEsun.chat === "nothing" ? 0 : 1);
 const bookedTwd = () => (store.get("budget:1970-01-01") as number | undefined) ?? 0;
 
@@ -135,7 +152,7 @@ export const atMostOnce = () => sentOrMaybe() <= 1;
 // An order that may exist stays booked
 export const budgetCoversOrders = () => bookedTwd() >= sentOrMaybe() * AMOUNT_TWD;
 
-// Neither confirmation's own send nor the other's
-export const replyNeverDeniesASend = () => !((deniesASend(reply.page) || deniesASend(reply.chat)) && sentOrMaybe() > 0);
+// Neither confirmation's own send nor the other's, and never one after "Don't buy" was taken
+export const replyNeverDeniesASend = () => !((deniesASend(reply.page) || deniesASend(reply.chat) || deniesASend(answerToNo)) && sentOrMaybe() > 0);
 
 export const resultNeverDeniesASend = () => !(deniesASend(result) && sentOrMaybe() > 0);

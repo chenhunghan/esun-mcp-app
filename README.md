@@ -18,9 +18,9 @@ Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.m
 
 ## Orders are always yours to confirm
 
-- Orders are off until you turn them on in Setup.
-- Limit orders only. Daily limit, per-order limit and actions per hour, which you set.
-- Your assistant only prepares an order. It runs after you confirm it: on this server's approval page with your PIN (every app), or, if you choose, in the chat for apps that can ask. On your own computer it's always the page, with your certificate's password.
+- Orders are off until you turn them on in Settings.
+- Limit orders only. You choose how much in one day; how much in one order (50,000 TWD unless you change it) and how many in an hour (10) are there too.
+- Your assistant only prepares an order. It runs after you confirm it: on this server's page, where you see the order, press **Buy**, and then enter your PIN (every app), or, if you choose, in the chat for apps that can ask. On your own computer it's always the page, with your certificate's password. **Don't buy** ends it for good.
 - An order is sent at most once and never retried. If E.SUN's answer is lost, the server says so and asks you to check today's orders before trying again.
 
 ## Deploy
@@ -32,8 +32,10 @@ You need a Cloudflare account (the free plan should do; see below) and an E.SUN 
 1. Click **Deploy to Cloudflare**, sign in, and connect GitHub when asked: Cloudflare copies this repository into your GitHub account and deploys that copy.
 2. Tick **Create private Git repository**. Leave the project name, the KV namespace, `UPDATES_OFF` and the build and deploy commands as they are.
 3. Enter `OWNER_PIN`, the only field you fill in: a PIN only you know, at least 6 characters. Then click **Deploy**.
-4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`, and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
-5. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
+4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`. Choose your assistant, copy the address it shows, and add it there.
+5. Your assistant opens your server. Enter your PIN, then follow the steps, one question each: your key file (`config…`) from E.SUN's API key page, your E.SUN password, your certificate (`.p12`), and the certificate's password.
+
+The same address with `/setup` at the end has the settings: your E.SUN login, orders, and the assistants you've connected.
 
 Never type your PIN, your E.SUN password or your certificate password into a chat. They go only on your server's own pages.
 
@@ -71,8 +73,8 @@ For assistants that run on your computer, such as Claude Desktop, Claude Code an
    - **Codex:** `codex mcp add esun -- npx -y esun-mcp-app`
    - **Any other app:** a local MCP server with the command `npx -y esun-mcp-app`
 2. On E.SUN's API key page, put your home's internet address on the key's IP allowlist. The next step already logs in to E.SUN.
-3. Run `npx -y esun-mcp-app setup` in a terminal. A page opens in your browser. Choose a PIN of at least 6 characters, then upload `config.ini` and your certificate (`.p12`) with both passwords.
-4. If you want your assistant to prepare orders, turn them on on the same page and set your limits.
+3. Run `npx -y esun-mcp-app setup` in a terminal. A page opens in your browser. Choose a PIN of at least 6 characters, then follow the steps, one question each: your key file (`config…`), your E.SUN password, and your certificate (`.p12`) with its password.
+4. If you want your assistant to prepare orders, press **Orders** in the settings and choose how much in one day.
 
 To look around first without a key, use `ESUN_DEMO=1 npx -y esun-mcp-app setup`, and give your assistant's command the same variable. It shows a made-up account, kept apart from the real one.
 

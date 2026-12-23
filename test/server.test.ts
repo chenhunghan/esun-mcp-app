@@ -1,31 +1,17 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { Account } from "../src/account.js";
 import { FakeEsun } from "../src/esun/fake.js";
-import { createServer } from "../src/server.js";
 import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
+import { assistantOf, text } from "./support/client.js";
 import { ORIGIN, testEnv } from "./support/env.js";
 
-const QUIET = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
-const authInfo: AuthInfo = { token: "t", clientId: "test-client", scopes: [], extra: { sub: "owner" } };
-
-/** A client talking HTTP to the same handler the Worker serves, against made-up E.SUN data. */
+/** An assistant, against made-up E.SUN data. */
 async function connect(settings: Partial<OrderSettings> = {}, now: () => number = Date.now) {
   const env = testEnv({}, now);
   await env.VAULT.get(env.VAULT.idFromName("owner")).saveSettings({ ...DEFAULT_SETTINGS, ...settings });
   const esun = new FakeEsun();
-  const account = new Account(env, esun);
-  const handler = createMcpHandler(() => createServer({ env, origin: ORIGIN, account, version: "test", updatesLink: null }), { logger: QUIET });
-  const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
-    fetch: (url, init) => handler.fetch(new Request(url, init), { authInfo }),
-  });
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(transport);
-  return { client, esun, env };
+  return { client: await assistantOf(env, new Account(env, esun)), esun, env };
 }
-
-const text = (r: { content?: unknown }) => (r.content as { type: string; text: string }[])[0]!.text;
 
 describe("MCP server", () => {
   it("lists its tools, marking the ones that change the account", async () => {

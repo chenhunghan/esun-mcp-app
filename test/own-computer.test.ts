@@ -254,7 +254,7 @@ describe("approving on the owner's own computer", () => {
     const wrong = await c.approve(id, "nope");
     expect(wrong.status).toBe(400);
     expect(wrong.html).toContain("Nothing was sent");
-    expect(await ticketOutcome(c.env, id)).toEqual({ state: "pending" });
+    expect(await ticketOutcome(c.env, id)).toMatchObject({ state: "pending" });
     expect((await c.vault.budget()).usedTwd).toBe(0);
     expect(emulator.orders).toHaveLength(0);
     expect((await c.approve(id, CERTIFICATE)).html).toContain("Sent to E.SUN");
@@ -266,7 +266,7 @@ describe("approving on the owner's own computer", () => {
     const { id } = await c.prepare();
     for (let i = 0; i < 5; i++) expect((await c.approve(id, `wrong ${i}`)).html).toContain("isn&#39;t the certificate&#39;s password");
     expect((await c.approve(id, CERTIFICATE)).html).toContain("Too many wrong passwords");
-    expect(await ticketOutcome(c.env, id)).toEqual({ state: "pending" });
+    expect(await ticketOutcome(c.env, id)).toMatchObject({ state: "pending" });
     // The PIN still opens setup, and doing so doesn't lift the limit
     expect((await c.signIn()).status).toBe(200);
     expect((await c.approve(id, CERTIFICATE)).html).toContain("Too many wrong passwords");
@@ -292,7 +292,7 @@ describe("approving on the owner's own computer", () => {
     const c = await computer().ready();
     const { id } = await c.prepare();
     expect(await execute(c.env, accountFor(c.env), id)).toMatchObject({ status: "refused" });
-    expect(await ticketOutcome(c.env, id)).toEqual({ state: "pending" });
+    expect(await ticketOutcome(c.env, id)).toMatchObject({ state: "pending" });
     // Nor does E.SUN's connection sign with a key nobody opened
     const { key } = (await c.vault.credentials().then((s) => ({ key: s!.version })))!;
     await expect(accountFor(c.env).client.cancelQuantity({} as never, 0, key)).rejects.toThrow("locked");

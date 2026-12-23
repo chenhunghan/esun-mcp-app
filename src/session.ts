@@ -10,7 +10,7 @@ import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type EsunClient, type OpenedKey } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type EsunClient, type OpenedKey, type Read } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -412,38 +412,40 @@ export class EsunSession extends DurableObject<Env> {
   }
 
   private async run(method: Method, args: unknown[]): Promise<unknown> {
-    const ask = (path: string) => this.withLogin((l) => l.loaded.api.get(l.session.token, path));
-    const read = async (path: string) => (await ask(path)).answer;
     const data = (j: unknown) => (j as { data?: unknown } | null)?.data;
-    const unitOf = (units: Record<string, number>) => (symbol: string) => units[symbol] ?? 1000;
+    const unitOf = ({ session }: Live) => (symbol: string) => session.units[symbol] ?? 1000;
+    const labelled = <T>({ loaded }: Live, answer: T): Read<T> => ({ money: moneyIn(loaded.creds.environment), data: answer });
+    const read = async <T>(path: string, converted: (answer: unknown, live: Live) => T): Promise<Read<T>> => {
+      const { answer, live } = await this.withLogin((l) => l.loaded.api.get(l.session.token, path));
+      return labelled(live, converted(data(answer), live));
+    };
 
     switch (method) {
       case "inventories":
-        return convert.inventories(data(await read("/inventory/inventories")));
-      case "orders": {
-        const { answer, live } = await ask("/trade/orderResult");
-        return convert.orderResults(data(answer), unitOf(live.session.units));
-      }
+        return read("/inventory/inventories", convert.inventories);
+      case "orders":
+        return read("/trade/orderResult", (answer, live) => convert.orderResults(answer, unitOf(live)));
       case "orderHistory": {
         const [start, end, market = "0"] = args;
         if (!MARKETS.has(String(market))) throw new EsunError("Unknown market", "A00005");
-        const { answer, live } = await ask(`/trade/orderResultHistory?market=${market}&queryStarted=${checkDate(start)}&queryEnded=${checkDate(end)}`);
-        return convert.orderResultHistory(data(answer), unitOf(live.session.units));
+        return read(`/trade/orderResultHistory?market=${market}&queryStarted=${checkDate(start)}&queryEnded=${checkDate(end)}`, (answer, live) => convert.orderResultHistory(answer, unitOf(live)));
       }
       case "transactions":
-        return convert.transactions(data(await read(`/inventory/transactions?${convert.transactionsQuery(args[0] as TransactionRange, Date.now())}`)));
+        return read(`/inventory/transactions?${convert.transactionsQuery(args[0] as TransactionRange, Date.now())}`, convert.transactions);
       case "transactionsByDate":
-        return convert.transactions(data(await read(`/inventory/transactions?queryType=0&queryStarted=${checkDate(args[0])}&queryEnded=${checkDate(args[1])}`)));
+        return read(`/inventory/transactions?queryType=0&queryStarted=${checkDate(args[0])}&queryEnded=${checkDate(args[1])}`, convert.transactions);
       case "settlements":
-        return convert.settlements(data(await read("/inventory/settlements")));
+        return read("/inventory/settlements", convert.settlements);
       case "balance":
-        return convert.balance(data(await read("/user/BankBalance")));
+        return read("/user/BankBalance", convert.balance);
       case "tradeStatus":
-        return convert.tradeStatus(data(await read("/user/TradeStatus")));
+        return read("/user/TradeStatus", convert.tradeStatus);
       case "marketStatus":
-        return convert.marketStatus(data(await read("/util/MarketTime")));
-      case "volumePerUnit":
-        return unitOf((await this.login()).session.units)(String(args[0]));
+        return read("/util/MarketTime", convert.marketStatus);
+      case "volumePerUnit": {
+        const live = await this.login();
+        return labelled(live, unitOf(live)(String(args[0])));
+      }
       case "streamUrl": {
         // fresh: E.SUN refused the stream's token, so log in again (within the login limits)
         if (args[0] === true) await this.drop();
@@ -556,7 +558,7 @@ export class SessionClient implements EsunClient {
     return this.call<Awaited<ReturnType<EsunClient["marketStatus"]>>>("marketStatus");
   }
   volumePerUnit(symbol: string) {
-    return this.call<number>("volumePerUnit", symbol);
+    return this.call<Read<number>>("volumePerUnit", symbol);
   }
   placeOrder(order: OrderObject, memo: string, key: number, opened?: OpenedKey) {
     return this.call<Awaited<ReturnType<EsunClient["placeOrder"]>>>("placeOrder", order, memo, key, ...(opened ? [opened] : []));

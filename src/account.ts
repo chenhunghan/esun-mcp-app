@@ -6,7 +6,7 @@
  */
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
-import type { EsunClient } from "./esun/client.js";
+import type { EsunClient, Read } from "./esun/client.js";
 import type { Market, TransactionRange } from "./esun/types.js";
 
 interface Policy {
@@ -34,8 +34,7 @@ export const POLICIES = {
 /** Cached answers are kept this long for when a limit is reached. */
 const KEEP_MS = 24 * 60 * MIN;
 
-export interface Answer<T> {
-  data: T;
+export interface Answer<T> extends Read<T> {
   /** When E.SUN gave this answer (epoch ms) */
   asOf: number;
   /** True when it came from the cache because E.SUN's limit was reached */
@@ -65,28 +64,30 @@ export class Account {
     this.sealer = new Sealer(() => encryptionKey(env));
   }
 
-  private async cached<T>(kind: keyof typeof POLICIES, key: string, fetch: () => Promise<T>, force = false): Promise<Answer<T>> {
+  private async cached<T>(kind: keyof typeof POLICIES, key: string, fetch: () => Promise<Read<T>>, force = false): Promise<Answer<T>> {
     const policy: Policy = POLICIES[kind];
     const name = `cache:${key}`;
     const { sealed, generation } = await this.vault.cacheLookup(key);
-    let hit: { data: T; at: number } | null = null;
+    let hit: (Read<T> & { at: number }) | null = null;
     if (sealed) {
       try {
-        hit = await this.sealer.open<{ data: T; at: number }>(name, sealed);
+        const kept = await this.sealer.open<Read<T> & { at: number }>(name, sealed);
+        // An earlier version's doesn't say whose money it's about
+        if (kept.money) hit = kept;
       } catch {
         hit = null;
       }
     }
     const now = this.now();
-    if (hit && !force && now - hit.at < policy.freshMs) return { data: hit.data, asOf: hit.at, stale: false };
+    if (hit && !force && now - hit.at < policy.freshMs) return { money: hit.money, data: hit.data, asOf: hit.at, stale: false };
     const room = await this.vault.rateLimit(`esun:${kind}`, policy.limit, policy.windowMs);
     if (!room.ok) {
-      if (hit) return { data: hit.data, asOf: hit.at, stale: true };
+      if (hit) return { money: hit.money, data: hit.data, asOf: hit.at, stale: true };
       throw new RateLimitedError(kind, room.retryAfterMs);
     }
-    const data = await fetch();
-    await this.vault.cachePut(key, await this.sealer.seal(name, { data, at: now }), KEEP_MS, generation);
-    return { data, asOf: now, stale: false };
+    const { money, data } = await fetch();
+    await this.vault.cachePut(key, await this.sealer.seal(name, { money, data, at: now }), KEEP_MS, generation);
+    return { money, data, asOf: now, stale: false };
   }
 
   inventories(force = false) {

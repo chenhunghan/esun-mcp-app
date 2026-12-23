@@ -1,10 +1,8 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { expect, it } from "vitest";
 import { Account } from "../src/account.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import worker from "../src/index.js";
-import { createServer } from "../src/server.js";
+import { assistantOf } from "./support/client.js";
 import { ORIGIN, testEnv } from "./support/env.js";
 import { testServer } from "./support/person.js";
 
@@ -22,10 +20,7 @@ const names = (text: string) => [...new Set(text.match(/\besun_\w+/g))].sort();
 
 async function tools() {
   const testing = testEnv();
-  const handler = createMcpHandler(() => createServer({ env: testing, origin: ORIGIN, account: new Account(testing, new FakeEsun()), version: "test", updatesLink: null }));
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), { fetch: (url, init) => handler.fetch(new Request(url, init)) }));
-  return (await client.listTools()).tools;
+  return (await (await assistantOf(testing, new Account(testing, new FakeEsun()))).listTools()).tools;
 }
 
 it("gives Muse this server's own addresses, each for its field, to anyone who asks", async () => {
@@ -60,7 +55,7 @@ it("lets Muse use what only reads, and has it ask before anything else", async (
   expect(names(part(text, "Allow the tools that only read"))).toEqual(reads(true));
   expect(names(part(text, "Ask the user each time"))).toEqual(reads(false));
   expect(names(text)).toEqual(all.map((t) => t.name).sort());
-  expect(reads(true)).toContain(names(part(text, "Check"))[0]);
+  expect(names(part(text, "Check"))).toEqual(["esun_holdings"]);
 });
 
 it("is what the message for Muse points to", async () => {

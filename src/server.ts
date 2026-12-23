@@ -18,14 +18,16 @@ import {
 import * as z from "zod";
 import type { Account } from "./account.js";
 import { approvalSecret, confirmIn } from "./approval.js";
+import { demoMode } from "./backend.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { moneyIn, type Money } from "./esun/client.js";
 import { OrderRuleError, SESSIONS, TIME_IN_FORCE, TRADES } from "./esun/rules.js";
 import { orderEvents, readEvents, refreshOrderEvents } from "./events.js";
 import * as fmt from "./format.js";
 import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, type Outcome, type Prepared } from "./orders.js";
 import { registerMarketTools } from "./market.js";
 import { skills } from "./skills.js";
-import { fail, guarded, json, ok } from "./tool-result.js";
+import { about, fail, guarded, json, ok, told } from "./tool-result.js";
 
 export interface ServerOptions {
   env: Env;
@@ -55,25 +57,26 @@ async function sha256Hex(s: string): Promise<string> {
 }
 
 function outcomeResult(o: Outcome): CallToolResult {
-  const r = ok(o.message, { ...o });
+  const r = told(o.message, o.money, { ...o });
   return o.status === "failed" || o.status === "unconfirmed" ? { ...r, isError: true } : r;
 }
 
 function awaitingPage(p: Prepared, secret: string): CallToolResult {
-  return ok(
+  return told(
     `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
+    p.money,
     { status: "awaiting_confirmation", ticket: p.id, description: p.description, approveUrl: p.approveUrl, expiresAt: p.expiresAt },
   );
 }
 
 const instructionsFor = (env: Env) =>
-  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
+  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Answers about the account say whose money it is in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account); tell the user which. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
 
 export async function createServer(o: ServerOptions): Promise<McpServer> {
   const { env, origin, account } = o;
   const vault = vaultOf(env);
   const stateKey = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`esun-mcp-app:request-state:${await encryptionKey(env)}`)));
-  const codec = createRequestStateCodec<{ ticket: string; args: string }>({
+  const codec = createRequestStateCodec<{ ticket: string; args: string; money?: Money }>({
     key: stateKey,
     ttlSeconds: 600,
     bind: (ctx) => `${ctx.mcpReq.method}\0${ctx.http?.authInfo?.clientId ?? ""}`,
@@ -102,8 +105,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     () =>
       guarded(origin, async () => {
         const a = await account.inventories();
-        const rows = fmt.holdings(a.data);
-        return ok(json(rows), { holdings: rows, ...fmt.asOf(a) });
+        return about(a.money, { holdings: fmt.holdings(a.data) }, fmt.asOf(a));
       }),
   );
 
@@ -113,8 +115,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     () =>
       guarded(origin, async () => {
         const a = await account.orders();
-        const rows = fmt.orders(a.data);
-        return ok(json(rows), { orders: rows, ...fmt.asOf(a) });
+        return about(a.money, { orders: fmt.orders(a.data) }, fmt.asOf(a));
       }),
   );
 
@@ -126,8 +127,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     ({ start, end }) =>
       guarded(origin, async () => {
         const a = await account.orderHistory(start, end);
-        const rows = fmt.orders(a.data);
-        return ok(json(rows), { orders: rows, ...fmt.asOf(a) });
+        return about(a.money, { orders: fmt.orders(a.data) }, fmt.asOf(a));
       }),
   );
 
@@ -143,8 +143,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
       guarded(origin, async () => {
         if ((start || end) && (!start || !end || range)) throw new OrderRuleError("Give either a range, or both start and end dates.");
         const a = start && end ? await account.transactionsByDate(start, end) : await account.transactions(range ?? "0d");
-        const rows = fmt.fills(a.data);
-        return ok(json(rows), { fills: rows, ...fmt.asOf(a) });
+        return about(a.money, { fills: fmt.fills(a.data) }, fmt.asOf(a));
       }),
   );
 
@@ -154,8 +153,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     () =>
       guarded(origin, async () => {
         const a = await account.settlements();
-        const rows = fmt.settlements(a.data);
-        return ok(json(rows), { settlements: rows, ...fmt.asOf(a) });
+        return about(a.money, { settlements: fmt.settlements(a.data) }, fmt.asOf(a));
       }),
   );
 
@@ -165,8 +163,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     () =>
       guarded(origin, async () => {
         const a = await account.balance();
-        const b = fmt.balance(a.data);
-        return ok(json({ ...b, ...fmt.asOf(a) }), { ...b, ...fmt.asOf(a) });
+        return about(a.money, { ...fmt.balance(a.data), ...fmt.asOf(a) });
       }),
   );
 
@@ -187,8 +184,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     () =>
       guarded(origin, async () => {
         const a = await account.tradeStatus();
-        const t = fmt.tradeStatus(a.data);
-        return ok(json(t), { ...t, ...fmt.asOf(a) });
+        return about(a.money, fmt.tradeStatus(a.data), fmt.asOf(a));
       }),
   );
 
@@ -196,25 +192,24 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     "esun_order_limits",
     {
       title: "Order limits",
-      description: "Whether orders are on, how they're confirmed, today's budget used, the per-order limit and the hourly limit, all set by the server's owner. Check before preparing an order.",
+      description: "Whether orders are on, how they're confirmed, whose money it is (null: no E.SUN login yet), today's budget used, the per-order limit and the hourly limit, all set by the server's owner. Check before preparing an order.",
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () =>
       guarded(origin, async () => {
-        const [b, creds] = await Promise.all([vault.budget(), vault.credentials()]);
+        const b = await vault.budget();
         const s = b.settings;
-        const out = {
+        const money = demoMode(env) ? "demo" : b.environment && moneyIn(b.environment);
+        return about(money, {
           ordersOn: s.orders === "on",
           confirmation: confirmIn(env, s),
-          environment: creds?.info.environment ?? null,
           day: b.day,
           dailyLimitTwd: s.dailyLimitTwd,
           usedTodayTwd: b.usedTwd,
           leftTodayTwd: Math.max(0, s.dailyLimitTwd - b.usedTwd),
           perOrderLimitTwd: s.perOrderLimitTwd,
           actionsPerHour: s.actionsPerHour,
-        };
-        return ok(json(out), out);
+        });
       }),
   );
 
@@ -223,17 +218,17 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     {
       title: "Order updates",
       description:
-        "What changed on your orders (accepted, filled, cancelled, errors) after a sequence number. Start with since=0, then pass the returned cursor. Don't call more often than every 10 seconds.",
+        "What changed on your orders (accepted, filled, cancelled, errors) after a sequence number. Start with since=0, then pass the returned cursor. Each says whose money it's about: older ones may be from before the E.SUN login was changed. Don't call more often than every 10 seconds.",
       inputSchema: z.object({ since: z.number().int().min(0).default(0) }),
       annotations: READ,
     },
     ({ since }) =>
       guarded(origin, async () => {
-        await refreshOrderEvents(env, account);
+        const money = await refreshOrderEvents(env, account);
         const rows = await readEvents(env, since, 50);
         const cursor = rows.at(-1)?.seq ?? since;
-        const text = rows.length ? rows.map((r) => `#${r.seq} ${r.at} ${r.data.message}`).join("\n") : "No changes.";
-        return ok(`${text}\n\nNext time pass since=${cursor}.`, { updates: rows, cursor });
+        const text = rows.length ? rows.map((r) => `#${r.seq} ${r.at} ${r.data.money ? `${r.data.money}: ` : ""}${r.data.message}`).join("\n") : "No changes.";
+        return told(`${text}\n\nNext time pass since=${cursor}.`, money, { updates: rows, cursor });
       }),
   );
 
@@ -247,19 +242,19 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     }
     if (confirmIn(env, settings) === "chat" && canAskInChat(ctx)) {
       const argsKey = await sha256Hex(JSON.stringify(args));
-      const state = ctx.mcpReq.requestState<{ ticket: string; args: string }>();
+      const state = ctx.mcpReq.requestState<{ ticket: string; args: string; money?: Money }>();
       if (state && state.args === argsKey) {
         const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
         if (answer.kind !== "missing") {
           const c = acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm);
           if (answer.kind === "elicit" && answer.action === "accept" && c?.place === true) return outcomeResult(await execute(env, account, state.ticket));
-          return ok("Not sent: the user didn't confirm it. Nothing was sent to E.SUN.", { status: "declined" });
+          return told("Not sent: the user didn't confirm it. Nothing was sent to E.SUN.", state.money, { status: "declined" });
         }
       }
       const p = await prepare();
       return inputRequired({
         inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}`, requestedSchema: Confirm }) },
-        requestState: await codec.mint({ ticket: p.id, args: argsKey }, ctx),
+        requestState: await codec.mint({ ticket: p.id, args: argsKey, money: p.money }, ctx),
       });
     }
     return awaitingPage(await prepare(), approvalSecret(env));
@@ -325,14 +320,15 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         if (!t) return fail("This ticket's state couldn't be read just now. Ask again in a moment. If the user confirmed it, check today's orders before preparing it again: it may have gone through.");
         if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
         if (t.state === "unknown") return ok("No such ticket: it expired before anyone confirmed it, or was cancelled because the E.SUN key changed. Nothing was sent.", { state: "unknown" });
-        if (t.state === "expired") return ok("This ticket expired before anyone confirmed it. Nothing was sent.", { state: "expired" });
+        if (t.state === "expired") return told("This ticket expired before anyone confirmed it. Nothing was sent.", t.money, { state: "expired" });
         // For the description only: a ticket taken just before it expired is gone here but still running
         const d = await describeTicket(env, ticket).catch(() => null);
         const what = d ? `: ${d.description}` : "";
-        return ok(
+        return told(
           t.state === "running"
             ? `The user confirmed it and it's being sent to E.SUN${what}. Ask again in a few seconds. If it still says this, check today's orders before preparing it again: it may have gone through.`
             : `Still waiting for the user to confirm${what}.`,
+          t.money,
           { state: t.state, ...(d ? { description: d.description } : {}) },
         );
       }),

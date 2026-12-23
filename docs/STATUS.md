@@ -14,6 +14,7 @@ Seen on 2026-12-23, with a simulation key:
 
 - **The Deploy button works:** Cloudflare made the copy, built it and deployed it, and the update workflow is in it. The form had first asked for `UPDATES_OFF` and refused it empty; that field is gone.
 - **Muse connected** by itself from the OAuth metadata, looked for `/muse.md` (there was none yet), and read the holdings (none) and a quote for 2330.
+- **Muse couldn't tell practice from real money:** only `esun_order_limits` said so. Since then every answer about the account says it in `money`; that hasn't been seen in an assistant yet.
 - **E.SUN lets Cloudflare's addresses in** with `0.0.0.0/0` on the simulation key's allowlist.
 - **The free plan's CPU limit** was enough for those two calls.
 
@@ -84,7 +85,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Orders:**
   - Whether production ignores the IP inside the signed order, as the simulation does (login IP versus the Worker's egress).
   - Whether a rejection can also be a non-zero `retcode`; the simulation's were all HTTP 400 with an `error`. A non-zero code is treated as "unconfirmed" for now.
-- **Market data:** whether the token exchange works with a simulation key (E.SUN says market data has no simulation environment), and Fugle's quote volume units, which are inferred.
+- **Market data:** Fugle's quote volume units, which are inferred. The token exchange works with a simulation key. Quotes come from Fugle's one address with either key, and E.SUN says market data has no simulation environment, so they should be the real market's; nobody has compared one with another source. The trading days come from E.SUN's simulation server with a simulation key; whether they're always the real ones isn't checked.
 - **Order stream:** how long E.SUN keeps a connection. A Worker-initiated upgrade works in Cloudflare's local runtime against the emulator; not tried deployed or against E.SUN.
 
 ## Decisions still open

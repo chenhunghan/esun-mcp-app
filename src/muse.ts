@@ -36,7 +36,7 @@ The PIN, the E.SUN password, the certificate and its password go only on the ser
 - \`esun_trade_status\`: what the account may trade, such as margin and day trades
 - \`esun_market_status\`: whether today is a trading day
 - \`esun_quote\`, \`esun_ticker\`, \`esun_candles\`: a stock's price, facts and price history
-- \`esun_order_limits\`: whether orders are on, the limits, and whether it's real money
+- \`esun_order_limits\`: whether orders are on, and the limits
 - \`esun_order_updates\`: what changed on the orders
 - \`esun_order_result\`: what became of an order the user was asked to approve
 
@@ -54,7 +54,7 @@ The same goes for any tool that isn't in this file.
 
 Ask the tools each time the user wants holdings, prices or orders. Never answer from memory. Quantities are shares, not lots.
 
-Say whether it's the practice account or real money. \`esun_order_limits\` tells you, and the user can change it, so look each time: \`environment\` is \`simulation\` for practice and \`production\` for real money. With \`null\` there's no E.SUN login: either it's missing, or what you see is made up for a demo.
+Say whose money it is. Every answer about the account tells you in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account). The user can change it, so go by the answer you just got. Quotes don't have it: they aren't about the account.
 
 ## Orders
 
@@ -69,5 +69,5 @@ If an answer never came, or it says that an order may have gone through, nobody 
 
 ## Check
 
-Run \`esun_holdings\` and \`esun_order_limits\`. Tell the user in a sentence what you found, and whether it's the practice account or real money.
+Run \`esun_holdings\`. Tell the user in a sentence what you found, and whether it's the practice account or real money.
 `;

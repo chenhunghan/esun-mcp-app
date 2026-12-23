@@ -7,7 +7,7 @@ import { Account } from "./account.js";
 import { asksForCertificate, demoMode } from "./backend.js";
 import { Sealer, UnsealError, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type Money, type OpenedKey } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
@@ -22,9 +22,6 @@ const PRE_ORDER = "1";
 /** priceFlag of an order at a limit price; the others name no price */
 const LIMIT = "0";
 
-/** Whose money an order is about: "demo" is a made-up account */
-export type Money = "real" | "practice" | "demo";
-
 /** The stock's name, when market data gave one */
 export type StockName = Pick<StockToday, "name" | "nameEn">;
 
@@ -37,6 +34,7 @@ export type Ticket = { key: number; money: Money } & (
 
 export interface Prepared {
   id: string;
+  money: Money;
   description: string;
   /** The approval page, for apps that can't ask in the chat */
   approveUrl: string;
@@ -50,6 +48,8 @@ export interface Outcome {
   /** Which of the owner's limits it went over */
   limit?: Extract<Reservation, { ok: false }>["reason"];
   orderNo?: string;
+  /** Missing when the order itself is gone or can't be opened */
+  money?: Money;
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -64,16 +64,15 @@ async function keyInUse(env: Env): Promise<{ key: number; money: Money; where: s
   if (demoMode(env)) return { key: 0, money: "demo", where: "demo: made-up account" };
   const saved = await vaultOf(env).credentials();
   if (!saved) return { key: 0, money: "demo", where: "no E.SUN key" };
-  return saved.info.environment === "simulation"
-    ? { key: saved.version, money: "practice", where: "simulation (practice) environment" }
-    : { key: saved.version, money: "real", where: "production: real money" };
+  const money = moneyIn(saved.info.environment);
+  return { key: saved.version, money, where: money === "practice" ? "simulation (practice) environment" : "production: real money" };
 }
 
 async function saveTicket(env: Env, origin: string, { key, money, where }: Awaited<ReturnType<typeof keyInUse>>, prepared: DistributiveOmit<Ticket, "key" | "money">): Promise<Prepared> {
   const ticket: Ticket = { ...prepared, key, money, description: `${prepared.description} · ${where}` };
   const id = randomId();
   await vaultOf(env).createTicket(id, await sealer(env).seal(`order:${id}`, ticket), TICKET_TTL_MS);
-  return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
+  return { id, money, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
 }
 
 /**
@@ -193,7 +192,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
   if (!reservation.ok) {
     const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.`, limit: reservation.reason };
     await vault.settleTicket(id, JSON.stringify(outcome));
-    return outcome;
+    return { ...outcome, money: ticket.money };
   }
   let outcome: Outcome;
   try {
@@ -228,7 +227,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
   await vault.settleTicket(id, JSON.stringify(outcome)).catch(() => undefined);
   if (outcome.status === "sent" || outcome.status === "unconfirmed") wakeStream(env).catch(() => undefined);
   await account.changed().catch(() => undefined);
-  return outcome;
+  return { ...outcome, money: ticket.money };
 }
 
 /**
@@ -238,22 +237,27 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
 async function untaken(env: Env, id: string): Promise<Outcome> {
   const t = await ticketOutcome(env, id).catch(() => null);
   if (t?.state === "done" && t.outcome) return t.outcome;
-  if (t?.state === "expired" || t?.state === "unknown") return { status: "refused", message: "This order expired before it was confirmed, or was cancelled because the E.SUN key changed. Nothing was sent to E.SUN." };
+  if (t?.state === "expired" || t?.state === "unknown") return { status: "refused", message: "This order expired before it was confirmed, or was cancelled because the E.SUN key changed. Nothing was sent to E.SUN.", ...(t.money && { money: t.money }) };
   return {
     status: "unconfirmed",
     message: "This order was already confirmed and may be on its way to E.SUN. Don't confirm it again: check today's orders in a moment.",
+    ...(t?.money && { money: t.money }),
   };
 }
 
 /**
  * What happened to a ticket, from one read. Only "expired" and "unknown" mean
  * nothing was sent; "running" is a ticket someone confirmed whose result isn't
- * recorded, which may never be if that run stopped after sending.
+ * recorded, which may never be if that run stopped after sending. `money` is
+ * the order's own: the key may have been replaced since.
  */
-export async function ticketOutcome(env: Env, id: string): Promise<{ state: "pending" | "expired" | "running" | "done" | "unknown"; outcome?: Outcome }> {
+export async function ticketOutcome(env: Env, id: string): Promise<{ state: "pending" | "expired" | "running" | "done" | "unknown"; outcome?: Outcome; money?: Money }> {
   const t = await vaultOf(env).ticketResult(id);
   if (!t) return { state: "unknown" };
-  if (t.state === "done" && t.result) return { state: "done", outcome: JSON.parse(t.result) as Outcome };
-  if (t.state === "pending") return { state: t.expired ? "expired" : "pending" };
-  return { state: "running" };
+  // What happened counts more than whose money it was: one that can't be opened still gets its answer
+  const ticket = await openTicket(env, id, t.sealed).catch(() => null);
+  const about = ticket ? { money: ticket.money } : {};
+  if (t.state === "done" && t.result) return { state: "done", outcome: { ...(JSON.parse(t.result) as Outcome), ...about }, ...about };
+  if (t.state === "pending") return { state: t.expired ? "expired" : "pending", ...about };
+  return { state: "running", ...about };
 }

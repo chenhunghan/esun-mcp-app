@@ -360,9 +360,15 @@ export class Vault {
     await this.storage.put(`budget:${day}`, Math.max(0, used - amountTwd));
   }
 
-  async budget(): Promise<{ day: string; usedTwd: number; settings: OrderSettings }> {
+  /** With the environment of the login the limits are for, in one step: with another login they may be others. */
+  async budget(): Promise<{ day: string; usedTwd: number; settings: OrderSettings; environment: CredentialInfo["environment"] | null }> {
     const day = taipeiDay(this.now());
-    return { day, usedTwd: (await this.storage.get<number>(`budget:${day}`)) ?? 0, settings: await this.settings() };
+    return {
+      day,
+      usedTwd: (await this.storage.get<number>(`budget:${day}`)) ?? 0,
+      settings: await this.settings(),
+      environment: (await this.credentials())?.info.environment ?? null,
+    };
   }
 
   // ---- One-time order confirmations ----
@@ -398,10 +404,10 @@ export class Vault {
     if (t) await this.storage.put(`ticket:${id}`, { ...t, state: "done", result });
   }
 
-  /** State and expiry in one read: a ticket taken just before it expired is still being sent. */
-  async ticketResult(id: string): Promise<{ state: string; expired: boolean; result?: string } | null> {
-    const t = await this.storage.get<{ state: string; until: number; result?: string }>(`ticket:${id}`);
-    return t ? { state: t.state, expired: t.until <= this.now(), ...(t.result ? { result: t.result } : {}) } : null;
+  /** State and expiry in one read: a ticket taken just before it expired is still being sent. With the order, which says whose money it's about. */
+  async ticketResult(id: string): Promise<{ state: string; expired: boolean; sealed: string; result?: string } | null> {
+    const t = await this.storage.get<{ sealed: string; state: string; until: number; result?: string }>(`ticket:${id}`);
+    return t ? { state: t.state, expired: t.until <= this.now(), sealed: t.sealed, ...(t.result ? { result: t.result } : {}) } : null;
   }
 
   // ---- Order and fill events ----

@@ -75,8 +75,8 @@ describe("the E.SUN session", () => {
     const { client } = await setup();
     const [holdings, orders] = await Promise.all([client.inventories(), client.orders()]);
     expect(esun.logins()).toBe(1);
-    expect(holdings[0]!.stkNo).toBe("2884");
-    expect(orders.length).toBeGreaterThan(0);
+    expect(holdings.data[0]!.stkNo).toBe("2884");
+    expect(orders.data.length).toBeGreaterThan(0);
     expect(esun.calls.filter((c) => c.path !== "/User/Login").every((c) => c.auth === "Bearer TOK123")).toBe(true);
   });
 
@@ -617,6 +617,34 @@ describe("a key replaced or removed meanwhile", () => {
       }
       expect(seen.some((r) => r.path === "/user/BankBalance")).toBe(true);
     }
+  });
+
+  it("doesn't change whose money an answer is about: that's the key it was asked with", async () => {
+    const { env, account } = await withOrders();
+    const read = "/inventory/inventories";
+    esun.overrides.set(read, async () => {
+      await saveCredentials(env, PRODUCTION);
+      return answer(read)();
+    });
+    const { money, data } = await account.inventories();
+    expect([money, data[0]!.stkNo]).toEqual(["practice", "2884"]);
+    esun.overrides.delete(read);
+    // The practice account's answer wasn't kept for the new key
+    expect((await account.inventories()).money).toBe("real");
+    expect((await account.inventories()).money).toBe("real");
+    expect(esun.calls.filter((c) => c.path === read)).toHaveLength(2);
+  });
+
+  it("makes an answer the new account's when the refused one is asked for again with the new key", async () => {
+    const { env, account } = await withOrders();
+    let asked = 0;
+    esun.overrides.set("/user/BankBalance", async () => {
+      if (++asked > 1) return answer("/user/BankBalance")();
+      await saveCredentials(env, PRODUCTION);
+      return new Response("", { status: 401 });
+    });
+    expect((await account.balance()).money).toBe("real");
+    expect(asked).toBe(2);
   });
 
   it("leaves no login behind once it's removed", async () => {

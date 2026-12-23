@@ -16,6 +16,10 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - Prices are TWD on the exchange's tick ladder: 0.01 below 10, 0.05 below 50, 0.1 below 100, 0.5 below 500, 1 below 1000, 5 above; ETFs (codes starting 00) 0.01 below 50 and 0.05 above.
 - This version places **limit orders only**.
 
+## Whose money
+- Every answer about the account has \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account). Say which, also when there's nothing to show. It's about that answer: the user can change the login, and earlier orders stay the earlier account's.
+- Market data doesn't have it: it isn't about the account.
+
 ## Before an order
 1. Call \`esun_order_limits\`: orders may be off, and there is a daily budget, a per-order limit and an hourly limit set by the owner.
 2. Check holdings (\`esun_holdings\`) before a sell, and \`esun_balance\` before a buy if the amount matters. The balance can be asked of E.SUN once every 3 minutes; the answer says when it's from.

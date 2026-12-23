@@ -21,7 +21,9 @@ let phase: Record<Page, Phase> = { one: "idle", other: "idle" };
 /** The version of the key each page read, and opens */
 let opens: Record<Page, number> = { one: 0, other: 0 };
 let tryAt: Record<Page, number> = { one: 0, other: 0 };
-let rightPasswords = 0;
+/** The pages that got a right password, and the ones that took the order or booked it */
+let right: Record<Page, boolean> = { one: false, other: false };
+let acted: Record<Page, boolean> = { one: false, other: false };
 /** For each order at E.SUN, the version of the key that signed it and of the login it went with */
 let sent: { signedWith: number; login: number }[] = [];
 
@@ -59,7 +61,7 @@ export const wrongPassword = (p: Page) => {
 
 export const rightPassword = async (p: Page) => {
   if (phase[p] !== "checking") return;
-  rightPasswords += 1;
+  right = { ...right, [p]: true };
   await vault.pinCorrect("here:certificate", tryAt[p]);
   phase = { ...phase, [p]: "opened" };
 };
@@ -67,12 +69,15 @@ export const rightPassword = async (p: Page) => {
 export const take = async (p: Page) => {
   if (phase[p] !== "opened") return;
   const sealed = await vault.takeTicket("t");
+  if (sealed !== null) acted = { ...acted, [p]: true };
   phase = { ...phase, [p]: sealed === null ? "done" : "taken" };
 };
 
 export const reserve = async (p: Page) => {
   if (phase[p] !== "taken") return;
-  phase = { ...phase, [p]: (await vault.reserveOrder(AMOUNT_TWD)).ok ? "reserved" : "done" };
+  const { ok } = await vault.reserveOrder(AMOUNT_TWD);
+  if (ok) acted = { ...acted, [p]: true };
+  phase = { ...phase, [p]: ok ? "reserved" : "done" };
 };
 
 export const send = async (p: Page) => {
@@ -86,7 +91,9 @@ export const send = async (p: Page) => {
 const ticket = () => store.get("ticket:t") as { state: string } | undefined;
 const booked = () => [...store.entries()].filter(([k]) => k.startsWith("budget:")).reduce((n, [, v]) => n + (v as number), 0);
 
-export const nothingTakenOrBookedBeforeARightPassword = () => rightPasswords > 0 || (booked() === 0 && (ticket() === undefined || ticket()!.state === "pending"));
+export const onlyAPageWithARightPasswordActs = () => (["one", "other"] as const).every((p) => right[p] || !acted[p]);
+
+export const nothingTakenOrBookedByNoPage = () => acted.one || acted.other || (booked() === 0 && (ticket() === undefined || ticket()!.state === "pending"));
 
 export const sentAtMostOnce = () => sent.length <= 1;
 

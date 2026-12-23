@@ -70,8 +70,8 @@ For assistants that run on your computer, such as Claude Desktop, Claude Code an
    - **Claude Code:** `claude mcp add --scope user esun -- npx -y esun-mcp-app`
    - **Codex:** `codex mcp add esun -- npx -y esun-mcp-app`
    - **Any other app:** a local MCP server with the command `npx -y esun-mcp-app`
-2. Run `npx -y esun-mcp-app setup` in a terminal. A page opens in your browser. Choose a PIN of at least 6 characters, then upload `config.ini` and your certificate (`.p12`) with both passwords.
-3. On E.SUN's API key page, put your home's internet address on the key's IP allowlist.
+2. On E.SUN's API key page, put your home's internet address on the key's IP allowlist. The next step already logs in to E.SUN.
+3. Run `npx -y esun-mcp-app setup` in a terminal. A page opens in your browser. Choose a PIN of at least 6 characters, then upload `config.ini` and your certificate (`.p12`) with both passwords.
 4. If you want your assistant to prepare orders, turn them on on the same page and set your limits.
 
 To look around first without a key, use `ESUN_DEMO=1 npx -y esun-mcp-app setup`, and give your assistant's command the same variable. It shows a made-up account, kept apart from the real one.

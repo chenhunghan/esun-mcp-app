@@ -13,7 +13,11 @@ Our own client's orders and cancels work: the survey placed 27 simulated orders 
 It runs the same code (`src/local/`, [how it works](how-it-works.md#7-on-your-own-computer)). The built command is tested against the emulator on Node 24.0.0 and the current Node, and every answer is compared with the deployed server's. Still open:
 
 - **Never tried against the real E.SUN,** not the simulation either. First try: `npx -y esun-mcp-app setup` with a simulation key, **Test connection**, then an order in trading hours to see the stream.
-- **npm:** the package isn't published yet. As far as we know, trusted publishing can only be set for a package that exists, so the first version is published by hand from a checkout of the release (`npm publish --access public`). Then on npmjs.com: *Settings → Trusted publishing*, repository `chenhunghan/esun-mcp-app`, workflow `release-please.yml`. Later releases publish themselves.
+- **npm:** the package isn't published yet, and the README already names it. So before this version reaches `main`:
+  1. Publish by hand from a checkout of the reviewed commit: `npm ci`, then `npm publish --access public`. It goes out as 0.0.0, the version in `package.json`, so the first release (0.1.0) can follow.
+  2. On npmjs.com, open the package: *Settings → Trusted publishing*, repository `chenhunghan/esun-mcp-app`, workflow `release-please.yml`. As far as we know this can only be set for a package that exists.
+
+  From then on each release publishes itself. If the second step is forgotten, only the release's npm job fails. Run that job again afterwards.
 - **Private vulnerability reporting** has to be turned on in the repository's settings: `SECURITY.md` points there.
 - **Windows and Linux desktops:** CI runs it on Linux. Windows is written for but never tried.
 - **A certificate password that's the same as the login password** is refused at setup, since the login password is kept. The owner has to get the certificate with another password then. How E.SUN lets people change it isn't checked.

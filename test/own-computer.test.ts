@@ -124,6 +124,7 @@ describe("setup on the owner's own computer", () => {
   it("offers no confirming in the chat, and says what turning orders on risks", async () => {
     const c = computer();
     const { html } = await c.signIn();
+    expect(html).toContain("a long one is safer");
     expect(html).not.toContain('name="confirm"');
     expect(html).toContain("your certificate's password");
     expect(html).toContain("a harmful program running as you could");

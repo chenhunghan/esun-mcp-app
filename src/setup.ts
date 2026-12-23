@@ -81,7 +81,7 @@ const KEPT = {
 };
 const KEPT_ON_OWN_COMPUTER = {
   text: "The key stays on this computer and is used only with E.SUN. The part that signs orders is locked with the certificate's password. That password isn't kept: you type it to approve each order.",
-  certPassword: `<label for="certPassword">Certificate password <span class="muted">(not the same as the login password, which is kept here)</span></label><input id="certPassword" name="certPassword" type="password" autocomplete="current-password" required>`,
+  certPassword: `<label for="certPassword">Certificate password <span class="muted">(not the same as the login password, which is kept here; a long one is safer)</span></label><input id="certPassword" name="certPassword" type="password" autocomplete="current-password" required>`,
 };
 
 function keySection(info: CredentialInfo | undefined, env: Env): string {

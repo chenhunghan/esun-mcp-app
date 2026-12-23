@@ -6,7 +6,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 
 ## Architecture
 
-- `src/index.ts`: OAuth (workers-oauth-provider, one provider per origin) around `/mcp`; routes `/authorize` and `/updates/<token>`, the rest to `src/site.ts`.
+- `src/index.ts`: OAuth (workers-oauth-provider, one provider per origin) around `/mcp`; routes `/authorize`, `/updates/<token>` and `/muse.md` (`src/muse.ts`: how Muse connects and uses the server; keep it in step with the tools), the rest to `src/site.ts`.
 - `src/site.ts`: the pages both versions have: `/`, `/setup`, `/approve/<ticket>`.
 - `src/approval.ts`: what approves an order, the PIN or the certificate's password. A page calls `approve` with the ticket it showed and what was typed.
 - `src/local/`: the version for the owner's own computer. The same classes, pages and tools, with what Cloudflare provides replaced:

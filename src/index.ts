@@ -10,6 +10,7 @@ import updateWorkflow from "../docs/update-esun-mcp-app.yml";
 import { handleAuthorize, letIn } from "./authorize.js";
 import { accountFor } from "./backend.js";
 import { vaultOf, type Env } from "./env.js";
+import { museGuide } from "./muse.js";
 import { clientKey } from "./pin.js";
 import { createServer } from "./server.js";
 import { site } from "./site.js";
@@ -72,8 +73,11 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
 /** The pages, with those only a deployed server has */
 const pages: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
+    const { pathname, origin } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
+    if (pathname === "/muse.md" && request.method === "GET") {
+      return new Response(museGuide(origin), { headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
     if (pathname.startsWith("/updates/") && request.method === "GET") return handleUpdates(request, env, updateWorkflow);
     return site(request, env, { ctx, letIn, updatesLink });
   },
@@ -81,6 +85,8 @@ const pages: ExportedHandler<Env> = {
 
 /** `npm run dev`: the only place without HTTPS */
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/** The address goes into texts to copy, one of them for an assistant to follow */
+const PLAIN = /^[a-z0-9._-]+$|^\[::1\]$/;
 
 /**
  * Tokens are bound to the URL clients connect to, which is the deployer's
@@ -119,6 +125,7 @@ export default {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);
     }
+    if (!PLAIN.test(url.hostname)) return new Response("Not found", { status: 404 });
     if (url.pathname === "/register" && request.method === "POST") {
       const limited = await limitRegistration(request, env);
       if (limited) return limited;

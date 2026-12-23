@@ -486,7 +486,7 @@ describe("wakeStream", () => {
     await w.ready;
     const p = await preparePlace(w.env, ORIGIN, w.account, BUY);
     expect((await execute(w.env, w.account, p.id)).status).toBe("sent");
-    expect(w.get).toHaveBeenCalledWith("owner");
+    expect(w.get).toHaveBeenCalledWith("owner", { locationHint: "apac-ne" });
     expect(w.wake).toHaveBeenCalledWith("order");
   });
 

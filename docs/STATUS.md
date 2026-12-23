@@ -68,7 +68,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 - **E.SUN's IP allowlist versus Cloudflare's changing egress IPs.** Options:
   - keep `0.0.0.0/0`, if E.SUN allows it beyond testing;
-  - pin the Worker near Taiwan with `placement` (`gcp:asia-east1`), if E.SUN refuses overseas addresses, as its key site does over a VPN;
+  - The two Durable Objects that talk to E.SUN ask to be created in Northeast Asia (`locationHint` in `src/env.ts`), as a preference Cloudflare may not follow. They never move once created: another place needs a new object name. `placement` in `wrangler.jsonc` doesn't apply to Durable Objects. E.SUN's API answered from a home address in Europe; Cloudflare's addresses aren't tried yet;
   - build a fixed-IP route: a CONNECT proxy through `cloudflare:sockets` plus `startTls`.
 
   Decide after the probe and a deployed test.

@@ -13,7 +13,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { accountFor, demoMode } from "./backend.js";
-import { vaultOf, type Env } from "./env.js";
+import { streamOf, vaultOf, type Env } from "./env.js";
 import { NotConfiguredError } from "./esun/client.js";
 import { wsMessage } from "./esun/convert.js";
 import { hasError, openShares } from "./esun/rules.js";
@@ -411,5 +411,5 @@ export async function wakeStream(env: Env, reason: WakeReason = "order"): Promis
     if (!inWindow(now) || now - lastWatchWake < WATCH_WAKE_MS) return;
     lastWatchWake = now;
   }
-  await env.STREAM.get(env.STREAM.idFromName("owner")).wake(reason);
+  await streamOf(env).wake(reason);
 }

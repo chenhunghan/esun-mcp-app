@@ -28,11 +28,21 @@ You need a Cloudflare account (the free plan should do; see below) and an E.SUN 
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/esun-mcp-app)
 
-1. Click **Deploy to Cloudflare**, and connect GitHub when asked: Cloudflare copies this repository into your account. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
-2. Open your Worker's address and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
-3. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
+1. Click **Deploy to Cloudflare**, sign in, and connect GitHub when asked: Cloudflare copies this repository into your GitHub account and deploys that copy.
+2. Tick **Create private Git repository**. Leave the project name, the KV namespace, `UPDATES_OFF` and the build and deploy commands as they are.
+3. Enter `OWNER_PIN`, the only field you fill in: a PIN only you know, at least 6 characters. Then click **Deploy**.
+4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`, and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
+5. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
 
-Your copy keeps itself up to date with a daily GitHub workflow; if the Deploy button couldn't add it, the server tells your assistant the one link to click.
+Never type your PIN, your E.SUN password or your certificate password into a chat. They go only on your server's own pages.
+
+### Turn on updates (once)
+
+Cloudflare's copy leaves out the workflow that updates it. Your assistant gives you a link to add it; it's also in Cloudflare's build log, under "One-time step to turn on auto-updates". The link opens GitHub with the file filled in: click **Commit changes**. From then on your copy checks for a new release every day and redeploys itself.
+
+### Forgot the PIN
+
+In the Cloudflare dashboard, open your Worker → **Settings** → **Variables and Secrets**, and change `OWNER_PIN`. A new PIN also lifts a lockout. Your E.SUN key and connected apps stay as they are.
 
 ### E.SUN's IP allowlist
 

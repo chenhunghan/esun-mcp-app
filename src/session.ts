@@ -8,7 +8,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
-import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
 import { EsunError, KEY_CHANGED, NotConfiguredError, type EsunClient } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
@@ -371,7 +371,7 @@ export class SessionClient implements EsunClient {
   constructor(private env: Env) {}
 
   private stub() {
-    return this.env.ESUN.get(this.env.ESUN.idFromName("owner"));
+    return sessionOf(this.env);
   }
 
   private async call<T>(method: Method, ...args: unknown[]): Promise<T> {

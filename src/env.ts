@@ -30,6 +30,20 @@ export function vaultOf(env: Env) {
 
 export type VaultStub = ReturnType<typeof vaultOf>;
 
+/**
+ * Only the call that creates an object heeds the hint, and the object never
+ * moves afterwards; without it, it stays near whoever opened the server first.
+ */
+const NEAR_TAIWAN = { locationHint: "apac-ne" } as const;
+
+export function sessionOf(env: Env) {
+  return env.ESUN.get(env.ESUN.idFromName("owner"), NEAR_TAIWAN);
+}
+
+export function streamOf(env: Env) {
+  return env.STREAM.get(env.STREAM.idFromName("owner"), NEAR_TAIWAN);
+}
+
 let generatedKey: Promise<string> | undefined;
 
 /**

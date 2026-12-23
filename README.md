@@ -27,12 +27,12 @@ Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.m
 
 ## Deploy
 
-You need a Cloudflare account (the free plan should do; see below) and an E.SUN API key.
+You need a Cloudflare account (the free plan should do; see below), a GitHub account and an E.SUN API key.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/esun-mcp-app)
 
 1. Click **Deploy to Cloudflare**, sign in, and connect GitHub when asked: Cloudflare copies this repository into your GitHub account and deploys that copy.
-2. Tick **Create private Git repository**. Leave the project name, the KV namespace, `UPDATES_OFF` and the build and deploy commands as they are.
+2. Tick **Create private Git repository**. Leave the project name, the KV namespace and the build and deploy commands as they are.
 3. Enter `OWNER_PIN`, the only field you fill in: a PIN only you know, at least 6 characters. Then click **Deploy**.
 4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`. Choose your assistant, copy the address it shows, and add it there.
 5. Your assistant opens your server. Enter your PIN, then follow the steps, one question each: your key file (`config…`) from E.SUN's API key page, your E.SUN password, your certificate (`.p12`), and the certificate's password.

@@ -26,10 +26,6 @@
   // The OAuth provider's clients and grants. No id: Cloudflare creates the
   // namespace on the first deploy (also from the Deploy to Cloudflare button).
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "vars": {
-    // Set by `npm run deploy` while a copy lacks its update workflow
-    "UPDATES_OFF": ""
-  },
   // Brokerage data: Cloudflare stores no logs of this Worker (`wrangler tail` still works live)
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
   "upload_source_maps": false

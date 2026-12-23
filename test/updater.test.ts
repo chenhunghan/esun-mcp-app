@@ -190,6 +190,18 @@ esac
     expect(config()).toMatchObject({ name: "esun-mcp-app-family", compatibility_date: "2027-03-01", kv_namespaces: [{ binding: "OAUTH_KV", id: KV_ID }] });
   });
 
+  it("drops a variable the release dropped, also when the copy has its own text in it", () => {
+    makeCopy(deployed(released).replace('"UPDATES_OFF": ""', '"UPDATES_OFF": "off"'));
+    release("0.2.1", released.replace(/ {2}"vars": \{[^}]*\},\n/, ""));
+    publish("0.2.1");
+
+    const result = update();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(config()).toEqual({ ...parse(deployed(released)), vars: undefined });
+    expect(pushedVersion()).toBe("0.2.1");
+  });
+
   it("changes nothing when the copy's wrangler.jsonc can't be read", () => {
     makeCopy("{ this isn't JSONC");
     release("0.2.1", released);

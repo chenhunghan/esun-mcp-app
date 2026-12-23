@@ -826,7 +826,7 @@ async function orderFlow(
     return { ...r, error: "A00003: certificate CN doesn't start with the account's national ID" };
   }
   log(`  ${describeOrder(req, unit)}`);
-  log("  This is E.SUN's simulation system: simulated orders never fill. It will be sent once, never retried.");
+  log("  This is E.SUN's simulation system: nothing is really bought. In trading hours it usually fills the order at once, and then there's nothing left to cancel. It will be sent once, never retried.");
   r.signedWithIp = login.ip !== "";
   const plaintext = newOrderPlaintext(order, orderTime(Date.now()), login);
   const signature = await signPlaintext(plaintext, key, cert.certificate);

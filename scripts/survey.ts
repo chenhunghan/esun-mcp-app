@@ -223,7 +223,13 @@ export async function runSurvey(o: SurveyOptions): Promise<SurveyReport> {
     if (!p) return undefined;
     return rows.find((r) => (p.number ? r.ordno === p.number || r.preordno === p.number : p.time !== "" && r.ordtime === p.time));
   };
-  const rowFacts = (r: Fields) => ({ ...Object.fromEntries(ORDER_FACTS.map((k) => [k, k === "errcode" ? codeOf(text(r[k]), clean) : clean(text(r[k]))])), ordno: patternOf(text(r.ordno)), preordno: patternOf(text(r.preordno)) });
+  /** Dates only as before, on or after today */
+  const dayOf = (v: unknown) => {
+    const now = orderTime(Date.now()).slice(0, 8);
+    const day = text(v);
+    return !/^\d{8}$/.test(day) ? patternOf(day) : day < now ? "earlier" : day > now ? "later" : "today";
+  };
+  const rowFacts = (r: Fields) => ({ ...Object.fromEntries(ORDER_FACTS.map((k) => [k, k === "errcode" ? codeOf(text(r[k]), clean) : clean(text(r[k]))])), ordno: patternOf(text(r.ordno)), preordno: patternOf(text(r.preordno)), orddate: dayOf(r.orddate), workdate: dayOf(r.workdate) });
   const refOf = (r: Fields): OrderRef =>
     ({
       workDate: text(r.workdate),

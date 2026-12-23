@@ -1,4 +1,4 @@
-# Status (2026-12-22)
+# Status (2026-12-23)
 
 On the branches `fix/order-account-field`, `feat/esun-emulator` (which contains it) and `fix/tla-ts-key-change-and-stream` (which contains both), not merged. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
@@ -10,31 +10,30 @@ Our own client's orders and cancels work: the survey placed 27 simulated orders 
 
 ## Emulator
 
-`test/emulator/` imitates E.SUN's simulation server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. `test/fixtures/esun/survey.json` holds what the real simulation answered on 2026-12-22 at 14:58 Taiwan time (codes and shapes, no account data), and the emulator tests compare every answer, order row and stream message with it.
+`test/emulator/` imitates E.SUN's simulation server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. `test/fixtures/esun/survey.json` holds what the real simulation answered in four runs (codes and shapes, no account data): 2026-12-22 at 14:58, 15:29 and 15:37 Taiwan time, and 2026-12-23 at 12:00, in trading hours. The emulator tests compare every answer, order row and stream message with them, and the field names of holdings, fills and settlements.
 
-What the real run taught us, beyond E.SUN's docs:
+What the real runs taught us, beyond E.SUN's docs:
 
 - **No replay protection:** the same signed bytes sent twice made two orders. This is why writes must never be retried.
-- **Pre-orders are barely checked:** any price, on or off the ladder or the day's band, was accepted. A price change or partial cancel is refused (`AG00006`).
-- **After the close,** a regular order becomes a pre-order; odd lots and after-hours sessions are refused with a 6-digit code and a Chinese message.
-- **Simulated emerging-board orders fill at once,** although E.SUN's docs say simulated orders never fill.
+- **The simulation fills orders,** although E.SUN's docs say it never does. In trading hours 23 of 29 orders filled whole at once, at their own price; the other 6 stood, with no pattern we can see. An order without a limit price fills at 0.0.
+- **Prices are never checked,** in or outside trading hours: any price, on or off the ladder or the day's band, was accepted. So the simulation can't show whether our own price checks match production's.
+- **Pre-orders** can't be repriced or partly cancelled (`AG00006`). The next day they have an order number as well, keep their pre-order number, and fill like the others.
+- **A fill message counts shares** where the order row counts lots, and can come before the order's own message. Our client only takes the order number from it and reads the orders again, so neither matters to it.
+- **After the close,** at 14:58, a regular order becomes a pre-order; odd lots and after-hours sessions are refused with a 6-digit code and a Chinese message. At 15:29 every session takes pre-orders.
+- **Clock:** a timestamp 5 seconds off is accepted and one 20 seconds off refused (HTTP 401 `AWA0005`), either way. At 10 seconds the runs disagree.
+- **Headers:** a missing `key`, `signature`, `timestamp`, `nonce`, `vendor` or `sdk_version` is HTTP 401 `AWA0001`, not the documented `AGA0001`. No token or a made-up one is HTTP 401 with an empty body. An earlier token still works after a second login.
 - **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
 - **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
 `test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too.
 
-What's still a guess is marked `assumed` in `behaviours.ts`. More reports replace much of it:
+What's still a guess is marked `assumed` in `behaviours.ts`. The surveys left these open:
 
-1. **Done, not in the emulator yet:** `survey-report-20261222153113.json` (15:29 Taiwan time) and `survey-report-20261222153900.json` (15:37, with closer clock offsets), on the owner's Mac, gitignored. They agree on everything else. The first left one pre-order standing; the second found it and three older ones, from other test scripts or runs. They show:
-   - A clock 10 seconds off is accepted and one 20 seconds off is refused, before or after (HTTP 401 `AWA0005`); the emulator allows 5 minutes.
-   - A missing `key`, `signature`, `timestamp`, `nonce`, `vendor` or `sdk_version` header is HTTP 401 `AWA0001`; `platform` and `sdk_type` may be missing.
-   - A nonce of 64 characters is HTTP 401 `AWA0004`; one of 1 character is accepted. A wrong secret (`AGA0003`), an unknown key (`AGA0006`) and a repeated nonce (`AGA0004`) are HTTP 400.
-   - No token or a made-up one is HTTP 401 with an empty body. An earlier token still works after a second login.
-   - At 15:29 every session takes pre-orders, also those that refused at 14:58.
-   - `501002` is an unknown stock, `501008` a quantity of 0, and a good order's `errcode` is `00000000`.
-2. **Scheduled** on the owner's Mac for 2026-12-23 06:00 (12:00 in Taiwan) by `~/Library/LaunchAgents/local.esun-survey.plist`, with the passwords in the keychain. Its log is `~/esun-simulation/scheduled-survey.log`. It records trading hours, closer clock offsets and what became of the pre-order. If it didn't run: `npm run survey -- --ini <ini> --p12 <p12>` between 09:00 and 13:30 Taiwan time.
+- **Price changes and partial cancels in trading hours:** the order meant for them filled first, so E.SUN refused every one (`AG00005`). Another run in trading hours may leave it standing.
+- **Whether an order's `ordDate` stays the same overnight:** the reports didn't keep dates. The survey now records whether `orddate` and `workdate` are earlier, today or later, so an evening run with `--keep-one` and one the next day in trading hours will show it.
+- **Whether order numbers start over:** order events are told apart by date and number, and the reports keep only a number's pattern.
 
-Then add all three reports to the array in `survey.json`; the tests fail where the emulator differs. Fix the emulator and `behaviours.ts`. In the trading-hours report, check whether an order's `ordDate` stays the same overnight and whether numbers start over: order events are told apart by date and number. Afterwards the owner removes the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist).
+The scheduled run is done (2026-12-23 06:00, no errors). The owner can now remove the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist). The plist names only month and day, so it would run again next year.
 
 Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
 
@@ -49,7 +48,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
    ```sh
    npm run probe -- --ini <path to the .ini> --p12 <path to the .p12> --stream 120 --order 2884@<a valid price>
    ```
-   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. E.SUN requires one simulation order before it issues a production key, and a simulated regular order never fills.
+   - `--order` places one simulated buy order (1 lot, limit, ROD) and then cancels it. E.SUN requires one simulation order before it issues a production key, and a simulated order can fill at once in trading hours; then there's nothing left to cancel.
    - Pick a price inside today's limit band on a 0.05 tick for 2884; any price shows whether E.SUN accepts our signatures.
    - The summary and `probe-report.json` hold only field names, types and value patterns, so they can be pasted into the chat.
 4. Then try the real server locally:
@@ -103,6 +102,8 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 ## Known gaps
 
+- **Holdings may show 0 shares:** `esun_holdings` takes `shares` from `qtyL`. In the simulation `qtyL` stayed at a single digit while 1000 shares or more were bought the same day (`qtyBm`, `costQty`), so today's purchases are missing from it. Whether production does the same, and which field to use, isn't decided.
+- **A fill's order number doesn't match the order's:** `esun_fills` passes on E.SUN's 14-character `orderNo`, while an order's number has 5 characters.
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.

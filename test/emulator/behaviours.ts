@@ -30,12 +30,12 @@ export const SERVER_ERRORS = {
   AG00005: err("This order cannot be deleted", "a cancel of an order whose celable is 2", "observed", 400, "observed"),
   AG00006: err("Reservation order cannot be changed", "a price change or partial cancel of a pre-order, even a cancelled one", "observed", 400, "observed"),
   AGA0000: err("login error", "wrong login password", "documented"),
-  AGA0001: err("Missing Header", "a signed request lacks a header", "documented"),
+  AGA0001: err("Missing Header", "a signed request lacks a header; the simulation answers AWA0001 instead", "documented"),
   AGA0002: err("Invalid IP", "the caller's address isn't on the key's allowlist", "documented"),
-  AGA0003: err("Invalid Signature", "the request signature doesn't match the key's secret", "documented"),
-  AGA0004: err("Invalid Nonce", "a nonce is used twice", "assumed"),
-  AGA0005: err("Invalid Timestamp", "the timestamp is too far from E.SUN's clock", "documented"),
-  AGA0006: err("No Such Key", "unknown API key", "documented"),
+  AGA0003: err("Invalid Signature", "the request signature doesn't match the key's secret", "observed", 400, "observed"),
+  AGA0004: err("Invalid Nonce", "a nonce is used twice", "observed", 400, "observed"),
+  AGA0005: err("Invalid Timestamp", "the timestamp is too far from E.SUN's clock; the simulation answers AWA0005 instead", "documented"),
+  AGA0006: err("No Such Key", "unknown API key", "observed", 400, "observed"),
   AGA0007: err("Key Is Invalid", "the API key was deleted", "documented"),
   AGA0008: err("Invalid Scope", "an account-only key trades, or a trade-only key reads the account", "documented"),
   AGA0009: err("Not Allowed to Use", "the account may not use the API", "assumed"),
@@ -49,27 +49,27 @@ export const SERVER_ERRORS = {
   AGR0004: err("Exceed Login Daily Rate Limit 300", "more than 300 logins in a day", "documented", 429),
   AGR0005: err("Exceed OrderResult Rate Limit", "more than 12 order reads in a minute", "documented", 429),
   AGR0006: err("Exceed Settlement Query Rate Limit", "more than 3 settlement reads in a minute", "documented", 429),
-  AWA0001: err("Missing Header", "a login lacks its key header, which the simulation doesn't mind", "assumed"),
-  AWA0004: err("Invalid Nonce", "a malformed nonce", "assumed"),
-  AWA0005: err("Invalid Timestamp", "a timestamp that isn't Unix seconds", "assumed"),
+  AWA0001: err("Missing Header", "a signed request lacks key, signature, timestamp, nonce, vendor or sdk_version; platform and sdk_type may be missing", "observed", 401, "observed"),
+  AWA0004: err("Invalid Nonce", "a nonce of 64 characters; one of 1 is accepted", "observed", 401, "observed"),
+  AWA0005: err("Invalid Timestamp", "a timestamp that isn't Unix seconds, or is too far from E.SUN's clock", "observed", 401, "observed"),
   AW00000: err("Parameter error", "a date that isn't one, or an unknown market or query type", "observed", 400, "observed"),
   AW00001: err("Parameter error", "an order text without the login's account number, or with another", "observed", 400, "observed"),
   AW00002: err("Parameter error", "fills asked for more than 180 days, or backwards", "observed", 400, "observed"),
   AW00003: err("Parameter error", "order history asked for more than 180 days, or backwards", "observed", 400, "observed"),
-  LOT0513: err("價格檔數錯誤", "a price off the stock's price ladder, in trading hours; a pre-order's isn't looked at", "documented"),
+  LOT0513: err("價格檔數錯誤", "a price off the stock's price ladder; the simulation never checks, in or outside trading hours", "documented"),
 } satisfies Record<string, ServerError>;
 
 export type ServerErrorCode = keyof typeof SERVER_ERRORS;
 
 /**
- * Refusals from the system behind the API. E.SUN's docs don't list them. The
- * messages and the 6-digit form were observed; the digits are placeholders
- * until a survey that keeps them has run.
+ * Refusals from the system behind the API. E.SUN's docs don't list them. All
+ * were observed, except the digits of "session closed": a placeholder, since
+ * the run that met it didn't keep them.
  */
 export const BUSINESS_ERRORS = {
   "session closed": { answer: { code: "990001", message: "非該盤別盤中或預約時間，停止收單" } },
-  "unknown stock": { answer: { code: "990002", message: "股票代號錯誤" } },
-  "no quantity": { answer: { code: "990003", message: "委託數量錯誤" } },
+  "unknown stock": { answer: { code: "501002", message: "股票代號錯誤" } },
+  "no quantity": { answer: { code: "501008", message: "委託數量錯誤" } },
 } as const;
 
 export type BusinessError = keyof typeof BUSINESS_ERRORS;
@@ -88,16 +88,20 @@ export const BEHAVIOURS: Record<string, Behaviour> = {
   "read answers": { what: "every read's fields and value formats, wrapped in data", from: "observed" },
   "accepted order": { what: "HTTP 200 with retcode 000000 and an empty retmsg; ordno holds a pre-order's number too", from: "observed" },
   "order text": { what: "19 fields joined by _, the account number third, signed as CMS over UTF-16LE", from: "observed" },
-  "pre-orders": { what: "an order outside trading hours has an empty ordno and an 8-character preordno", from: "observed" },
+  "pre-orders": { what: "an order outside its session's hours has an empty ordno and an 8-character preordno", from: "observed" },
   "pre-order status": { what: "ordstatus 1 is a pre-order, 2 an order in today's session", from: "observed" },
-  "pre-order checks": { what: "a pre-order is accepted at any price, on or off the ladder and the day's band, of any price flag, time in force or trade type, and without shares to sell", from: "observed" },
+  "order checks": { what: "an order is accepted at any price, on or off the ladder and the day's band, of any price flag, time in force or trade type, and without shares to sell, in and outside trading hours", from: "observed" },
   "sender and time": { what: "the address and the time in an order text aren't checked, nor is text after its 19 fields", from: "observed" },
   "no replay protection": { what: "the same signed bytes sent twice make two orders", from: "observed" },
   "celable": { what: "1 can be cancelled, 2 can't", from: "observed" },
-  "no error": { what: "errcode is 8 digits on a good order, documented as 00000000", from: "documented" },
+  "no error": { what: "errcode is 00000000 on a good order", from: "observed" },
   "price of a priceflag": { what: "odprice is 0.0 when priceflag isn't 0", from: "observed" },
-  "no fills": { what: "simulated regular orders never fill", from: "documented" },
-  "emerging-board fills": { what: "a listed stock ordered on the emerging board (session 4) fills whole at once, and its orgqty reads 0", from: "observed" },
+  "fills": { what: "most orders in today's session fill whole at once at their own price, IOC and FOK too, and some stand; E.SUN's docs say none fill. Which ones stand follows no pattern we can see", from: "observed" },
+  "fills without a limit price": { what: "an order whose priceflag isn't 0 fills at price 0.0", from: "observed" },
+  "units": { what: "in regular orders orgqty, matqty and celqty count lots, but a fill message's MatQty counts shares", from: "observed" },
+  "emerging board": { what: "a listed stock ordered on the emerging board (session 4) in its hours reads orgqty 0 and celable 2, filled or not", from: "observed" },
+  "market field": { what: "T for a pre-order, 3 for an emerging-board one, and empty for an order in today's session", from: "observed" },
+  "day-trade sell": { what: "trade A reads back as 0 in today's session, and as A on a pre-order", from: "observed" },
   "no memo": { what: "the simulation doesn't keep an order's memo", from: "observed" },
   "open read": { what: "machineTime answers anyone: no key, signature, clock, nonce or token is checked", from: "observed" },
   "login without a key": { what: "the simulation takes it", from: "observed" },
@@ -106,13 +110,23 @@ export const BEHAVIOURS: Record<string, Behaviour> = {
   "machineTime": { what: "Taiwan time without a zone, yyyy-MM-dd HH:mm:ss.fff", from: "observed" },
   "stream greeting": { what: "one frame after connecting, messageType 2, with a 36-character connection id", from: "observed" },
   "stream orders": { what: "messageType 0: an ACK for each accepted order (Act O) and full cancel (Act C), a MAT for each fill", from: "observed" },
+  "stream cancels": { what: "PriceFlag is 0 in the cancel message of a limit-up order in today's session, though the order's own was 3; a pre-order's keeps its flag", from: "observed" },
+  "stream order": { what: "a fill's MAT can come before the order's ACK, which this emulator never does", from: "observed" },
   "stream nulls": { what: "ErrMsg is null for a pre-order, and BsFlag for an emerging-board order", from: "observed" },
   "stream changes": { what: "an ACK for a price change (Act P) and a partial cancel (Act C)", from: "assumed" },
+  "fills read": { what: "one row for each stock, side and trade type with its fills inside; quantities count shares, and a fill's orderNo has 14 characters, not the order's own 5", from: "observed" },
+  "a fill's orderNo": { what: "how its 14 characters come from the order", from: "assumed" },
+  "holdings read": { what: "shares bought today are in qtyBm and costQty, those ordered in qtyB (0 on the emerging board), and qtyL is one digit, even the day after 1000 shares were bought; odd lots have a row of their own, values and profit are one digit, and names are empty", from: "observed" },
+  "settlements read": { what: "one row for each trading day, negative when more was bought than sold", from: "observed" },
   "market-data grant": { what: "provider and payload, not wrapped in data; Fugle answers 201 with token and expiresAt", from: "observed" },
   "rate-limit lockout": { what: "a limit passed stays shut for a minute; the daily ones until the next day", from: "documented" },
-  "after the close": { what: "at 14:58 a regular order is a pre-order, an emerging-board one is today's, and the other sessions refuse", from: "observed" },
-  "trading hours": { what: "the exact minutes each session opens and closes, and pre-orders before it opens", from: "assumed" },
-  "pre-orders at the open": { what: "a pre-order gets an ordno and ordstatus 2 when trading opens, and keeps its preordno", from: "assumed" },
+  "after the close": { what: "at 14:58 a regular order is a pre-order, an emerging-board one is today's, and the other sessions refuse; at 15:29 every session takes pre-orders", from: "observed" },
+  "after-hours sessions at noon": { what: "sessions 2 and 3 take pre-orders before they open", from: "observed" },
+  "trading hours": { what: "the exact minutes each session opens and closes, and when all of them take pre-orders again", from: "assumed" },
+  "pre-orders the next day": { what: "a pre-order has an ordno and ordstatus 2 in the next session, keeps its preordno, and fills like the others", from: "observed" },
+  "pre-orders at the open": { what: "that happens when trading opens, with an ACK on the stream", from: "assumed" },
+  "no token": { what: "HTTP 401 with an empty body when the token is missing or made up, before any header is checked", from: "observed" },
+  "second login": { what: "an earlier token still works", from: "observed" },
   "expired token": { what: "HTTP 401 without an E.SUN code", from: "assumed" },
-  "clock tolerance": { what: "timestamps up to 5 minutes off are accepted", from: "assumed" },
+  "clock tolerance": { what: "a timestamp 5 seconds off is accepted and one 20 seconds off refused, either way; at 10 seconds two runs disagreed", from: "observed" },
 };

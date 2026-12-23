@@ -20,6 +20,8 @@ const HOST = "https://esuntradingapi-simulation.esunsec.com.tw/api/v1";
 /** A Tuesday, 10:00 in Taiwan */
 const TRADING = Date.UTC(2026, 11, 22, 2, 0, 0);
 const EVENING = Date.UTC(2026, 11, 22, 12, 0, 0);
+/** 14:58 in Taiwan */
+const AFTER_CLOSE = Date.UTC(2026, 11, 22, 6, 58, 0);
 const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 3000, price: 36, session: "regular", timeInForce: "ROD", trade: "cash" };
 
 const key = await importSigningKey(pemToDer("key.pem"));
@@ -42,7 +44,7 @@ function setup(at = TRADING) {
   /** A signed read with its parts replaceable */
   const raw = async (o: { key?: string; secret?: string; timestamp?: string; nonce?: string; drop?: string }) => {
     const { token } = await login();
-    const h: Record<string, string> = { key: o.key ?? ACCOUNT.apiKey, timestamp: o.timestamp ?? String(Math.floor(now / 1000)), nonce: o.nonce ?? "abcdefghij", authorization: `Bearer ${token}` };
+    const h: Record<string, string> = { key: o.key ?? ACCOUNT.apiKey, timestamp: o.timestamp ?? String(Math.floor(now / 1000)), nonce: o.nonce ?? "abcdefghij", vendor: "FG", sdk_version: "2.2.0", authorization: `Bearer ${token}` };
     h.signature = await requestSignature(h.key!, o.secret ?? ACCOUNT.apiSecret, h.timestamp!, h.nonce!, "/user/TradeStatus", "");
     if (o.drop) delete h[o.drop];
     const res = await emulator.fetch(`${HOST}/user/TradeStatus`, { headers: h });
@@ -66,11 +68,11 @@ const TRIGGERS: Record<ServerErrorCode, (s: Setup) => Promise<unknown>> = {
   AG00005: async (s) => (await s.place(), await s.cancel(toOrderRef(s.only())), s.cancel(toOrderRef(s.only()))),
   AG00006: async (s) => ((s.emulator.conditions.tradingDay = false), await s.place(), s.reprice(toOrderRef(s.only()), 37)),
   AGA0000: (s) => s.api.login(ACCOUNT.account, "wrong"),
-  AGA0001: (s) => s.raw({ drop: "signature" }),
+  AGA0001: (s) => ((s.emulator.conditions.documentedCodes = true), s.raw({ drop: "signature" })),
   AGA0002: (s) => ((s.emulator.conditions.allowlist = ["198.51.100.0/24"]), s.login()),
   AGA0003: (s) => s.raw({ secret: "wrong" }),
   AGA0004: async (s) => (await s.raw({}), s.raw({})),
-  AGA0005: (s) => s.raw({ timestamp: String(TRADING / 1000 - 301) }),
+  AGA0005: (s) => ((s.emulator.conditions.documentedCodes = true), s.raw({ timestamp: String(TRADING / 1000 - 20) })),
   AGA0006: (s) => s.raw({ key: "0000000000000000" }),
   AGA0007: (s) => ((s.emulator.conditions.keyDeleted = true), s.login()),
   AGA0008: (s) => ((s.emulator.conditions.scope = "C"), s.place()),
@@ -101,14 +103,14 @@ const TRIGGERS: Record<ServerErrorCode, (s: Setup) => Promise<unknown>> = {
     const { token } = await s.login();
     await repeat(4, () => s.api.get(token, "/inventory/settlements"));
   },
-  AWA0001: (s) => ((s.emulator.conditions.loginNeedsKey = true), s.emulator.fetch(`${HOST}/User/Login`, { method: "POST", body: "{}" })),
-  AWA0004: (s) => s.raw({ nonce: "a" }),
+  AWA0001: (s) => s.raw({ drop: "vendor" }),
+  AWA0004: (s) => s.raw({ nonce: "a".repeat(64) }),
   AWA0005: (s) => s.raw({ timestamp: "now" }),
   AW00000: (s) => s.read("/trade/orderResultHistory?market=0&queryStarted=2026-13-45&queryEnded=2026-12-22"),
   AW00001: (s) => s.place({}, { acct: "", ip: "203.0.113.7" }),
   AW00002: (s) => s.read(`/inventory/transactions?queryType=0&${days(200)}`),
   AW00003: (s) => s.read(`/trade/orderResultHistory?market=0&${days(200)}`),
-  LOT0513: (s) => s.place({ price: "36.03" }),
+  LOT0513: (s) => ((s.emulator.conditions.checksPrices = true), s.place({ price: "36.03" })),
 };
 
 describe("the emulator's ledger", () => {
@@ -137,7 +139,8 @@ describe("what E.SUN's docs don't say", () => {
   it("refuses an unknown stock, no quantity and a closed session with codes of digits", async () => {
     await expect(setup().place({ stockNo: "9998" })).rejects.toMatchObject(refusal("unknown stock"));
     await expect(setup().place({ quantity: "0" })).rejects.toMatchObject(refusal("no quantity"));
-    await expect(setup(EVENING).place(session("5", "100"))).rejects.toMatchObject(refusal("session closed"));
+    await expect(setup(AFTER_CLOSE).place(session("5", "100"))).rejects.toMatchObject(refusal("session closed"));
+    await expect(setup(EVENING).place(session("5", "100"))).resolves.toBeDefined();
     await expect(setup(EVENING).place()).resolves.toBeDefined();
   });
 
@@ -234,7 +237,7 @@ describe("our client against the emulator", () => {
     emulator.fill(ordNo, 2, 35.9);
     expect(frames).toMatchObject([
       { kind: "ACK", ordNo },
-      { kind: "MAT", ordNo, matQty: "2" },
+      { kind: "MAT", ordNo, matQty: "2000" },
     ]);
     expect((await client.orders())[0]).toMatchObject({ matQtyShare: 2000, avgPrice: 35.9 });
     expect((await client.transactions("0d"))[0]).toMatchObject({ stkNo: "2884", qty: "2000" });
@@ -253,7 +256,12 @@ describe("our client against the emulator", () => {
 
 describe("the survey", () => {
   const REAL = "test/fixtures/esun/survey.json";
+  /** 2884's price limits on the days the real runs took place: their orders' prices come from them */
+  const LIMITS: Record<string, { up: number; down: number }> = { "2026-12-22": { up: 42, down: 34.4 }, "2026-12-23": { up: 41.85, down: 34.25 } };
   const secrets = [ACCOUNT.password, ACCOUNT.apiKey, ACCOUNT.apiSecret, ACCOUNT.account, ACCOUNT.nationalID];
+
+  /** Every field name in an answer's shape; a "?" marks one that only some rows have */
+  const fieldNames = (shape: unknown): string[] => (typeof shape === "object" && shape !== null ? [...new Set(Object.entries(shape).flatMap(([k, v]) => (k === "of" || k === "[]" ? fieldNames(v) : [k.replace("?", ""), ...fieldNames(v)])))].sort() : []);
 
   async function survey(at: number, { emulator = new EsunEmulator(ACCOUNT), keepOne = false } = {}): Promise<SurveyReport> {
     vi.useFakeTimers({ now: at, toFake: ["Date"] });
@@ -299,19 +307,46 @@ describe("the survey", () => {
     expect(r.orders["from before 1"]).toMatchObject({ ordstatus: "2", ordno: "alnum(5)", preordno: "alnum(8)" });
   });
 
+  it("shows the next day's row of a pre-order as E.SUN did", async () => {
+    const [evening, nextDay] = (JSON.parse(readFileSync(REAL, "utf8")) as SurveyReport[]).slice(-2);
+    const emulator = new EsunEmulator(ACCOUNT);
+    emulator.conditions.fillsAtOnce = () => true;
+    await survey(Date.parse(evening!.takenAt), { emulator, keepOne: true });
+    emulator.orders.reverse();
+    emulator.startSession();
+    const r = await survey(Date.parse(nextDay!.takenAt), { emulator });
+    expect(r.orders["from before 1"]).toMatchObject(nextDay!.orders["from before 1"]!);
+  });
+
   it("gives the answers E.SUN's simulation system gave", async () => {
     // Values our report left out as [digits] can be any digits
     const like = (ours: string, real: string) => (real === "[digits]" && /^(\d+|\[digits\])$/.test(ours) ? real : ours);
     const facts = (ours: Record<string, string> = {}, real: Record<string, string>) => Object.fromEntries(Object.keys(real).map((k) => [k, like(ours[k] ?? "absent", real[k]!)]));
     for (const real of JSON.parse(readFileSync(REAL, "utf8")) as SurveyReport[]) {
-      const ours = await survey(Date.parse(real.takenAt));
-      const shared = real.observations.filter((r) => ours.observations.some((o) => o.id === r.id));
+      const emulator = new EsunEmulator(ACCOUNT);
+      Object.assign(emulator.stocks["2884"]!, LIMITS[real.takenAt.slice(0, 10)]);
+      // Which of today's orders filled at once is E.SUN's choice, so it's taken from the report
+      const filled = real.observations.map((o) => real.orders[o.id]).filter((row) => row?.ordstatus === "2").map((row) => row!.matqty !== "0");
+      const filledAny = filled.includes(true);
+      emulator.conditions.fillsAtOnce = () => filled.shift() ?? false;
+      const ours = await survey(Date.parse(real.takenAt), { emulator });
+      expect(filled).toEqual([]);
+      // Two runs disagree on a clock 10 seconds off
+      const shared = real.observations.filter((r) => !/^status, clock [+-]10 s$/.test(r.id) && ours.observations.some((o) => o.id === r.id));
       expect(shared.length).toBeGreaterThan(90);
       const answer = (o: Observation) => ({ status: String(o.status), code: o.code ?? "", message: o.message ?? "", ...o.facts });
       for (const r of shared) expect(facts(answer(ours.observations.find((o) => o.id === r.id)!), answer(r)), r.id).toEqual(answer(r));
-      for (const [id, row] of Object.entries(real.orders)) expect(facts(ours.orders[id], row), id).toEqual(row);
+      for (const id of ["holdings", "fills today", "settlements"]) {
+        const [mine, theirs] = [ours, real].map((r) => fieldNames(r.observations.find((o) => o.id === id)?.shape));
+        // Without fills there's no row to compare
+        if (mine!.length > 2 && theirs!.length > 2) expect(mine, id).toEqual(theirs);
+      }
+      const fillRows = (s: SurveyReport) => (s.observations.find((o) => o.id === "fills today")?.shape as { data?: { matsums?: { "[]": unknown } } } | undefined)?.data?.matsums?.["[]"];
+      if (filledAny && fillRows(real) !== undefined) expect(fillRows(ours)).toBe(fillRows(real));
+      // Orders from before the run are the account's own history
+      for (const [id, row] of Object.entries(real.orders).filter(([k]) => !k.startsWith("from before"))) expect(facts(ours.orders[id], row), id).toEqual(row);
       // The id is what was going on when a message came, which depends on the network
-      const asked = new Set(real.observations.map((o) => o.id));
+      const asked = new Set([...real.observations.map((o) => o.id), "clean up"]);
       const sorted = (s: SurveyReport) => s.stream.filter((m) => asked.has(m.after)).map((m) => m.facts).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
       const heard = sorted(ours);
       expect(heard).toHaveLength(sorted(real).length);

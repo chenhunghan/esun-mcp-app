@@ -125,7 +125,7 @@ sequenceDiagram
 **Between the steps** the key file, the password and the certificate wait in the vault, each sealed. They're never in a page, an address or a cookie.
 
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password.
-- They're deleted in the same call that saves the login, on **Cancel** and **Close settings**, and by an alarm 15 minutes after the last step taken.
+- They're deleted in the same call that saves the login, on **Cancel** and **Close settings**, when the login is removed, and by an alarm 15 minutes after the last step taken.
 - The certificate's password is used once and kept nowhere.
 - Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account. That answer is about the login saved then: once another is saved, the same button tries that one.
 

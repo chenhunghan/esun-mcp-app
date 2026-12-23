@@ -132,6 +132,16 @@ describe("the setup steps", () => {
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
   });
 
+  it("deletes the parts with the login, so a last step on its way doesn't bring one back", async () => {
+    const info = { account: "1", environment: "simulation" as const, entry: "x" };
+    await vault.saveCredentials("login", info);
+    await vault.keepSetupPart("a", "key", "the sealed part", 15 * MIN);
+    await vault.clearCredentials();
+    expect(JSON.stringify([...storage.data])).not.toContain("the sealed part");
+    expect(await vault.finishSetup("a", "login 2", info)).toBeNull();
+    expect([await vault.credentials(), await vault.setupParts("a")]).toEqual([null, null]);
+  });
+
   it("never starts over with steps that were used, also after others, until no page of theirs is left", async () => {
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
     await vault.keepSetupPart("a", "key", "k", 15 * MIN);

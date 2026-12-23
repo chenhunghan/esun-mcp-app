@@ -19,8 +19,10 @@ function memoryKv(): KVNamespace {
     async delete(key: string) {
       data.delete(key);
     },
-    async list({ prefix = "" }: { prefix?: string } = {}) {
-      return { keys: [...data.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true, cacheStatus: null };
+    // One key at a time: the real one may also stop before its limit
+    async list({ prefix = "", cursor = "" }: { prefix?: string; cursor?: string } = {}) {
+      const [name, ...more] = [...data.keys()].filter((k) => k.startsWith(prefix) && k > cursor).sort();
+      return { keys: name ? [{ name }] : [], ...(more.length ? { list_complete: false, cursor: name } : { list_complete: true }), cacheStatus: null };
     },
   } as unknown as KVNamespace;
 }

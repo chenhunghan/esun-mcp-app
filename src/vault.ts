@@ -123,8 +123,10 @@ export class Vault {
     return version;
   }
 
+  /** Deletes the login and the next one's parts: a last step still on its way would bring one back. */
   async clearCredentials(): Promise<void> {
     await this.storage.delete("credentials");
+    await this.storage.delete(SETUP);
     await this.dropForOldKey();
   }
 

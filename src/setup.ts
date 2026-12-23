@@ -593,8 +593,14 @@ function offPage(): Response {
 /** Null on the owner's own computer, where any program that runs as the owner can start the server, and none connects. */
 async function grants(env: Env): Promise<{ id: string; name: string; since: string }[] | null> {
   if (env.OWN_COMPUTER) return null;
-  const { items } = await env.OAUTH_PROVIDER.listUserGrants("owner");
-  return items.map((g) => ({
+  const all: Awaited<ReturnType<Env["OAUTH_PROVIDER"]["listUserGrants"]>>["items"] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.OAUTH_PROVIDER.listUserGrants("owner", { ...(cursor && { cursor }) });
+    all.push(...page.items);
+    ({ cursor } = page);
+  } while (cursor);
+  return all.map((g) => ({
     id: g.id,
     name: String((g.metadata as { client?: unknown } | undefined)?.client ?? "Unknown app"),
     since: new Date(g.createdAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Taipei" }),

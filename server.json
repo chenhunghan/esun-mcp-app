@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chenhunghan/esun-mcp-app",
+  "title": "E.SUN Securities 玉山證券 (unofficial, self-hosted)",
+  "description": "Unofficial: E.SUN Securities (玉山證券). Holdings, quotes, orders you approve. You run it yourself.",
+  "repository": {
+    "url": "https://github.com/chenhunghan/esun-mcp-app",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/chenhunghan/esun-mcp-app#readme",
+  "version": "0.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "esun-mcp-app",
+      "version": "0.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -1,10 +1,12 @@
-# esun-mcp-app
+# esun-mcp-app: an MCP server for E.SUN Securities (玉山證券)
 
 An MCP server for your E.SUN Securities (玉山證券) account, for Claude, ChatGPT, Muse and other agents. You run your own copy, on Cloudflare or [on your own computer](#on-your-own-computer). Ask your assistant about holdings, today's orders, fills, settlements and your bank balance, and let it prepare Taiwan stock limit orders that you approve.
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
 > Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet. The version for your own computer has only been tried against an imitation of E.SUN.
+
+**中文：** 用 Claude、ChatGPT 等 AI 助理查詢你的玉山證券帳戶：庫存、今日委託、成交、交割款和銀行餘額，也能請它準備台股限價單，由你確認後才送出。伺服器由你自己架設，在 Cloudflare 或自己的電腦上執行。非官方專案，與玉山證券、富果無關；交易有風險，每筆委託都由你自己負責。仍在開發中：能在玉山的模擬環境運作，但還沒有實際部署過，也沒有用正式金鑰試過；自己電腦上的版本只用模仿玉山的程式測試過。說明文件是英文。
 
 ## How it works
 
@@ -92,6 +94,20 @@ What differs from Cloudflare:
 - **Forgot the PIN, or done with it?** `npx -y esun-mcp-app reset` deletes the PIN, the E.SUN key and the settings from your computer. Then you can set it up again.
 
 What this protects against and what it doesn't: [SECURITY.md](SECURITY.md).
+
+## Questions and answers
+
+### Is there an MCP server for E.SUN Securities (玉山證券)?
+
+This is one. It's unofficial, and it needs your own key for E.SUN's trading API.
+
+### How do I ask Claude or ChatGPT about my E.SUN account?
+
+Set this server up once, add it to your assistant, and ask *"What do I hold, and how is it doing today?"*. Claude Desktop, Claude Code and Codex can use it [on your own computer](#on-your-own-computer). ChatGPT, Muse, and Claude on the web or your phone need it [on Cloudflare](#deploy).
+
+### Can an AI assistant buy or sell stocks with it?
+
+Not by itself. It prepares a limit order, and nothing is sent to E.SUN until you confirm it. Orders are off until you turn them on: [how that works](#orders-are-always-yours-to-confirm).
 
 ## Development
 

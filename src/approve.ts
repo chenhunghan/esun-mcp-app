@@ -12,7 +12,7 @@ import { asksForCertificate } from "./backend.js";
 import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
 import { SESSIONS, TRADES } from "./esun/rules.js";
-import { ask, escapeHtml, field, page, pinField, TICK, whose } from "./html.js";
+import { ask, escapeHtml, field, page, pinField, takesLong, TICK, whose } from "./html.js";
 import { decline, describeTicket, ticketOutcome, type Outcome, type StockName, type Ticket } from "./orders.js";
 import { pinIsDigits, sameOrigin } from "./pin.js";
 
@@ -128,6 +128,9 @@ ${ask("Details", `${escapeHtml(ticket.description)}.${fees} The market may have 
   });
 }
 
+/** Only for the eyes: a second press is held back in the vault, which takes a ticket once. */
+const SENDS = takesLong("Sending…", "Still waiting for E.SUN. Keep this page open.");
+
 /** What the person types to send an order. */
 interface Secret {
   title: string;
@@ -158,7 +161,7 @@ function secretPage(env: Env, id: string, ticket: Ticket, error?: string): Respo
     ...(error && { error, status: 400 }),
     body: `<p>${escapeHtml(s.purpose)}</p>${warning(ticket)}
 <form method="post" action="${address(id)}"><div class="fields">${secret.field(!!error)}</div>
-<div class="end"><button class="go">${escapeHtml(s.yes)}</button><a class="quiet" href="${address(id)}">Go back</a>${secret.more}</div></form>`,
+<div class="end"><button class="go"${SENDS}>${escapeHtml(s.yes)}</button><a class="quiet" href="${address(id)}">Go back</a>${secret.more}</div></form>`,
   });
 }
 

@@ -147,6 +147,7 @@ describe("the E.SUN login on the owner's own computer", () => {
     expect(await p.see("Own computer: set up", "2 E.SUN password")).toContain("stay on this computer");
     await p.press("Next", { password: PASSWORD });
     expect(await p.see("Own computer: set up", "3 Certificate")).toContain("the password you chose for it. A long one is safer.");
+    expect(p.html).toContain('data-busy="Logging in…"');
     await p.press("Next", { p12: new File(["not DER"], "photo.p12"), "certificate-password": CERTIFICATE });
     expect(await p.see("Own computer: set up", "3 Wrong file")).toContain("isn't a certificate");
     await p.press("Next", { p12: p12(), "certificate-password": "" });

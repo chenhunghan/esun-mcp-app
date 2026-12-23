@@ -38,7 +38,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
     // A deployed server lets an app in only once there's a login, so both get one, removed again below
     for (const owner of [deployed, own]) await owner.saveKey(FAKE_ACCOUNT);
     sides = [
-      { name: "deployed", origin: worker.origin, owner: deployed, app: await connectApp(worker.origin, deployed), emulator: worker.emulator, approve: (url) => deployed.approve(url), tickets: [] },
+      { name: "deployed", origin: worker.origin, owner: deployed, app: await (await connectApp(worker.origin, deployed))(), emulator: worker.emulator, approve: (url) => deployed.approve(url), tickets: [] },
       { name: "local", origin: own.origin, owner: own, app: await computer.assistant(), emulator: computer.emulator, approve: (url) => own.approve(url, PASSWORD), tickets: [] },
     ];
     for (const { owner } of sides) await owner.answer("/setup?at=remove", {});

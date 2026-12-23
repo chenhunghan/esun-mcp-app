@@ -44,8 +44,14 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
 
   it("lets an app in only through the PIN", async () => {
     expect((await fetch(`${worker.origin}/mcp`, { method: "POST" })).status).toBe(401);
-    app = await connectApp(worker.origin, owner);
+    const connect = await connectApp(worker.origin, owner);
+    app = await connect();
     expect((await app.listTools()).tools.map((t) => t.name)).toContain("esun_place_order");
+    // Newer apps say in a header what each request is, and the server checks it
+    const newer = await connect({ versionNegotiation: { mode: "auto" } });
+    expect(newer.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+    expect((await newer.callTool({ name: "esun_order_limits", arguments: {} })).structuredContent).toMatchObject({ money: "practice" });
+    await newer.close();
   });
 
   it("reads the account, still with the one login and sign-in after a restart", async () => {

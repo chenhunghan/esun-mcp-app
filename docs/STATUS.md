@@ -8,6 +8,17 @@ E.SUN issues a production key only after it has accepted a simulated order. The 
 
 Our own client's orders and cancels work: the survey placed 27 simulated orders signed by our code on 2026-12-22, and E.SUN accepted them. An earlier one was refused with `AW00001: Parameter error`, because the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it.
 
+## The version for your own computer
+
+It runs the same code (`src/local/`, [how it works](how-it-works.md#7-on-your-own-computer)). The built command is tested against the emulator on Node 24.0.0 and the current Node, and every answer is compared with the deployed server's. Still open:
+
+- **Never tried against the real E.SUN,** not the simulation either. First try: `npx -y esun-mcp-app setup` with a simulation key, **Test connection**, then an order in trading hours to see the stream.
+- **npm:** the package isn't published yet. As far as we know, trusted publishing can only be set for a package that exists, so the first version is published by hand from a checkout of the release (`npm publish --access public`). Then on npmjs.com: *Settings → Trusted publishing*, repository `chenhunghan/esun-mcp-app`, workflow `release-please.yml`. Later releases publish themselves.
+- **Private vulnerability reporting** has to be turned on in the repository's settings: `SECURITY.md` points there.
+- **Windows and Linux desktops:** CI runs it on Linux. Windows is written for but never tried.
+- **A certificate password that's the same as the login password** is refused at setup, since the login password is kept. The owner has to get the certificate with another password then. How E.SUN lets people change it isn't checked.
+- **A sleeping computer:** the clock is looked at again within a minute after it wakes. Only tested with a stopped and restarted process.
+
 ## Emulator
 
 `test/emulator/` imitates E.SUN's simulation server. It answers with every server error code E.SUN documents and keeps orders, fills, holdings and the stream; E.SUN's own SDK works against it. `test/fixtures/esun/survey.json` holds what the real simulation answered in four runs (codes and shapes, no account data): 2026-12-22 at 14:58, 15:29 and 15:37 Taiwan time, and 2026-12-23 at 12:00, in trading hours. The emulator tests compare every answer, order row and stream message with them, and the field names of holdings, fills and settlements.
@@ -25,7 +36,7 @@ What the real runs taught us, beyond E.SUN's docs:
 - **The stream sends `ErrMsg: null` for pre-orders and `BsFlag: null` for emerging-board orders.** Our client dropped those messages until this was fixed.
 - **`/util/machineTime` answers anyone,** so the first run's header, clock, nonce and token cases, which used it, showed nothing. The survey now asks `/user/TradeStatus`.
 
-`test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too.
+`test/e2e/` runs the whole server, as wrangler bundles it, in Cloudflare's local runtime against the emulator: setup, an app's sign-in, reads, a restart, an order approved with the PIN, a fill from the stream, a reconnect, a price change, a cancel, a quote, and replacing and removing the key. It runs with `npm test`, so in CI too. `test/local/` does the same with the command for your own computer.
 
 What's still a guess is marked `assumed` in `behaviours.ts`. The surveys left these open:
 

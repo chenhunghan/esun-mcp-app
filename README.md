@@ -1,14 +1,15 @@
 # esun-mcp-app
 
-A remote MCP server for your E.SUN Securities (玉山證券) account, for Claude, ChatGPT, Muse and other agents. You run your own copy on Cloudflare. Ask your assistant about holdings, today's orders, fills, settlements and your bank balance, and let it prepare Taiwan stock limit orders that you approve.
+An MCP server for your E.SUN Securities (玉山證券) account, for Claude, ChatGPT, Muse and other agents. You run your own copy, on Cloudflare or [on your own computer](#on-your-own-computer). Ask your assistant about holdings, today's orders, fills, settlements and your bank balance, and let it prepare Taiwan stock limit orders that you approve.
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
-> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet.
+> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet. The version for your own computer has only been tried against an imitation of E.SUN, and comes to npm with the first release.
 
 ## How it works
 
 - A Cloudflare Worker serves MCP at `https://<your-worker>/mcp`, behind OAuth: connecting an assistant asks for your PIN.
+- On your own computer the same code runs without Cloudflare and OAuth: your assistant starts it.
 - It speaks E.SUN's trading API directly, in TypeScript, the way E.SUN's official SDK 2.2.0 does (same requests, same signatures). No container, no Python, no native code.
 - One Durable Object keeps the E.SUN login, so every assistant shares one session within E.SUN's login limits. Another keeps your key sealed (AES-GCM), the order limits and the approvals.
 - Nothing is logged: not requests, not tool arguments, not answers.
@@ -19,7 +20,7 @@ Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.m
 
 - Orders are off until you turn them on in Setup.
 - Limit orders only. Daily limit, per-order limit and actions per hour, which you set.
-- Your assistant only prepares an order. It runs after you confirm it: on this server's approval page with your PIN (every app), or, if you choose, in the chat for apps that can ask.
+- Your assistant only prepares an order. It runs after you confirm it: on this server's approval page with your PIN (every app), or, if you choose, in the chat for apps that can ask. On your own computer it's always the page, with your certificate's password.
 - An order is sent at most once and never retried. If E.SUN's answer is lost, the server says so and asks you to check today's orders before trying again.
 
 ## Deploy
@@ -46,11 +47,49 @@ In the Cloudflare dashboard, open your Worker → **Settings** → **Variables a
 
 ### E.SUN's IP allowlist
 
-E.SUN binds each API key to the IP addresses you register. A Cloudflare Worker doesn't have a fixed outgoing address, so the key needs an allowlist that admits Cloudflare (E.SUN currently allows `0.0.0.0/0` for testing). Production use with a narrow allowlist needs a fixed-IP route, which isn't built yet.
+E.SUN binds each API key to the IP addresses you register. A Cloudflare Worker doesn't have a fixed outgoing address, so the key needs an allowlist that admits Cloudflare (E.SUN currently allows `0.0.0.0/0` for testing). Production use with a narrow allowlist needs a fixed-IP route, which isn't built yet. On your own computer you can use a narrow allowlist.
 
 ### Cloudflare plan
 
 Everything used (Workers, SQLite Durable Objects, KV) is on the free plan. The free plan limits CPU time to 10 ms per request; reading the certificate at setup takes about 2 ms, and signing an order is native WebCrypto. The Workers Paid plan ($5/month) removes that worry if you hit it.
+
+## On your own computer
+
+For assistants that run on your computer, such as Claude Desktop, Claude Code and Codex. The tools and answers are the same as on Cloudflare. You need [Node.js](https://nodejs.org) 24 or newer and an E.SUN API key, but no Cloudflare or GitHub account.
+
+1. Add it to your assistant:
+   - **Claude Desktop:** *Settings → Developer → Edit Config*, add this, and start Claude again:
+
+     ```json
+     {
+       "mcpServers": {
+         "esun": { "command": "npx", "args": ["-y", "esun-mcp-app"] }
+       }
+     }
+     ```
+   - **Claude Code:** `claude mcp add --scope user esun -- npx -y esun-mcp-app`
+   - **Codex:** `codex mcp add esun -- npx -y esun-mcp-app`
+   - **Any other app:** a local MCP server with the command `npx -y esun-mcp-app`
+2. Run `npx -y esun-mcp-app setup` in a terminal. A page opens in your browser. Choose a PIN of at least 6 characters, then upload `config.ini` and your certificate (`.p12`) with both passwords.
+3. On E.SUN's API key page, put your home's internet address on the key's IP allowlist.
+4. If you want your assistant to prepare orders, turn them on on the same page and set your limits.
+
+To look around first without a key, use `ESUN_DEMO=1 npx -y esun-mcp-app setup`, and give your assistant's command the same variable. It shows a made-up account, kept apart from the real one.
+
+What differs from Cloudflare:
+
+- **You approve each order with your certificate's password,** not the PIN. It opens the key that signs orders, for that one order. It's never saved, so the files on your computer alone can't send an order. It must not be the same as your login password, your PIN or your ID number. A long one is better: someone who copies the files could try passwords.
+- **Keep the `.p12` somewhere else,** or delete it after uploading. With its password it can sign orders.
+- **It works while your computer is on and awake.** Orders already at E.SUN stay there when it's off. When you ask again, today's orders are read from E.SUN.
+- **After an order it runs on by itself while that order can still change that day,** also when you close your assistant, to record what's filled. Otherwise it ends 15 minutes after its last use.
+- **Its pages open only on that computer,** so you can't approve an order from your phone.
+- **E.SUN answers "Invalid IP" (`AGA0002`)** when your internet address isn't on the key's allowlist. Home addresses change now and then, and are different on another network or a VPN. Add the new one on E.SUN's page.
+- **E.SUN answers "Invalid Timestamp" (`AWA0005`)** when your computer's clock is off by more than a few seconds. Let the computer set its time by itself.
+- **Limits count for each copy.** If you also run one on Cloudflare, it has its own daily limit.
+- **It updates itself.** `npx` gets the newest version when your assistant starts it. That version takes over once every assistant that uses it has been closed.
+- **Forgot the PIN, or done with it?** `npx -y esun-mcp-app reset` deletes the PIN, the E.SUN key and the settings from your computer. Then you can set it up again.
+
+What this protects against and what it doesn't: [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -59,6 +98,7 @@ npm install
 cp .dev.vars.example .dev.vars   # set OWNER_PIN
 npm run dev                      # ESUN_DEMO=1 in .dev.vars serves made-up data
 npm run check && npm run lint && npm test
+npm run build:local              # the command for your own computer: node dist/local/index.js
 ```
 
 ## License

@@ -17,6 +17,8 @@ flowchart LR
   T -- "WebSocket" --> E
 ```
 
+On your own computer the same code runs without Cloudflare: [section 7](#7-on-your-own-computer) says what's different there.
+
 Every request goes through the Worker. The Worker keeps no state between requests. State lives in three Durable Objects, one instance of each (named `owner`):
 - `EsunVault`: sealed credentials, settings, limits, order tickets and events.
 - `EsunSession`: the E.SUN login.
@@ -316,6 +318,63 @@ sequenceDiagram
 - **When the key is replaced,** orders read with the old one aren't recorded. The last copy stays only if the new key is for the same account and environment.
 - **Checks that race:** a check records only against the copy it compared with. If another check recorded first, it compares again. The copy never goes back, so an answer that arrives late can't report the same shares twice.
 
+## 7. On your own computer
+
+`npx -y esun-mcp-app` runs the same classes, pages and tools in one process on your computer. `src/local/` replaces only what Cloudflare provides.
+
+```mermaid
+flowchart LR
+  A[Assistant] -- "stdio" --> C[the command<br/>one for each assistant]
+  C -- "socket in the data folder" --> D[the server<br/>one process]
+  B[Your browser] -- "http://127.0.0.1" --> D
+  D --> Q[(data.sqlite<br/>EsunVault, EsunSession,<br/>EsunStream)]
+  D -- "HTTPS, WebSocket" --> E[E.SUN and Fugle]
+```
+
+- **One server for all assistants.** The first command starts it, and the others connect to it. The data file is locked, so there can't be two. It holds the login, the limits and the order stream, like the Durable Objects.
+- **No OAuth.** Only a program that runs as you can start the command or open its socket.
+- **When it ends:** 15 minutes after the last assistant left and the last page was opened. It stays longer while an alarm of the order stream is set for today: then orders sent today can still change, and their fills are recorded as on Cloudflare. An alarm for a later day is kept, and rings when the server next runs. It never ends while a page is being answered, since that may be an order on its way.
+- **A newer version** takes over when no assistant uses the running one.
+- **What a step stores is kept whole or not at all,** and is on the disk before anyone hears about it. So an order that was marked as being sent stays marked after a crash or a power cut, and can't be sent again.
+- **Requests to E.SUN go out exactly once.** Node's own `fetch` sends a request again after an HTTP 421, and E.SUN makes a second order of the same bytes.
+
+### Approving with the certificate's password
+
+The files on a computer are within reach of every program that runs there. So the key that signs orders is saved only locked, and approving takes the certificate's password instead of the PIN.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant P as /setup and /approve
+  participant V as EsunVault
+  participant S as EsunSession
+  participant E as E.SUN API
+
+  You->>P: setup: config.ini, .p12, both passwords
+  P->>P: refuse a certificate password that's also kept<br/>(login password, PIN, account or ID number)
+  P->>P: lock the signing key: PBKDF2-SHA-256,<br/>600,000 rounds, then AES-GCM
+  P->>V: store the locked key, sealed like the rest
+  Note over P: the password, the .p12 and the open key are gone
+
+  You->>P: /approve/TICKET: the certificate's password
+  P->>V: read the locked key and its version, count a try
+  alt it doesn't open
+    P-->>You: "Nothing was sent". The order still waits, nothing is booked
+  else it opens
+    P->>V: take the try back
+    P->>V: take the ticket + book the amount
+    P->>S: call("placeOrder", order, key version, the open key)
+    S->>S: is that version still in use? if not, refuse
+    S->>E: signed order, as in 4b
+    Note over P,S: the open key is forgotten
+  end
+```
+
+- **Wrong passwords** have the same limits as wrong PINs, and count toward the same 20 a day. They have their own 5 in 15 minutes, so `/setup` still opens.
+- **Confirming in the chat** isn't offered, and a saved setting that says so is read as the page.
+- **In demo mode** there's no certificate, so the page asks for the PIN.
+
 ## Model-checked
 
 `npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
@@ -326,6 +385,7 @@ sequenceDiagram
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
 - **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown.
+- **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Before a right password nothing is taken or booked, the order is sent at most once, and it's signed with the key of the account the person was shown.
 - **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
@@ -333,7 +393,8 @@ sequenceDiagram
 
 ## What's not verified yet
 
-Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one, and the whole server runs against it in Cloudflare's local runtime (`test/e2e/`). Not known yet:
+Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one, and the whole server runs against it in Cloudflare's local runtime (`test/e2e/`), as does the command for your own computer (`test/local/`). Not known yet:
+- whether E.SUN takes the requests and the stream from the command for your own computer as it took those of the probe and the survey. They send the same headers, but with Node's `https` and `ws` instead of `fetch` and `WebSocket`;
 - how long a login token lasts, and how an expired one is refused;
 - how orders behave in trading hours: price changes, partial cancels and fills;
 - where production differs from the simulation. The simulation doesn't check the IP inside signed orders, for example.

@@ -196,6 +196,16 @@ export class Person {
     return this.go(this.form(button, fields));
   }
 
+  /** The number of the setup steps this page is one of */
+  get steps(): string {
+    return new URL(this.address, ORIGIN).searchParams.get("steps")!;
+  }
+
+  /** Another page of the same steps, as with the back button. */
+  step(at: string): Promise<this> {
+    return this.open(`/setup?at=${at}&steps=${this.steps}`);
+  }
+
   /** Where a link on the page goes. */
   link(text: string): string {
     for (const [, href, inside] of this.html.matchAll(/<a [^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {

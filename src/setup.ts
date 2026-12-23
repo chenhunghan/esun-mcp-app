@@ -138,6 +138,8 @@ async function newSteps(env: Env, page: string, answer: KeyFile): Promise<string
   return (await sealer(env).sign(JSON.stringify(["steps", page, answer]))).split(".")[1]!;
 }
 
+/** Where a step is. It names the steps, so that no window goes on with those of another. */
+const stepAt = (s: { id: string }, step: string) => `${step}&steps=${s.id}`;
 const idField = (id: string) => `<input type="hidden" name="steps" value="${id}">`;
 
 function keyPage(error?: string): Response {
@@ -185,7 +187,7 @@ function passwordPage(env: Env, s: Steps, error?: string, wrong: "account" | "pa
     ...(error && { error }),
     body: `<p>${account ? "Your brokerage account, as in E.SUN's own app." : `For account ${escapeHtml(maskAccount(s.key.account))}.`}</p>${form(
       "password",
-      "password",
+      stepAt(s, "password"),
       `${idField(s.id)}<div class="fields">${account || whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error && wrong === "password" })}</div>${end(
         "Next",
         ask(
@@ -210,7 +212,7 @@ function certificatePage(env: Env, s: Steps, error?: string, wrong: "file" | "pa
     ...(error && { error }),
     body: `${error ? "" : `<p>The file from E.SUN that ends in .p12${both ? ", and the password you chose for it. A long one is safer" : ""}.</p>`}${form(
       "certificate",
-      "certificate",
+      stepAt(s, "certificate"),
       `${idField(s.id)}<div class="fields">${field({ name: "p12", label: "Certificate", type: "file", autocomplete: "off", wrong: !!error && wrong === "file", attributes: `accept=".p12,.pfx,application/x-pkcs12"` })}${
         both ? certificatePasswordField("Its password", !!error && wrong === "password") : ""
       }</div>${end(
@@ -234,7 +236,7 @@ function certificatePasswordPage(s: Steps, error?: string): Response {
     ...(error && { error }),
     body: `<p>You chose it when you applied for the certificate.</p>${form(
       "certificate-password",
-      "certificate-password",
+      stepAt(s, "certificate-password"),
       `${idField(s.id)}<div class="fields">${certificatePasswordField("Password", !!error)}</div>${end(
         "Next",
         ask("Is it kept?", "No. It opens your certificate once, here, and is then forgotten."),
@@ -244,13 +246,14 @@ function certificatePasswordPage(s: Steps, error?: string): Response {
 }
 
 /** The page of the step asked for, or of the first one still missing. */
-async function stepPage(env: Env, at: "password" | "certificate" | "certificate-password"): Promise<Response> {
-  const s = await stepsOf(env, await vaultOf(env).setupId());
-  if (!s || s === "used") return goTo("key");
+async function stepPage(env: Env, at: "password" | "certificate" | "certificate-password", id: string | null): Promise<Response> {
+  const s = await stepsOf(env, id);
+  if (!s) return startAgain();
+  if (s === "used") return goTo("key");
   if (at === "password") return passwordPage(env, s);
-  if (!s.password) return goTo("password");
+  if (!s.password) return goTo(stepAt(s, "password"));
   if (at === "certificate") return certificatePage(env, s);
-  return s.certificate ? certificatePasswordPage(s) : goTo("certificate");
+  return s.certificate ? certificatePasswordPage(s) : goTo(stepAt(s, "certificate"));
 }
 
 function startAgain(): Response {
@@ -275,8 +278,8 @@ async function takeKey(env: Env, data: FormData): Promise<Response> {
   } catch {
     return keyPage(`That isn't a key file from E.SUN. Choose the one whose name starts with "config".`);
   }
-  if (!(await keep(env, await newSteps(env, String(data.get("page")), key), "key", key))) return keyPage("Something went wrong. Choose the file again.");
-  return goTo("password");
+  const id = await newSteps(env, String(data.get("page")), key);
+  return (await keep(env, id, "key", key)) ? goTo(stepAt({ id }, "password")) : keyPage("Something went wrong. Choose the file again.");
 }
 
 async function takeStep(env: Env, connect: Connect, action: "password" | "certificate" | "certificate-password", data: FormData): Promise<Response> {
@@ -290,7 +293,7 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
     const account = s.asksAccount ? readAccount(String(data.get("account") ?? "")) : s.key.account;
     if (!account) return passwordPage(env, s, "That isn't an account number. Type its digits, and your password again.", "account");
     if (!password) return passwordPage(env, s, "Type your password.");
-    return (await keep(env, s.id, "password", { account, password })) ? goTo("certificate") : startAgain();
+    return (await keep(env, s.id, "password", { account, password })) ? goTo(stepAt(s, "certificate")) : startAgain();
   }
   let { certificate } = s;
   if (action === "certificate") {
@@ -298,11 +301,11 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
     // A .p12 is DER, which starts with a SEQUENCE
     if (file?.[0] !== 0x30) return certificatePage(env, s, "That isn't a certificate. Choose the file that ends in .p12.");
     certificate = toBase64(file);
-    if (!env.OWN_COMPUTER) return (await keep(env, s.id, "certificate", certificate)) ? goTo("certificate-password") : startAgain();
+    if (!env.OWN_COMPUTER) return (await keep(env, s.id, "certificate", certificate)) ? goTo(stepAt(s, "certificate-password")) : startAgain();
   }
 
-  if (!s.password) return goTo("password");
-  if (!certificate) return goTo("certificate");
+  if (!s.password) return goTo(stepAt(s, "password"));
+  if (!certificate) return goTo(stepAt(s, "certificate"));
   const password = String(data.get("certificate-password") ?? "");
   if (env.OWN_COMPUTER && !password) return certificatePage(env, s, "Type the certificate's password. Choose the file again too.", "password");
   let cert: DecodedCertificate;
@@ -329,7 +332,7 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
   const now = await stepsOf(env, s.id);
   if (now === "used") return done(env, connect, s.id, await savedVersion(env), "check");
   // Something was typed again meanwhile, and that counts
-  return now ? goTo("certificate-password") : startAgain();
+  return now ? goTo(stepAt(s, "certificate-password")) : startAgain();
 }
 
 /** Whether what the server keeps gives away the certificate's password: then the saved files alone could send orders. */
@@ -674,7 +677,7 @@ async function pageAt(request: Request, env: Env, deployed?: Deployed): Promise<
     case "password":
     case "certificate":
     case "certificate-password":
-      return stepPage(env, at);
+      return stepPage(env, at, q.get("steps"));
     case "new-password": {
       const saved = await vaultOf(env).credentials();
       return saved ? newPasswordPage(saved) : goTo("key");

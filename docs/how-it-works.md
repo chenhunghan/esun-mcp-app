@@ -124,7 +124,7 @@ sequenceDiagram
 
 **Between the steps** the key file, the password and the certificate wait in the vault, each sealed. They're never in a page, an address or a cookie.
 
-- They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password.
+- They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password. The address of a step names its set too.
 - They're deleted in the same call that saves or removes a login, also one from another window, on **Cancel** and **Close settings**, and by an alarm 15 minutes after the last step taken.
 - The certificate's password is used once and kept nowhere.
 - Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account. That answer is only about the login the button was for. A button on a page that was open when another login was saved tries nothing and says that the login has changed.
@@ -183,7 +183,7 @@ sequenceDiagram
   - Each request is signed with the key its token belongs to, also when the owner replaces the key while it runs.
   - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
   - The server allows itself at most 8 logins a minute and 200 a day.
-  - A login E.SUN refused isn't tried again with the same key and password, since wrong tries could lock the account. That's kept in the object's storage until a login works or another key or password is saved. Until then every call gets `LOGIN_REFUSED`, with what E.SUN said and where the owner can fix it. An address that isn't on the key's list (`AGA0002`), a problem with the request itself, too many requests and an outage don't count, so the next call tries again. Only `AGA0000` is documented as a wrong password. Codes nobody has seen, and a 401 with an empty body, count as a refusal to be careful. Any other 401 comes from something in front of E.SUN and is tried again.
+  - A login E.SUN refused isn't tried again with the same key and password, since wrong tries could lock the account. That's kept in the object's storage until a login works or another key or password is saved. Until then every call gets `LOGIN_REFUSED`, with what E.SUN said and where the owner can fix it. A call that read the key before another was saved doesn't log in with the old one any more. An address that isn't on the key's list (`AGA0002`), a problem with the request itself, too many requests and an outage don't count, so the next call tries again. Only `AGA0000` is documented as a wrong password. Codes nobody has seen, and a 401 with an empty body, count as a refusal to be careful. Any other 401 comes from something in front of E.SUN and is tried again.
   - The login survives the object being evicted.
 - **The signature on every request except login:**
   - `hex(HMAC-SHA256(apiSecret, apiKey + timestamp + nonce + path + body))`.

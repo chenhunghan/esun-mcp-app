@@ -154,7 +154,7 @@ describe("the E.SUN login on the owner's own computer", () => {
     await p.press("Next", { p12: p12(), "certificate-password": "nope" });
     expect(await p.see("Own computer: set up", "3 Wrong password")).toContain("That password isn't right.");
     // Nothing of the certificate waits in the server between two tries
-    expect(Object.keys((await c.owner.setupParts((await c.owner.setupId())!)) as object).sort()).toEqual(["key", "password"]);
+    expect(Object.keys((await c.owner.setupParts(p.steps)) as object).sort()).toEqual(["key", "password"]);
 
     await p.press("Next", { p12: p12(), "certificate-password": CERTIFICATE });
     expect(await p.see("Own computer: set up", "4 Done")).toContain("Done. Your assistant can see your holdings. It can't buy or sell anything.");

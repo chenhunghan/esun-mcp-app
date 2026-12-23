@@ -5,7 +5,8 @@
 // in. Two reads hold the same token when E.SUN stops taking it, and the owner
 // saves a new key, which logs in with it. E.SUN may refuse any login: that key's
 // isn't tried again, except once by the owner, who asks about the key they saw:
-// another may be saved and refused before the question arrives.
+// another may be saved and refused before the question arrives. One more read
+// stops between reading the key and using it, for as long as the rest takes.
 
 type Reader = "a" | "b";
 type Session = { token: number; version: number };
@@ -15,6 +16,8 @@ const idle: Read = { phase: "idle", login: 0, token: 0 };
 
 let savedVersion = 1;
 let loadedVersion = 1;
+// The newest key any call has read
+let newest = 1;
 let session: Session | null = { token: 1, version: 1 };
 // The sealed copy in the object's storage, read back after a restart
 let stored: Session | null = { token: 1, version: 1 };
@@ -38,8 +41,12 @@ let triedUnasked = false;
 let askedAgain = false;
 // The key version the owner's question is about while it's on its way, 0 for none
 let asking = 0;
+// The key version the slow read holds, 0 before and after
+let held = 0;
+let slowReadCame = false;
 
 const credentials = () => {
+  newest = savedVersion;
   if (loadedVersion !== savedVersion) {
     loadedVersion = savedVersion;
     session = null;
@@ -48,9 +55,9 @@ const credentials = () => {
 };
 
 // One step here as in the object, which keeps a restored session only if no
-// other call set or dropped one while it waited
+// other call set or dropped one while it waited, and only of the loaded key
 const restore = (version: number) => {
-  if (session === null && stored !== null && stored.version === version) session = stored;
+  if (session === null && loadedVersion === version && stored !== null && stored.version === version) session = stored;
 };
 
 const drop = () => {
@@ -64,6 +71,7 @@ const joinable = (version: number) => inFlight.some((l) => l.id === loggingIn &&
 const startLogin = (version: number, again = 0) => {
   if (joinable(version)) return loggingIn;
   if (refusedVersion === version && again !== version) return null;
+  if (version < newest) return null;
   if (lastAnswer[version] === "refused" && again !== version) triedUnasked = true;
   lastLogin += 1;
   inFlight = [...inFlight, { id: lastLogin, version }];
@@ -154,6 +162,24 @@ export const loginRefused = (i: 0 | 1 | 2) => {
   if (loggingIn === done.id) loggingIn = 0;
   for (const r of ["a", "b"] as const) if (read[r].login === done.id) read = { ...read, [r]: { phase: "failed", login: 0, token: 0 } };
   if (reconfigure.phase === "waiting" && reconfigure.login === done.id) reconfigure = { ...reconfigure, phase: "refused" };
+};
+
+export const slowReadReadsKey = () => {
+  if (slowReadCame) return;
+  slowReadCame = true;
+  newest = savedVersion;
+  held = savedVersion;
+};
+
+export const slowReadGoesOn = () => {
+  if (held === 0) return;
+  if (loadedVersion < held) {
+    loadedVersion = held;
+    session = null;
+  }
+  restore(held);
+  if (session === null || session.version !== held) startLogin(held);
+  held = 0;
 };
 
 export const ownerAsksAgain = () => {

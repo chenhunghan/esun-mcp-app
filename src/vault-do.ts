@@ -50,9 +50,6 @@ export class EsunVault extends DurableObject<Env> {
   setupParts(id: string) {
     return this.vault.setupParts(id);
   }
-  setupId() {
-    return this.vault.setupId();
-  }
   finishSetup(id: string, parts: SetupParts, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
     return this.vault.finishSetup(id, parts, sealed, info);
   }

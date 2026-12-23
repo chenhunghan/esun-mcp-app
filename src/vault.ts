@@ -194,12 +194,6 @@ export class Vault {
     return Object.fromEntries(Object.entries(used).filter(([, until]) => until > this.now()));
   }
 
-  /** The steps the owner is in the middle of. */
-  async setupId(): Promise<string | null> {
-    const s = await this.storage.get<SetupSteps>(SETUP);
-    return s && s.until > this.now() ? s.id : null;
-  }
-
   /**
    * The last step, all at once: saves the key made of these parts and deletes
    * them. Null when they're used or gone, so a double press saves and logs in

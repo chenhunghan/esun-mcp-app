@@ -45,7 +45,7 @@ export class Browser {
     const { steps } = hiddenIn(html) as { steps: string };
     await this.submit("/setup?at=password", { action: "password", steps, password: account.password });
     const secret = { "certificate-password": certPassword };
-    const both = (await this.open("/setup?at=certificate")).html.includes('name="certificate-password"');
+    const both = (await this.open(`/setup?at=certificate&steps=${steps}`)).html.includes('name="certificate-password"');
     const page = await this.submit("/setup?at=certificate", { action: "certificate", steps, p12: new File([readFileSync(`${FIXTURES}/legacy.p12`)], "cert.p12"), ...(both && secret) });
     return both ? page : this.submit("/setup?at=certificate-password", { action: "certificate-password", steps, ...secret });
   }

@@ -270,7 +270,6 @@ describe("the E.SUN login, a step at a time", () => {
     const kept = JSON.stringify([p.seen, ...[...env.vaults.values()].map((v) => [...(v as unknown as { storage: { data: Map<string, unknown> } }).storage.data])]);
     for (const secret of [PASSWORD, CERT_PASSWORD, SECRET, "the-api-key"]) expect(kept).not.toContain(secret);
     // And the steps' copies are gone
-    expect(await owner.setupId()).toBeNull();
     expect(kept).not.toContain('"parts"');
   });
 
@@ -295,7 +294,7 @@ describe("the E.SUN login, a step at a time", () => {
     const p = await signedIn(server);
     await p.press("Next", { ini: ini({ account: "<your account>" }) });
     await p.press("Next", { account: "11110000001", password: "for account 1111" });
-    expect((await p.open("/setup?at=password")).text).toContain("Account number");
+    expect((await p.step("password")).text).toContain("Account number");
     await p.press("Next", { account: "22220000002", password: PASSWORD });
     await p.press("Next", { p12: p12() });
     await p.press("Next", { "certificate-password": CERT_PASSWORD });
@@ -311,17 +310,17 @@ describe("the E.SUN login, a step at a time", () => {
     const again = chosen.clone() as Request;
     await p.go(chosen);
     await p.go(again);
-    expect(p.address).toBe("/setup?at=password");
+    expect(p.address).toMatch(/^\/setup\?at=password&steps=/);
     const typed = p.form("Next", { password: PASSWORD });
     const twice = typed.clone() as Request;
     await Promise.all([p.go(typed), p.copy().go(twice)]);
-    await p.open("/setup?at=certificate");
+    await p.step("certificate");
     await p.press("Next", { p12: p12() });
 
     // Back to the password, another one, and on again: the certificate is still there
-    await p.open("/setup?at=password");
+    await p.step("password");
     await p.press("Next", { password: "a-better-one" });
-    await p.open("/setup?at=certificate-password");
+    await p.step("certificate-password");
     const last = p.form("Next", { "certificate-password": CERT_PASSWORD });
     const lastAgain = last.clone() as Request;
     const muchLater = last.clone() as Request;
@@ -337,7 +336,7 @@ describe("the E.SUN login, a step at a time", () => {
     expect((await openCredentials(env, first!.sealed)).password).toBe("a-better-one");
 
     // Back after the end finds no files: it starts with the key file
-    await p.open("/setup?at=certificate-password");
+    await p.step("certificate-password");
     expect(p.text).toContain("Choose your key file");
   });
 
@@ -390,7 +389,7 @@ describe("the E.SUN login, a step at a time", () => {
     now += 16 * 60_000;
     await two.press("Next", { p12: p12() });
     expect(two.text).toContain("Let's start again");
-    expect(await server.owner.setupId()).toBeNull();
+    expect(await server.owner.setupParts(two.steps)).toBeNull();
     expect(await server.owner.credentials()).toBeNull();
   });
 
@@ -403,11 +402,11 @@ describe("the E.SUN login, a step at a time", () => {
     await again.copy().press("Next", { ini: ini({ account: "11110000001" }) });
     await p.press("Next", { password: "for account 1111" });
     expect(p.text).toContain("certificate");
-    await p.open("/setup?at=password");
+    await p.step("password");
     await again.press("Next", { ini: ini({ account: "22220000002" }) });
     await p.press("Next", { password: "for account 1111" });
     expect(p.text).toContain("Let's start again");
-    expect(Object.keys((await server.owner.setupParts((await server.owner.setupId())!))!)).toEqual(["key"]);
+    expect(Object.keys((await server.owner.setupParts(again.steps))!)).toEqual(["key"]);
 
     // Finished steps don't start over from their first page
     await again.press("Next", { password: PASSWORD });
@@ -422,10 +421,10 @@ describe("the E.SUN login, a step at a time", () => {
     expect(first.text).toContain("Done.");
     await p.go(late);
     expect(p.text).toContain("Choose the file again.");
-    expect(await server.owner.setupId()).toBeNull();
+    expect(await server.owner.setupParts(first.steps)).toBe("used");
     // But the same file on a new page does
     await p.press("Next", { ini: ini() });
-    expect(p.address).toBe("/setup?at=password");
+    expect(p.address).toMatch(/^\/setup\?at=password&steps=/);
   });
 
   it("saves what was typed last, not what the last step started with", async () => {
@@ -434,9 +433,9 @@ describe("the E.SUN login, a step at a time", () => {
     const p = await signedIn(server);
     await p.press("Next", { ini: ini() });
     await p.press("Next", { password: PASSWORD });
-    const id = (await owner.setupId())!;
+    const id = p.steps;
     const { password } = (await owner.setupParts(id)) as SetupParts;
-    await p.open("/setup?at=password");
+    await p.step("password");
     await p.press("Next", { password: "mistyped" });
     await p.press("Next", { p12: p12() });
     const vault = env.vaults.get("owner")!;
@@ -453,13 +452,26 @@ describe("the E.SUN login, a step at a time", () => {
     expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe(PASSWORD);
   });
 
+  it("shows no step of a setup that another window began", async () => {
+    const server = testServer();
+    const one = await signedIn(server);
+    const two = one.copy();
+    await one.press("Next", { ini: ini({ account: "<your account>" }) });
+    await two.press("Next", { ini: ini({ host: "esuntradingapi.esunsec.com.tw", account: "<your account>" }) });
+    await one.open(one.address);
+    expect(one.text).toContain("Let's start again");
+    expect((await two.open(two.address)).text).toContain("Real money");
+    expect((await two.open("/setup?at=password")).text).toContain("Let's start again");
+  });
+
   it("drops the files on Cancel", async () => {
     const server = testServer();
     const p = await signedIn(server);
     await p.press("Next", { ini: ini() });
+    const { steps } = p;
     await p.press("Cancel");
     expect(p.text).toContain("Settings");
-    expect(await server.owner.setupId()).toBeNull();
+    expect(await server.owner.setupParts(steps)).toBeNull();
   });
 
   it("says why E.SUN refuses the login, and asks only for what's wrong", async () => {

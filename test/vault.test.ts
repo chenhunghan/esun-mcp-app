@@ -111,7 +111,6 @@ describe("the setup steps", () => {
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
     expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBe(now + 15 * MIN);
     await vault.keepSetupPart("a", "password", "p", 15 * MIN);
-    expect(await vault.setupId()).toBe("a");
     expect(await vault.setupParts("a")).toEqual({ key: "k", password: "p" });
     await vault.keepSetupPart("b", "key", "k2", 15 * MIN);
     expect(await vault.setupParts("a")).toBeNull();
@@ -127,7 +126,7 @@ describe("the setup steps", () => {
     // Pressed twice: one saves, the other learns that it's done
     expect([await finish("a", "login", info), await finish("a", "login", info)]).toEqual([1, null]);
     expect((await vault.credentials())!.version).toBe(1);
-    expect([await vault.setupParts("a"), await vault.setupId()]).toEqual(["used", null]);
+    expect(await vault.setupParts("a")).toBe("used");
     expect(JSON.stringify([...storage.data])).not.toContain("the sealed file");
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
     await vault.dropSetup();
@@ -135,7 +134,7 @@ describe("the setup steps", () => {
 
     await vault.keepSetupPart("a", "key", "k", 15 * MIN);
     now += 15 * MIN;
-    expect([await vault.setupParts("a"), await vault.setupId()]).toEqual([null, null]);
+    expect(await vault.setupParts("a")).toBeNull();
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
   });
 

@@ -1,9 +1,10 @@
 // One request of the session object, restated because the object needs the
 // Workers runtime. It reads the saved key, opens it, and logs in unless
-// there's a login for that key. Each await on the vault or E.SUN is its own
-// step, and the owner may save a new key or remove it between any two, or
-// another call may log in with the key saved by then. A market-data token is
-// asked for with the same login.
+// there's a login for that key, or fails when another call has read a newer
+// key by then. Each await on the vault or E.SUN is its own step, and the owner
+// may save a new key or remove it between any two, or another call may log in
+// with the key saved by then. A market-data token is asked for with the same
+// login.
 type Key = 1 | 2;
 type Phase = "idle" | "opening" | "hasKey" | "loggingIn" | "sealingLogin" | "ready" | "sent" | "sealingMarketToken" | "done" | "failed";
 
@@ -11,6 +12,8 @@ let saved: Key | 0 = 1;
 let newKeySaved = false;
 let removals = 0;
 let loaded: Key | 0 = 0;
+// The newest key any call has read
+let newest: Key | 0 = 0;
 let session: { id: number; key: Key } | null = null;
 let logins = 0;
 let storedLogin: Key | 0 = 0;
@@ -49,6 +52,7 @@ export const forget = () => {
 export const anotherCallLogsIn = () => {
   if (saved === 0 || forgetting || loaded >= saved) return;
   logins += 1;
+  newest = saved;
   loaded = saved;
   session = { id: logins, key: saved };
   storedLogin = saved;
@@ -64,6 +68,7 @@ export const readSavedKey = () => {
     return;
   }
   key = saved;
+  newest = saved;
   phase = loaded === key ? "hasKey" : "opening";
 };
 
@@ -79,7 +84,7 @@ export const openKey = () => {
 export const findLogin = () => {
   if (phase !== "hasKey" || key === 0) return;
   login = session !== null && session.key === key ? session : null;
-  phase = login === null ? "loggingIn" : "ready";
+  phase = login !== null ? "ready" : key < newest ? "failed" : "loggingIn";
 };
 
 export const esunAnswersLogin = () => {

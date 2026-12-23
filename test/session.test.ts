@@ -430,6 +430,30 @@ describe("a login E.SUN refused", () => {
     expect(esun.logins()).toBe(3);
   });
 
+  it("isn't tried by a call that read it before another one was saved", async () => {
+    const { env, session } = await setup();
+    const vault = vaultFor(env);
+    const { credentials } = vault;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vault.credentials = async () => {
+      vault.credentials = credentials;
+      const first = await credentials.call(vault);
+      await held;
+      return first;
+    };
+    const late = session.call("balance", []);
+    says("AGA0000");
+    await session.reconfigure("saved", 1);
+    esun.overrides.delete("/User/Login");
+    await saveCredentials(env, { ...CREDS, password: "right" });
+    expect(await session.reconfigure("saved", 2)).toBeNull();
+    release();
+    expect(await late).toMatchObject({ ok: false, code: "KEY_CHANGED" });
+    expect(esun.logins()).toBe(2);
+    expect((await session.call("balance", [])).ok).toBe(true);
+  });
+
   it("stays refused when the one before is removed late", async () => {
     const { env, session } = await setup();
     says("AGA0000");

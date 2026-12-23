@@ -158,6 +158,8 @@ export class EsunSession extends DurableObject<Env> {
   private resets = 0;
   /** Counts removals of the key, so a call that read it before doesn't bring it back */
   private forgets = 0;
+  /** The newest key any call has read, so a call that read an older one before doesn't log in with it */
+  private newest = 0;
   /** The owner's presses of buttons that log in, until they're answered */
   private pressing = new Map<string, Promise<LoginFailure | null>>();
 
@@ -178,6 +180,7 @@ export class EsunSession extends DurableObject<Env> {
       throw new NotConfiguredError();
     }
     const { version } = stored;
+    this.newest = Math.max(this.newest, version);
     if (this.loaded?.version === version) return this.loaded;
     const creds = await openCredentials(this.env, stored.sealed);
     const key = creds.keyPkcs8 ? importSigningKey(fromBase64(creds.keyPkcs8)) : null;
@@ -209,6 +212,8 @@ export class EsunSession extends DurableObject<Env> {
     // A login with an older key can't stand in for this one: it would test or use the wrong key
     if (this.loggingIn?.version === version) return this.loggingIn.done;
     if (refused?.version === version && again !== version) throw new LoginRefused({ message: refused.message, code: refused.code });
+    // E.SUN may have refused it as well: only the newest key's refusal is on record
+    if (version < this.newest) throw new EsunError("The E.SUN key was changed meanwhile", KEY_CHANGED);
     const done: Promise<Session> = (async () => {
       const vault = vaultOf(this.env);
       for (const { bucket, limit, windowMs } of LOGIN_LIMITS) {
@@ -263,13 +268,14 @@ export class EsunSession extends DurableObject<Env> {
   /**
    * The session in memory, else the one stored before the object was evicted.
    * Calls that restore together keep the first one, so they hold the same
-   * session and a refusal of it is recognised.
+   * session and a refusal of it is recognised. One of a key replaced since
+   * isn't kept.
    */
   private async current(version: number): Promise<Session | null> {
     if (this.session) return this.session;
     const resets = this.resets;
     const restored = await this.restore(version);
-    if (this.resets === resets) this.session ??= restored;
+    if (this.resets === resets && this.loaded?.version === version) this.session ??= restored;
     return this.session;
   }
 

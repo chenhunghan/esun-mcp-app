@@ -118,7 +118,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
   - Never retried; lost answers are "unconfirmed".
   - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
 - OAuth with the PIN, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
-- Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`.
+- Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`. `test/browser/` presses the buttons in Chromium, where a second press or Cancel could go wrong.
 - `npm run probe` for the first contact with E.SUN.
 - Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login and a refused one, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed. The second (2026-12-22) covered replacing the key and the order stream and found 10 more, all fixed; the worst sent an order prepared for the simulation to production when the key was replaced in between.
 

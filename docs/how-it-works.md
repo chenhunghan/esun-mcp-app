@@ -265,6 +265,7 @@ sequenceDiagram
 - **An order goes only to the account it was prepared for.** If the key is replaced after you confirm but before the order leaves, it's refused and the amount is released.
 - **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
 - **`esun_order_result`** says "nothing was sent" only for a ticket nobody confirmed. A confirmed ticket with no result yet is "being sent": if it stays that way, check today's orders before preparing it again. The same holds when the ticket can't be read.
+- **While E.SUN answers** the pressed button says "Sending…", and a second press on that page sends nothing. That's only for the eyes. After the browser's Stop or Back, in another window or without scripts it's a button like any other, and what keeps an order from being sent twice is the ticket: it's taken once.
 - **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending. The page waits up to 20 seconds for that answer first.
 
 ### 4c. Confirming in the chat (opt-in, only for apps on the 2026-07-28 protocol that can ask the user)

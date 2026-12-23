@@ -133,7 +133,7 @@ export class Person {
   }
 
   get text(): string {
-    return words(this.html.replace(/<head>[\s\S]*?<\/head>/, ""));
+    return words(this.html.replace(/<head>[\s\S]*?<\/head>|<script>[\s\S]*?<\/script>/g, ""));
   }
 
   async send(request: Request): Promise<Response> {

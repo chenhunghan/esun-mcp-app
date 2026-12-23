@@ -548,6 +548,8 @@ describe("the E.SUN login, a step at a time", () => {
 describe("a late second click", () => {
   /** Presses once, and again after the first answer came */
   const twice = async (p: Person, button: string, fields: Record<string, string | File> = {}) => {
+    // Whoever waits for E.SUN sees that it's under way
+    expect(p.html).toMatch(new RegExp(`<button[^>]* data-busy="Logging in…"[^>]*>(?:<span>)?${button}<`));
     const late = p.form(button, fields);
     await p.go(late.clone() as Request);
     const other = await p.copy().go(late);
@@ -968,6 +970,7 @@ describe("approving an order", () => {
     await p.press("Buy");
     expect(await p.see("Approve", "2 PIN")).toContain("Real money Enter your PIN To buy 3,000 shares of E.SUN FHC for 108,000 TWD.");
     expect(p.html.match(/<button/g)).toHaveLength(1);
+    expect(p.html).toContain('data-busy="Sending…"');
     expect(sent()).toBe(0);
 
     await p.press("Buy", { pin: "111111" });

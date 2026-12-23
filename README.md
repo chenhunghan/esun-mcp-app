@@ -116,6 +116,7 @@ npm install
 cp .dev.vars.example .dev.vars   # set OWNER_PIN
 npm run dev                      # ESUN_DEMO=1 in .dev.vars serves made-up data
 npm run check && npm run lint && npm test
+npm run test:browser             # the pages in Chromium: npx playwright install chromium
 npm run build:local              # the command for your own computer: node dist/local/index.js
 ```
 

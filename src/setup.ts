@@ -15,7 +15,7 @@ import { randomId, Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { decodePkcs12, Pkcs12Error, type DecodedCertificate } from "./esun/pkcs12.js";
 import { fromBase64, toBase64 } from "./esun/sign.js";
-import { ask, escapeHtml, field, page, pick, pinField, TICK, whose, type PageOptions } from "./html.js";
+import { ask, escapeHtml, field, page, pick, pinField, takesLong, TICK, whose, type PageOptions } from "./html.js";
 import { notReady } from "./landing.js";
 import { checkPin, limitedTry, pinIsDigits, sameOrigin } from "./pin.js";
 import { SessionClient, type LoginFailure } from "./session.js";
@@ -63,10 +63,13 @@ const endVisit = (env: Env, res: Response) => {
 /** Lets in the app whose connection brought the owner here, if one did. */
 type Connect = (() => Promise<Response>) | undefined;
 
+const WITH_FILE = ` enctype="multipart/form-data"`;
 /** A form for one action. `at` is the page to come back to when the visit has ended. */
-const form = (action: string, at: string, inside: string, files = false) =>
-  `<form method="post" action="/setup?at=${at}"${files ? ` enctype="multipart/form-data"` : ""}><input type="hidden" name="action" value="${action}">${inside}</form>`;
-const end = (button: string, quiet = "") => `<div class="end"><button class="go">${button}</button>${quiet}</div>`;
+const form = (action: string, at: string, inside: string, attributes = "") =>
+  `<form method="post" action="/setup?at=${at}"${attributes}><input type="hidden" name="action" value="${action}">${inside}</form>`;
+const end = (button: string, quiet = "", busy = "") => `<div class="end"><button class="go"${busy}>${button}</button>${quiet}</div>`;
+/** For the buttons that wait for E.SUN's login */
+const LOGS_IN = takesLong("Logging in…", "Still logging in. Keep this page open.");
 const link = (text: string, at: string) => `<a class="quiet" href="/setup${at && `?at=${at}`}">${text}</a>`;
 const CLOSE = form("finish", "", end("Close settings"));
 
@@ -127,7 +130,7 @@ async function keep(env: Env, id: string, part: "key" | "password" | "certificat
   return (await vaultOf(env).keepSetupPart(id, part, await sealer(env).seal(`setup:${part}:${id}`, value), VISIT_MS)) !== null;
 }
 
-const CANCEL = form("cancel", "", `<button class="quiet">Cancel</button>`);
+const CANCEL = form("cancel", "", `<button class="quiet">Cancel</button>`, " data-anytime");
 
 /**
  * The id of the steps that start with this answer on that page. The same answer
@@ -151,7 +154,7 @@ function keyPage(error?: string): Response {
       "key",
       "key",
       `<input type="hidden" name="page" value="${randomId()}"><div class="fields">${field({ name: "ini", label: "Key file", type: "file", autocomplete: "off", wrong: !!error, attributes: `accept=".ini,.example,text/plain"` })}</div>${end("Next", link("I don't have it yet", "files"))}`,
-      true,
+      WITH_FILE,
     )}`,
   });
 }
@@ -223,8 +226,9 @@ function certificatePage(env: Env, s: Steps, error?: string, wrong: "file" | "pa
               "No. What signs orders is kept on this computer, locked with this password. You type it to approve each order. Then move the .p12 file off this computer or delete it: with its password, it can sign orders too.",
             )
           : "",
+        both ? LOGS_IN : "",
       )}`,
-      true,
+      WITH_FILE,
     )}${CANCEL}`,
   });
 }
@@ -240,6 +244,7 @@ function certificatePasswordPage(s: Steps, error?: string): Response {
       `${idField(s.id)}<div class="fields">${certificatePasswordField("Password", !!error)}</div>${end(
         "Next",
         ask("Is it kept?", "No. It opens your certificate once, here, and is then forgotten."),
+        LOGS_IN,
       )}`,
     )}${CANCEL}`,
   });
@@ -419,7 +424,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure, version: nu
   if (!saved) return goTo("key");
   // What E.SUN said is about the one before
   if (saved.version !== version) return changedMeanwhile("login");
-  const again = (quiet: string) => form("try", "login", pressField() + versionField(version) + end("Try again", quiet));
+  const again = (quiet: string) => form("try", "login", pressField() + versionField(version) + end("Try again", quiet, LOGS_IN));
   // The login may well be right: only E.SUN can say that it isn't
   if (!code) {
     return show({
@@ -429,7 +434,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure, version: nu
     });
   }
   // E.SUN's codes for a wrong password and an address that isn't on the key's list
-  if (code === "AGA0000") return newPasswordPage(saved, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}${versionField(version)}<button class="quiet">Try the same again</button>`));
+  if (code === "AGA0000") return newPasswordPage(saved, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}${versionField(version)}<button class="quiet"${LOGS_IN}>Try the same again</button>`));
   if (code === "AGA0002") {
     const [who, address] = env.OWN_COMPUTER ? ["this computer", "its internet address"] : ["your server", "<b>0.0.0.0/0</b>"];
     return show({
@@ -452,7 +457,7 @@ function newPasswordPage(saved: { version: number; info: CredentialInfo }, error
     body: `<p>Account ${escapeHtml(maskAccount(saved.info.account))}. Check the password in E.SUN's own app first.</p>${form(
       "new-password",
       "new-password",
-      `${pressField()}${versionField(saved.version)}<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""))}`,
+      `${pressField()}${versionField(saved.version)}<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""), LOGS_IN)}`,
     )}${more}`,
   });
 }
@@ -502,7 +507,7 @@ async function loginPage(env: Env): Promise<Response> {
     title: "Your E.SUN login",
     above: moneyNote(info.environment),
     body: `<p>Account ${escapeHtml(maskAccount(info.account))}.${info.certExpires ? ` The certificate ends on ${escapeHtml(info.certExpires)}.` : ""}</p>
-<div class="fields">${form("test", "login", pressField() + versionField(version) + pick("See if it works", undefined, { name: "now", value: "yes" }))}
+<div class="fields">${form("test", "login", pressField() + versionField(version) + pick("See if it works", undefined, { name: "now", value: "yes", busy: LOGS_IN }))}
 ${pick("Type a new password", undefined, { href: "/setup?at=new-password" })}
 ${pick("Use other files", undefined, { href: "/setup?at=key" })}
 ${pick("Remove it", undefined, { href: "/setup?at=remove" })}</div>

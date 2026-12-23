@@ -31,6 +31,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `scripts/survey.ts` (`npm run survey`): the owner runs it against the real simulation system to record how it answers each case; codes and shapes only.
 - `test/emulator/`: E.SUN's server imitated (`npm run emulator` for a local port), used by `test/emulator.test.ts`. `behaviours.ts` lists every claim it makes and whether it was observed, documented or assumed: replace assumptions with observations, and never call one observed without a recorded answer.
 - `test/support/pages.ts`: what every page must be (one question, few words, usable with a screen reader and a password manager). `test/pages.test.ts` and `test/own-pages.test.ts` hold each page of every flow to it, for a deployed server and the owner's own computer.
+- `test/browser/`: the pages in Chromium (`npm run test:browser`, not part of `npm test`): the pressed button, an order pressed twice, Cancel during a login.
 - `test/e2e/`: the bundle wrangler would deploy, run in Cloudflare's local runtime (Miniflare) with E.SUN and Fugle redirected to the emulator, from setup and sign-in to an order, a streamed fill and a removed key. Any other outside request fails it. Part of `npm test`.
 - `test/local/`: the built command, started as an assistant starts it, against the emulator over HTTPS (`preload.mjs` moves its clock and its connections). `parity.test.ts` makes the same calls to the deployed server and compares every answer; its `INTENDED` list is all that may differ.
 - `src/vault.ts` and `src/vault-do.ts`: Durable Object `EsunVault`: sealed credentials, settings, rate limits, PIN lockout, order budget, tickets, events.
@@ -44,6 +45,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - On the owner's own computer the signing key is saved only locked. The certificate's password and the opened key are never stored or cached: one password, one order. A wrong password takes no ticket and books nothing.
 - Every answer about the account says whose money it is (`money`), also an empty one. The label comes with the answer from the key that asked, never from looking up the login afterwards.
+- A pressed button says that its answer is on its way (`BUSY_SCRIPT`, on every page with a form, allowed by its hash). One that waits for E.SUN has words of its own: `takesLong`. It's only for the eyes: every form works without scripts, and what may happen once is kept to once on the server. While one button waits, no other form goes, except with `data-anytime`: "Cancel".
 - Both versions have the same tools, descriptions and answers. `src/local/` never imports `src/index.ts` or the OAuth library, and the Worker never imports `src/local/`.
 - What's deployed doesn't change for the local version: no other bindings, class names, stored data or answers.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.
@@ -54,6 +56,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 ## Working here
 
 - `npm run check` (tsc 7), `npm run lint` (oxlint), `npm test` (vitest 5), `npm run verify` (TLA-ts models, about a minute; a model imports `src` modules with no Workers imports). Deploy dry run: `npx wrangler deploy --dry-run --outdir <tmp>`.
+- `npm run test:browser`: the first time after `npx playwright install chromium`.
 - `npm run test:local`: only the tests of the version for the owner's own computer. Tests give it a data folder of its own (`ESUN_DIR`) and never open a browser.
 - Try it by hand: `npm run build:local`, then `ESUN_DEMO=1 ESUN_DIR=<a temporary folder> node dist/local/index.js setup`, and `reset` to end it.
 - The Worker locally: `.dev.vars` with `OWNER_PIN=…` (and optionally `ESUN_DEMO=1`), then `npm run dev` and http://localhost:8787/setup.

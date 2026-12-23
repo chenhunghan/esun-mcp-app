@@ -1,7 +1,4 @@
-/**
- * What the Durable Objects keep, in one SQLite file. Only one process has it
- * open: the lock is held until that process ends, however it ends.
- */
+/** What the Durable Objects keep, in one SQLite file that only one process uses. */
 import type { DatabaseSync } from "node:sqlite";
 import { deserialize, serialize } from "node:v8";
 
@@ -34,24 +31,50 @@ function sqlite(): typeof import("node:sqlite") {
  */
 const SETTINGS = "PRAGMA locking_mode = EXCLUSIVE; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA secure_delete = ON; PRAGMA journal_mode = TRUNCATE";
 
-export class Store {
-  private db: DatabaseSync;
-  private writing = false;
+/** Whether the file isn't a database any more, so there's nothing in it to read. */
+export const isBroken = (err: unknown): boolean => [11, 26].includes(((err as { errcode?: number }).errcode ?? 0) & 0xff);
 
-  /** Throws InUseError while another process has the file. */
+/**
+ * Held by the one process that may use or delete the data, until it ends,
+ * however it ends. A file of its own, always empty: a broken data file can't
+ * be locked, and deleting it must not hit the new one of a server that just started.
+ */
+export class Lock {
+  private db: DatabaseSync;
+
+  /** Throws InUseError while another process has it. */
   constructor(file: string) {
     this.db = new (sqlite().DatabaseSync)(file);
     try {
-      this.db.exec(`${SETTINGS}; BEGIN EXCLUSIVE; COMMIT`);
+      this.db.exec("BEGIN EXCLUSIVE");
     } catch (err) {
       this.db.close();
       if (/locked|busy/i.test(String(err))) throw new InUseError();
       throw err;
     }
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS kv (object TEXT, key TEXT, value BLOB NOT NULL, PRIMARY KEY (object, key)) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS alarms (object TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
-    `);
+  }
+
+  release(): void {
+    this.db.close();
+  }
+}
+
+export class Store {
+  private db: DatabaseSync;
+  private writing = false;
+
+  /** Only for the holder of the Lock. */
+  constructor(file: string) {
+    this.db = new (sqlite().DatabaseSync)(file);
+    try {
+      this.db.exec(`${SETTINGS};
+        CREATE TABLE IF NOT EXISTS kv (object TEXT, key TEXT, value BLOB NOT NULL, PRIMARY KEY (object, key)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS alarms (object TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+      `);
+    } catch (err) {
+      this.db.close();
+      throw err;
+    }
   }
 
   /**

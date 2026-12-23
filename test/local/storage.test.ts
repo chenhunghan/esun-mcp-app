@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Objects } from "../../src/local/objects.js";
-import { InUseError, Store } from "../../src/local/storage.js";
+import { InUseError, Lock, Store } from "../../src/local/storage.js";
 
 let dir: string;
 let file: string;
@@ -80,7 +80,10 @@ function host() {
 
 describe("what the server keeps on this computer", () => {
   it("belongs to one process", () => {
-    expect(() => new Store(file)).toThrow(InUseError);
+    const lock = new Lock(join(dir, "lock"));
+    expect(() => new Lock(join(dir, "lock"))).toThrow(InUseError);
+    lock.release();
+    new Lock(join(dir, "lock")).release();
   });
 
   it("is on the disk, not only with the system, once a write is said to be done", () => {

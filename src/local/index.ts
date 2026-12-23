@@ -16,8 +16,10 @@ import { app } from "./app.js";
 import { clearData, enterFolder, runDaemon, socketPath } from "./daemon.js";
 
 const START_MS = 15_000;
+const ANSWER_MS = 10_000;
 /** Longer than an order being sent can take: a reset waits for it */
 const RESET_MS = 120_000;
+const atMost = (ms: number) => Number(process.env["LOCAL_ANSWER_MS"] ?? ms);
 
 const base = resolve(process.env[app.dirVariable] ?? join(homedir(), `.${app.name}`));
 const dir = join(base, app.subfolder);
@@ -28,22 +30,34 @@ const dial = () =>
     socket.once("connect", () => done(socket)).once("error", () => done(null));
   });
 
-/** What the server says, "" when it ends instead. */
-async function ask(socket: Socket, what: string): Promise<string> {
+/** What the server says, "" when it ends instead, null when it's there but says nothing in time. */
+async function ask(socket: Socket, what: string, ms: number): Promise<string | null> {
   let answer = "";
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    socket.destroy();
+  }, ms);
   socket.write(`${what}\n`);
   try {
     for await (const chunk of socket) answer += String(chunk);
   } catch {
-    return "";
+    answer = "";
   }
+  clearTimeout(timer);
+  return late ? null : answer;
+}
+
+async function askNow(socket: Socket, what: string): Promise<string> {
+  const answer = await ask(socket, what, atMost(ANSWER_MS));
+  if (answer === null) throw new Error(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
   return answer;
 }
 
 /** A connection to the server, started if needed, or again if an older version was running for nobody. */
 async function reach(): Promise<Socket> {
   const running = await dial();
-  if (running && (await ask(running, `version ${app.version}`))) {
+  if (running && (await askNow(running, `version ${app.version}`))) {
     const socket = await dial();
     if (socket) return socket;
   }
@@ -92,11 +106,11 @@ function openInBrowser(url: string): void {
 
 async function reset(): Promise<void> {
   // The running server erases its own data: from outside, it could go on with what it has open
-  for (const end = Date.now() + RESET_MS; Date.now() < end; await delay(50)) {
+  for (const end = Date.now() + atMost(RESET_MS); Date.now() < end; await delay(50)) {
     const running = await dial();
-    if (running ? (await ask(running, "reset")) === "done" : clearData(dir)) return;
+    if (running ? (await ask(running, "reset", end - Date.now())) === "done" : clearData(dir)) return;
   }
-  throw new Error(`${app.name} is still running and didn't answer, so nothing was deleted. Restart this computer and try again.`);
+  throw new Error(`${app.name} is running but didn't answer in time, so your data may still be there. Restart this computer and run reset again.`);
 }
 
 async function main(command: string | undefined): Promise<void> {
@@ -109,7 +123,7 @@ async function main(command: string | undefined): Promise<void> {
     return;
   }
   if (command === "setup") {
-    const url = await ask(await reach(), "setup");
+    const url = await askNow(await reach(), "setup");
     if (!url) throw new Error(`${app.name} didn't answer. Try again.`);
     console.log(`Opening ${url}\nIf no page opens, open that address in a browser on this computer.`);
     openInBrowser(url);

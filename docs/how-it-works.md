@@ -331,7 +331,7 @@ flowchart LR
   D -- "HTTPS, WebSocket" --> E[E.SUN and Fugle]
 ```
 
-- **One server for all assistants.** The first command starts it, and the others connect to it. The data file is locked, so there can't be two. It holds the login, the limits and the order stream, like the Durable Objects.
+- **One server for all assistants.** The first command starts it, and the others connect to it. It holds a lock on the data folder, so there can't be two. It holds the login, the limits and the order stream, like the Durable Objects.
 - **No OAuth.** Only a program that runs as you can start the command or open its socket.
 - **When it ends:** 15 minutes after the last assistant left and the last page was opened. It stays longer while an alarm of the order stream is set for today: then orders sent today can still change, and their fills are recorded as on Cloudflare. An alarm for a later day is kept, and rings when the server next runs. It never ends while a page is being answered, since that may be an order on its way.
 - **A newer version** takes over when no assistant uses the running one.
@@ -385,7 +385,7 @@ sequenceDiagram
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
 - **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown.
-- **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Before a right password nothing is taken or booked, the order is sent at most once, and it's signed with the key of the account the person was shown.
+- **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Only the page that got a right password takes the order or books it, the order is sent at most once, and it's signed with the key of the account the person was shown.
 - **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.

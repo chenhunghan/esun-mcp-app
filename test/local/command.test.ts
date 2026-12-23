@@ -193,6 +193,17 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     await isNew();
   });
 
+  it("says so when the server doesn't answer, and doesn't claim what became of the data", async () => {
+    await computer.assistant();
+    const pid = computer.server();
+    process.kill(pid, "SIGSTOP");
+    const soon = { LOCAL_ANSWER_MS: "500" };
+    expect(await computer.run(["setup"], soon)).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("doesn't answer") });
+    expect(await computer.run(["reset"], soon)).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("may still be there") });
+    process.kill(pid, "SIGCONT");
+    expect(await computer.run(["reset"])).toMatchObject({ code: 0 });
+  });
+
   it("keeps made-up data apart from the real account's", async () => {
     const demo = { ESUN_DEMO: "1" };
     const real = await computer.owner();

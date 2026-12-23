@@ -8,17 +8,28 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { PassThrough, type Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import { app, type Running } from "./app.js";
 import { Objects } from "./objects.js";
-import { InUseError, Store } from "./storage.js";
+import { InUseError, isBroken, Lock, Store } from "./storage.js";
 import { serve } from "./web.js";
 
 const CHECK_MS = 30_000;
 
 const databaseFile = (dir: string) => join(dir, "data.sqlite");
+
+/** For the one process that may use the data, until it ends; null when another has it. */
+export function lockData(dir: string): Lock | null {
+  try {
+    return new Lock(join(dir, "lock"));
+  } catch (err) {
+    if (err instanceof InUseError) return null;
+    throw err;
+  }
+}
 
 /** Relative, since a socket's path can have only about 100 characters: enterFolder() comes first. */
 export function socketPath(dir: string): string {
@@ -40,13 +51,9 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   for (const method of ["debug", "info", "log", "warn", "error"] as const) console[method] = () => undefined;
   // As on Cloudflare: one that nobody waits for doesn't end the server for everyone
   process.on("unhandledRejection", () => undefined);
-  let store: Store;
-  try {
-    store = new Store(databaseFile(dir));
-  } catch (err) {
-    if (err instanceof InUseError) return false;
-    throw err;
-  }
+  const lock = lockData(dir);
+  if (!lock) return false;
+  const store = new Store(databaseFile(dir));
 
   const objects = new Objects<Running["env"]>(store, app.classes);
   const env = app.env((name) => objects.namespace(name));
@@ -71,16 +78,11 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   }, Number(store.get("local", "port") ?? 0));
   store.put("local", "port", web.port);
   const running: Running = { env, origin: web.origin };
-  const pages = app.pages(running, async (chosen) => {
-    // Two pages sent at once: the one kept is the one in use
-    if (env.OWNER_PIN) return;
-    env.OWNER_PIN = chosen;
-    store.put("local", "pin", await app.sealPin(env, chosen));
-  });
+  const pages = app.pages(running, (chosen) => keepPin(store, env, chosen));
 
   const assistants = new Set<Socket>();
   const path = socketPath(dir);
-  // Only the holder of the database gets here, so a socket file is left from a crash
+  // Only the holder of the lock gets here, so a socket file is left from a crash
   if (process.platform !== "win32") rmSync(path, { force: true });
   const door = createServer((socket) => {
     socket.on("error", () => socket.destroy());
@@ -92,10 +94,10 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
           assistants.delete(socket);
           lastUsed = Date.now();
         });
-        serveStdio(() => app.server(running), { transport: new StdioServerTransport(rest, socket) });
+        serveAssistant(socket, rest, () => app.server(running));
       } else if (line === "setup") socket.end(app.setupUrl(running));
       else if (line.startsWith("version ")) {
-        // An update: the newer command starts its own server, once nobody uses this one
+        // An update, or an older version that the owner named: that command starts its own server, once nobody uses this one
         if (line === `version ${app.version}` || assistants.size || working) socket.end("stay");
         else stop(socket);
       } else if (line === "reset") reset(socket).catch(() => process.exit(1));
@@ -116,6 +118,8 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
     // Before the lock goes: the next server makes its own
     if (process.platform !== "win32") rmSync(path, { force: true });
     store.close();
+    // Needed here also to keep it: an object nothing refers to is collected, which releases it
+    lock!.release();
     if (last) last.end(answer, () => process.exit(0));
     else process.exit(0);
   }
@@ -127,18 +131,40 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   return true;
 }
 
+/** The first PIN chosen is the one in use, once it's on the disk. */
+export async function keepPin(store: Pick<Store, "put" | "commit">, env: Running["env"], chosen: string): Promise<void> {
+  const sealed = await app.sealPin(env, chosen);
+  // Another page was sent at the same time
+  if (env.OWNER_PIN) return;
+  store.put("local", "pin", sealed);
+  store.commit();
+  env.OWNER_PIN = chosen;
+}
+
+/** One assistant's session. It ends with the connection, also when that breaks off: else its subscriptions would go on asking E.SUN. */
+export function serveAssistant(socket: Duplex, input: PassThrough, server: () => McpServer | Promise<McpServer>): void {
+  const session = serveStdio(server, { transport: new StdioServerTransport(input, socket) });
+  socket.once("close", () => void session.close().catch(() => undefined));
+}
+
 /** Forgets what a server that ended left, also after a crash; false when one is running after all. */
 export function clearData(dir: string): boolean {
+  const lock = lockData(dir);
+  if (!lock) return false;
   const file = databaseFile(dir);
-  if (!existsSync(file)) return true;
   try {
+    if (!existsSync(file)) return true;
     const store = new Store(file);
-    store.clear();
-    store.close();
+    try {
+      store.clear();
+    } finally {
+      store.close();
+    }
   } catch (err) {
-    if (err instanceof InUseError) return false;
-    // Not a database any more: nothing to open, only to remove
+    if (!isBroken(err)) throw err;
     for (const suffix of ["", "-journal"]) rmSync(file + suffix, { force: true });
+  } finally {
+    lock.release();
   }
   return true;
 }

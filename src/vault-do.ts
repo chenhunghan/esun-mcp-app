@@ -7,7 +7,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import type { Env } from "./env.js";
-import { Vault, type CredentialInfo, type OrderSettings, type StoredEvent } from "./vault.js";
+import { Vault, type CredentialInfo, type Ending, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
 
 export class EsunVault extends DurableObject<Env> {
   private vault: Vault;
@@ -33,14 +33,39 @@ export class EsunVault extends DurableObject<Env> {
   saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">) {
     return this.vault.saveCredentials(sealed, info);
   }
-  clearCredentials() {
-    return this.vault.clearCredentials();
+  clearCredentials(version?: number) {
+    return this.vault.clearCredentials(version);
   }
   settings() {
     return this.vault.settings();
   }
-  saveSettings(s: OrderSettings) {
-    return this.vault.saveSettings(s);
+  saveSettings(change: Partial<OrderSettings>, version?: number) {
+    return this.vault.saveSettings(change, version);
+  }
+  async keepSetupPart(id: string, part: keyof SetupParts, sealed: string, ttlMs: number): Promise<number | null> {
+    const until = await this.vault.keepSetupPart(id, part, sealed, ttlMs);
+    if (until !== null) await this.ctx.storage.setAlarm(until);
+    return until;
+  }
+  setupParts(id: string) {
+    return this.vault.setupParts(id);
+  }
+  finishSetup(id: string, parts: SetupParts, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
+    return this.vault.finishSetup(id, parts, sealed, info);
+  }
+  replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
+    return this.vault.replaceCredentials(version, sealed, info);
+  }
+  endConnection(id: string, how: Ending, ttlMs: number) {
+    return this.vault.endConnection(id, how, ttlMs);
+  }
+  async dropSetup(): Promise<void> {
+    await this.vault.dropSetup();
+  }
+  /** Deletes the files and password of steps nobody finished. */
+  async alarm(): Promise<void> {
+    const later = await this.vault.dropSetup(true);
+    if (later !== null) await this.ctx.storage.setAlarm(later);
   }
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
@@ -80,6 +105,9 @@ export class EsunVault extends DurableObject<Env> {
   }
   peekTicket(id: string) {
     return this.vault.peekTicket(id);
+  }
+  declineTicket(id: string, result: string) {
+    return this.vault.declineTicket(id, result);
   }
   settleTicket(id: string, result: string) {
     return this.vault.settleTicket(id, result);

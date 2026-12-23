@@ -68,9 +68,29 @@ export interface StoredEvent {
   at: number;
 }
 
+/** Sealed one by one, so steps sent at the same moment can't undo each other */
+export interface SetupParts {
+  key?: string;
+  password?: string;
+  certificate?: string;
+}
+
+interface SetupSteps {
+  id: string;
+  until: number;
+  parts: SetupParts;
+}
+
 const PIN = { perClient: { limit: 5, windowMs: 15 * 60_000 }, all: { limit: 20, windowMs: 86_400_000 } };
 const KEEP_EVENTS = 1000;
 const ORDER_SNAPSHOT = "order-snapshot";
+const SETUP = "setup-steps";
+/** The ids of finished steps, and until when a page of theirs may still be open */
+const USED = "setup-used";
+/** How connections that waited for the setup ended, and until when that's kept */
+const ENDED = "connections-ended";
+
+export type Ending = "connect" | "cancel";
 
 /** The date in Taipei (UTC+8, no daylight saving), YYYY-MM-DD. */
 export function taipeiDay(now: number): string {
@@ -90,10 +110,13 @@ export class Vault {
   }
 
   async saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number> {
+    const before = await this.credentials();
     // Counted apart from the key, which a removal deletes: a login with a removed key can't pass for the next one's
-    const version = ((await this.storage.get<number>("credentials-version")) ?? (await this.credentials())?.version ?? 0) + 1;
+    const version = ((await this.storage.get<number>("credentials-version")) ?? before?.version ?? 0) + 1;
     await this.storage.put("credentials-version", version);
     await this.storage.put("credentials", { sealed, info: { ...info, savedAt: this.now() }, version });
+    // Orders allowed for practice or for another account aren't allowed with this one's real money
+    if (info.environment === "production" && (before?.info.environment !== "production" || before.info.account !== info.account)) await this.storage.put("settings", DEFAULT_SETTINGS);
     await this.dropForOldKey();
     // The same account's copy stays: without it, shares already recorded as filled would be recorded again
     const account = `${info.environment}:${info.account}`;
@@ -104,16 +127,22 @@ export class Vault {
     return version;
   }
 
-  async clearCredentials(): Promise<void> {
+  /** With a `version`, only that login: nothing is deleted when it's gone already, nor when another was saved since, which is false. */
+  async clearCredentials(version?: number): Promise<boolean> {
+    const saved = await this.credentials();
+    if (version !== undefined && version !== saved?.version) return !saved;
     await this.storage.delete("credentials");
     await this.dropForOldKey();
+    return true;
   }
 
   /**
    * What was asked for or prepared with the old key may be for another account
    * or environment: its answers go, and so do the orders nobody confirmed yet.
+   * The setup steps go too: their last one would put an older login back.
    */
   private async dropForOldKey(): Promise<void> {
+    await this.storage.delete(SETUP);
     const copy = await this.storage.get(`cache:${ORDER_SNAPSHOT}`);
     await this.cacheDrop();
     if (copy) await this.storage.put(`cache:${ORDER_SNAPSHOT}`, copy);
@@ -126,8 +155,87 @@ export class Vault {
     return { ...DEFAULT_SETTINGS, ...(await this.storage.get<Partial<OrderSettings>>("settings")) };
   }
 
-  async saveSettings(s: OrderSettings): Promise<void> {
-    await this.storage.put("settings", s);
+  /**
+   * Changes only what's given: another change, or a login that puts them all
+   * back, may have come first. More for one order than for the day would mean
+   * nothing, so less for the day lowers both. With the `version` of the login
+   * it was meant for (0 for none), null and no change when that has changed.
+   */
+  async saveSettings(change: Partial<OrderSettings>, version?: number): Promise<OrderSettings | null> {
+    if (version !== undefined && version !== ((await this.credentials())?.version ?? 0)) return null;
+    const next = { ...(await this.settings()), ...change };
+    next.perOrderLimitTwd = Math.min(next.perOrderLimitTwd, next.dailyLimitTwd);
+    await this.storage.put("settings", next);
+    return next;
+  }
+
+  // ---- The owner's files and password between the setup steps ----
+
+  /**
+   * Keeps one sealed part until the last step. The key file starts over with
+   * its own id; the others are taken only for that id, so two windows can't
+   * mix one key with another's password. Returns when it's deleted by itself,
+   * or null if it wasn't kept.
+   */
+  async keepSetupPart(id: string, part: keyof SetupParts, sealed: string, ttlMs: number): Promise<number | null> {
+    const until = this.now() + ttlMs;
+    const before = await this.setupParts(id);
+    const parts = part === "key" && before !== "used" ? {} : before;
+    if (!parts || parts === "used") return null;
+    await this.storage.put(SETUP, { id, until, parts: { ...parts, [part]: sealed } });
+    return until;
+  }
+
+  /** What the steps with this id have so far; "used" once the last one is through, null when it's gone. */
+  async setupParts(id: string): Promise<SetupParts | "used" | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (s?.id === id && s.until > this.now()) return s.parts;
+    return Object.hasOwn(await this.usedSteps(), id) ? "used" : null;
+  }
+
+  private async usedSteps(): Promise<Record<string, number>> {
+    const used = (await this.storage.get<Record<string, number>>(USED)) ?? {};
+    return Object.fromEntries(Object.entries(used).filter(([, until]) => until > this.now()));
+  }
+
+  /**
+   * The last step, all at once: saves the key made of these parts and deletes
+   * them. Null when they're used or gone, so a double press saves and logs in
+   * once, and when one of them was replaced meanwhile. The id stays a while, to
+   * tell a second press from a lost one and never to start over with it.
+   */
+  async finishSetup(id: string, parts: SetupParts, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (s?.id !== id || s.until <= this.now() || JSON.stringify(s.parts) !== JSON.stringify(parts)) return null;
+    await this.storage.put(USED, { ...(await this.usedSteps()), [id]: s.until });
+    return this.saveCredentials(sealed, info);
+  }
+
+  /** The login with something retyped. Null when it was replaced or removed since `version`, so a double press saves it once. */
+  async replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
+    return (await this.credentials())?.version === version ? this.saveCredentials(sealed, info) : null;
+  }
+
+  /**
+   * Ends a connection that waited for the setup, and returns how: whichever
+   * came first counts. So a login that's still running can't let an app in
+   * after the owner was told that nothing was connected.
+   */
+  async endConnection(id: string, how: Ending, ttlMs: number): Promise<Ending> {
+    const kept = (await this.storage.get<Record<string, { how: Ending; until: number }>>(ENDED)) ?? {};
+    const ended = Object.fromEntries(Object.entries(kept).filter(([, e]) => e.until > this.now()));
+    const before = ended[id];
+    if (before) return before.how;
+    await this.storage.put(ENDED, { ...ended, [id]: { how, until: this.now() + ttlMs } });
+    return how;
+  }
+
+  /** Deletes what the steps have so far, or with `expired` only what's past its time: when to look again, if anything is left. */
+  async dropSetup(expired = false): Promise<number | null> {
+    const s = await this.storage.get<SetupSteps>(SETUP);
+    if (expired && s && s.until > this.now()) return s.until;
+    await this.storage.delete(SETUP);
+    return null;
   }
 
   // ---- Sliding-window rate limits ----
@@ -224,7 +332,7 @@ export class Vault {
   async reserveOrder(amountTwd: number, orderValueTwd = amountTwd): Promise<Reservation> {
     const s = await this.settings();
     if (s.orders !== "on") {
-      return { ok: false, reason: "orders_off", message: "Orders are turned off for this server. The owner can turn them on on the setup page." };
+      return { ok: false, reason: "orders_off", message: "Orders are turned off in the settings." };
     }
     if (orderValueTwd > s.perOrderLimitTwd) {
       return { ok: false, reason: "per_order", message: `This order is about ${orderValueTwd.toLocaleString("en-US")} TWD; the limit for one order is ${s.perOrderLimitTwd.toLocaleString("en-US")} TWD.` };
@@ -275,6 +383,14 @@ export class Vault {
   async peekTicket(id: string): Promise<{ sealed: string; state: string } | null> {
     const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
     return t && t.until > this.now() ? { sealed: t.sealed, state: t.state } : null;
+  }
+
+  /** Ends a ticket the person said no to, in one step: false when it was confirmed first, expired or gone. */
+  async declineTicket(id: string, result: string): Promise<boolean> {
+    const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
+    if (!t || t.state !== "pending" || t.until <= this.now()) return false;
+    await this.storage.put(`ticket:${id}`, { ...t, state: "done", result });
+    return true;
   }
 
   async settleTicket(id: string, result: string): Promise<void> {

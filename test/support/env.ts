@@ -7,7 +7,7 @@ import { MemoryStorage } from "./memory-storage.js";
  * Durable Object's methods are the Vault's). TOKEN_ENCRYPTION_KEY is set, so
  * the keyring is never asked.
  */
-export function testEnv(extra: Partial<Env> = {}, now: () => number = Date.now): Env & { vaults: Map<string, Vault> } {
+export function testEnv(extra: Partial<Env> = {}, now: () => number = () => Date.now()): Env & { vaults: Map<string, Vault> } {
   const vaults = new Map<string, Vault>();
   const VAULT = {
     idFromName: (name: string) => name,

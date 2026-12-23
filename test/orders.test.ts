@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { Account, POLICIES } from "../src/account.js";
+import { Sealer } from "../src/crypto.js";
+import { encryptionKey } from "../src/env.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
-import { execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
+import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { DEFAULT_SETTINGS } from "../src/vault.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -55,6 +57,21 @@ describe("an order ticket", () => {
     release();
     expect((await first).status).toBe("sent");
     expect(client.calls.filter((c) => c === "placeOrder")).toHaveLength(1);
+  });
+
+  it("isn't shown or sent when an earlier version prepared it, but keeps the answer it had", async () => {
+    const { env, client, account, owner } = await setup();
+    const sealer = new Sealer(() => encryptionKey(env));
+    for (const id of ["waiting", "answered"]) {
+      await owner.createTicket(id, await sealer.seal(`ticket:${id}`, { key: 1, kind: "cancel", ref: {}, quantity: 1, description: "Cancel all 1000 open shares" }), 60_000);
+    }
+    await owner.settleTicket("answered", JSON.stringify({ status: "sent", message: "E.SUN accepted the cancel" }));
+    expect(await describeTicket(env, "waiting")).toBeNull();
+    expect(await execute(env, account, "waiting")).toMatchObject({ status: "refused", message: expect.stringContaining("Nothing was sent to E.SUN") });
+    expect(await ticketOutcome(env, "waiting")).toMatchObject({ state: "done", outcome: { status: "refused" } });
+    expect(client.calls).not.toContain("cancelQuantity");
+    expect(await describeTicket(env, "answered")).toBeNull();
+    expect(await ticketOutcome(env, "answered")).toMatchObject({ state: "done", outcome: { status: "sent" } });
   });
 
   it("is refused while orders are off, and nothing is sent", async () => {

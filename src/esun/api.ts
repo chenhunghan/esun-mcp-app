@@ -113,7 +113,8 @@ export class EsunApi {
       // A write whose answer never came may still have been carried out
       throw new EsunError(timedOut ? "E.SUN didn't answer in time" : "Couldn't reach E.SUN", undefined, write, undefined);
     }
-    const text = await res.text().catch(() => "");
+    // Null when it broke off
+    const text = await res.text().catch(() => null);
     let json: unknown;
     try {
       json = text ? JSON.parse(text) : null;
@@ -126,7 +127,7 @@ export class EsunApi {
         throw new EsunError(typeof error.message === "string" && error.message ? error.message : "E.SUN refused the request", String(error.code), false, res.status);
       }
       // No error body: a gateway failure in front of E.SUN may come after the order was taken
-      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && res.status >= 500, res.status);
+      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && res.status >= 500, res.status, text === "");
     }
     if (json === undefined || json === null) throw new EsunError("E.SUN's answer wasn't understood", "A00001", write, res.status);
     return json;

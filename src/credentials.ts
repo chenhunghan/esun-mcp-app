@@ -6,7 +6,7 @@
  */
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env, type LockedKey } from "./env.js";
-import type { CredentialInfo } from "./vault.js";
+import type { CredentialInfo, SetupParts } from "./vault.js";
 
 export interface Credentials {
   entry: string;
@@ -56,16 +56,32 @@ export function parseIni(text: string): Map<string, Map<string, string>> {
   return out;
 }
 
+export type KeyFile = Pick<Credentials, "entry" | "environment" | "apiKey" | "apiSecret" | "account">;
+
+/** An account number as typed or written in the key file, or null when it can't be one. */
+export function readAccount(text: string): string | null {
+  const account = text.trim();
+  return /^[0-9A-Z-]{4,20}$/i.test(account) && /\d{4}/.test(account) ? account : null;
+}
+
 /** The parts of E.SUN's config.ini this server uses ([Cert] Path is ignored: the .p12 comes separately). */
-export function readKeyFile(text: string): Pick<Credentials, "entry" | "environment" | "apiKey" | "apiSecret" | "account"> {
+export function readKeyFile(text: string): KeyFile {
+  const key = readDownloadedKey(text);
+  if (!key.account) throw new KeyFileError("The key file has no account number: [User] Account.");
+  return key;
+}
+
+/** The same, for a file as E.SUN gives it: `account` is empty until its owner has written it in. */
+export function readDownloadedKey(text: string): KeyFile {
   const ini = parseIni(text);
   const get = (s: string, k: string) => ini.get(s)?.get(k) ?? "";
   const entry = get("core", "entry");
   const apiKey = get("api", "key");
   const apiSecret = get("api", "secret");
-  const account = get("user", "account");
-  if (!entry || !apiKey || !apiSecret || !account) {
-    throw new KeyFileError("This doesn't look like E.SUN's key file: it needs [Core] Entry, [Api] Key and Secret, and [User] Account.");
+  // A placeholder isn't an account number
+  const account = readAccount(get("user", "account")) ?? "";
+  if (!entry || !apiKey || !apiSecret) {
+    throw new KeyFileError("This doesn't look like E.SUN's key file: it needs [Core] Entry, and [Api] Key and Secret.");
   }
   let url: URL;
   try {
@@ -76,7 +92,8 @@ export function readKeyFile(text: string): Pick<Credentials, "entry" | "environm
   if (url.protocol !== "https:" || !ESUN_HOSTS.has(url.hostname)) {
     throw new KeyFileError(`The key file's [Core] Entry must be one of E.SUN's API addresses, not ${url.host}.`);
   }
-  const simulation = get("core", "environment").toUpperCase() === "SIMULATION" || url.hostname.includes("simulation");
+  // The address decides whose money it is, whatever [Core] Environment says: orders go there
+  const simulation = url.hostname.includes("simulation");
   return { entry, environment: simulation ? "simulation" : "production", apiKey, apiSecret, account };
 }
 
@@ -84,7 +101,11 @@ function sealer(env: Env): Sealer {
   return new Sealer(() => encryptionKey(env));
 }
 
-export async function saveCredentials(env: Env, c: Credentials, certExpires?: string): Promise<void> {
+/** What a login was made from: the setup steps, which are used up with it, or the version it changes. */
+export type MadeFrom = { steps: string; parts: SetupParts } | { version: number };
+
+/** The new login's version. Null when what it was made from is gone already, and nothing is saved. */
+export async function saveCredentials(env: Env, c: Credentials, certExpires?: string, from?: MadeFrom): Promise<number | null> {
   const sealed = await sealer(env).seal("credentials", c);
   const info: Omit<CredentialInfo, "savedAt"> = {
     account: c.account,
@@ -92,7 +113,9 @@ export async function saveCredentials(env: Env, c: Credentials, certExpires?: st
     entry: c.entry,
     ...(certExpires ? { certExpires } : {}),
   };
-  await vaultOf(env).saveCredentials(sealed, info);
+  const vault = vaultOf(env);
+  if (!from) return vault.saveCredentials(sealed, info);
+  return "steps" in from ? vault.finishSetup(from.steps, from.parts, sealed, info) : vault.replaceCredentials(from.version, sealed, info);
 }
 
 export function openCredentials(env: Env, sealed: string): Promise<Credentials> {

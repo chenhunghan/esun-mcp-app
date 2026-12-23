@@ -56,7 +56,7 @@ async function sha256Hex(s: string): Promise<string> {
 
 function outcomeResult(o: Outcome): CallToolResult {
   const r = ok(o.message, { ...o });
-  return o.status === "sent" ? r : { ...r, isError: o.status !== "refused" ? true : r.isError };
+  return o.status === "failed" || o.status === "unconfirmed" ? { ...r, isError: true } : r;
 }
 
 function awaitingPage(p: Prepared, secret: string): CallToolResult {

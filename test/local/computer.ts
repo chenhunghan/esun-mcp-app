@@ -174,14 +174,14 @@ export async function startComputer(extra: Record<string, string> = {}) {
       return client;
     },
 
-    /** The owner at the setup page: chooses the PIN and signs in. */
+    /** The owner in the settings, after choosing the PIN or typing it. */
     async owner(more: Record<string, string> = {}): Promise<Browser> {
       const { stdout, stderr } = await this.run(["setup"], more);
       const url = /http:\S+/.exec(stdout)?.[0];
       if (!url) throw new Error(`No setup page: ${stdout}${stderr}`);
       const owner = new Browser(new URL(url).origin);
-      if ((await owner.open("/setup")).html.includes("Choose a PIN")) await owner.submit("/setup", { "new-pin": PIN, again: PIN });
-      await owner.submit("/setup", { action: "pin", pin: PIN });
+      const isNew = (await owner.open("/setup")).html.includes("Choose a PIN");
+      await owner.submit("/setup", isNew ? { "new-pin": PIN, again: PIN } : { action: "pin", pin: PIN });
       return owner;
     },
 
@@ -200,6 +200,10 @@ export async function startComputer(extra: Record<string, string> = {}) {
 
 export type Computer = Awaited<ReturnType<typeof startComputer>>;
 
-export const ORDERS_ON = { action: "settings", orders: "on", dailyLimitTwd: "500000", perOrderLimitTwd: "200000", actionsPerHour: "10" };
+/** Turns orders on with these limits. */
+export async function allowOrders(owner: Browser, day = "500000", order = "200000"): Promise<void> {
+  await owner.answer("/setup?at=day", { amount: day });
+  await owner.answer("/setup?at=order", { amount: order });
+}
 /** What the approval page takes there */
 export const PASSWORD = { "certificate-password": CERTIFICATE_PASSWORD };

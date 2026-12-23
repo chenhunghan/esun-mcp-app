@@ -34,8 +34,8 @@ export async function approve(env: Env, request: Request, ticket: string, typed:
 async function openSigningKey(env: Env, request: Request, password: string): Promise<OpenedKey | { refused: string }> {
   const saved = await vaultOf(env).credentials();
   const locked = saved && (await openCredentials(env, saved.sealed)).lockedKey;
-  if (!locked) return { refused: "There's no key to open. Add your E.SUN key on the setup page." };
+  if (!locked) return { refused: "There's no key to open. Set up your E.SUN login first." };
   const tried = await limitedTry(env, request, "certificate", () => env.OWN_COMPUTER!.openKey(locked, password));
-  if ("lockedForMinutes" in tried) return { refused: `Too many wrong passwords. Nothing was sent. Try again in ${tried.lockedForMinutes} minutes.` };
+  if ("lockedFor" in tried) return { refused: `Too many wrong passwords. Nothing was sent. Try again in ${tried.lockedFor}.` };
   return tried.answer ? { version: saved.version, key: tried.answer } : { refused: "That isn't the certificate's password. Nothing was sent." };
 }

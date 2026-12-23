@@ -5,13 +5,14 @@
  */
 import { Account } from "./account.js";
 import { asksForCertificate, demoMode } from "./backend.js";
-import { Sealer, randomId } from "./crypto.js";
+import { Sealer, UnsealError, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError, KEY_CHANGED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
-import { limitBand } from "./market.js";
+import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
+import type { Reservation } from "./vault.js";
 
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
@@ -21,11 +22,17 @@ const PRE_ORDER = "1";
 /** priceFlag of an order at a limit price; the others name no price */
 const LIMIT = "0";
 
+/** Whose money an order is about: "demo" is a made-up account */
+export type Money = "real" | "practice" | "demo";
+
+/** The stock's name, when market data gave one */
+export type StockName = Pick<StockToday, "name" | "nameEn">;
+
 /** `key`: the version of the saved key it was prepared with, the only one it may be sent with */
-export type Ticket = { key: number } & (
-  | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string }
-  | { kind: "change_price"; ref: OrderRef; price: number; amountTwd: number; orderValueTwd: number; description: string }
-  | { kind: "cancel"; ref: OrderRef; quantity: number; description: string }
+export type Ticket = { key: number; money: Money } & (
+  | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string; stock?: StockName }
+  | { kind: "change_price"; ref: OrderRef; price: number; openShares: number; amountTwd: number; orderValueTwd: number; description: string; stock?: StockName }
+  | { kind: "cancel"; ref: OrderRef; quantity: number; shares: number; openShares: number; description: string }
 );
 
 export interface Prepared {
@@ -37,8 +44,11 @@ export interface Prepared {
 }
 
 export interface Outcome {
-  status: "sent" | "refused" | "failed" | "unconfirmed";
+  /** "declined": the person said no. "refused": this server didn't send it. "failed": E.SUN didn't take it. */
+  status: "sent" | "declined" | "refused" | "failed" | "unconfirmed";
   message: string;
+  /** Which of the owner's limits it went over */
+  limit?: Extract<Reservation, { ok: false }>["reason"];
   orderNo?: string;
 }
 
@@ -49,36 +59,43 @@ function sealer(env: Env): Sealer {
 }
 
 /** The key an order is being prepared with, read before anything else is asked with it. */
-async function keyInUse(env: Env): Promise<{ key: number; where: string }> {
+async function keyInUse(env: Env): Promise<{ key: number; money: Money; where: string }> {
   // 0 is no saved key's version: a made-up order never reaches E.SUN, even if demo mode is turned off meanwhile
-  if (demoMode(env)) return { key: 0, where: "demo: made-up account" };
+  if (demoMode(env)) return { key: 0, money: "demo", where: "demo: made-up account" };
   const saved = await vaultOf(env).credentials();
-  if (!saved) return { key: 0, where: "no E.SUN key" };
-  return { key: saved.version, where: saved.info.environment === "simulation" ? "simulation (practice) environment" : "production: real money" };
+  if (!saved) return { key: 0, money: "demo", where: "no E.SUN key" };
+  return saved.info.environment === "simulation"
+    ? { key: saved.version, money: "practice", where: "simulation (practice) environment" }
+    : { key: saved.version, money: "real", where: "production: real money" };
 }
 
-async function saveTicket(env: Env, origin: string, { key, where }: Awaited<ReturnType<typeof keyInUse>>, prepared: DistributiveOmit<Ticket, "key">): Promise<Prepared> {
-  const ticket: Ticket = { ...prepared, key, description: `${prepared.description} · ${where}` };
+async function saveTicket(env: Env, origin: string, { key, money, where }: Awaited<ReturnType<typeof keyInUse>>, prepared: DistributiveOmit<Ticket, "key" | "money">): Promise<Prepared> {
+  const ticket: Ticket = { ...prepared, key, money, description: `${prepared.description} · ${where}` };
   const id = randomId();
-  await vaultOf(env).createTicket(id, await sealer(env).seal(`ticket:${id}`, ticket), TICKET_TTL_MS);
+  await vaultOf(env).createTicket(id, await sealer(env).seal(`order:${id}`, ticket), TICKET_TTL_MS);
   return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
 }
 
-/** Refuses a price outside today's limit band; passes when the band can't be had (no market data, emerging board). */
-async function checkLimitBand(env: Env, symbol: string, price: number): Promise<void> {
-  const band = await limitBand(env, symbol);
+/**
+ * Refuses a price outside today's limit band; passes when the band can't be had
+ * (no market data, emerging board). Gives the stock's name, for the page.
+ */
+async function checkLimitBand(env: Env, symbol: string, price: number): Promise<{ stock?: StockName }> {
+  const today = await stockToday(env, symbol);
+  const band = today?.band;
   if (band && (price > band.limitUp || price < band.limitDown)) {
     throw new OrderRuleError(`${price.toFixed(2)} TWD is outside today's limit band for ${symbol} (${band.limitDown.toFixed(2)}–${band.limitUp.toFixed(2)} TWD). E.SUN would refuse it.`);
   }
+  return today ? { stock: { name: today.name, nameEn: today.nameEn } } : {};
 }
 
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
   const using = await keyInUse(env);
   const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
   const order = toOrderObject(request, unit);
-  await checkLimitBand(env, order.stockNo, request.price);
+  const named = await checkLimitBand(env, order.stockNo, request.price);
   const description = describeOrder(request, unit);
-  return saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50) });
+  return saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50), ...named });
 }
 
 async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
@@ -100,11 +117,11 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   if (o.priceFlag !== LIMIT || o.apCode === SESSIONS.after_hours) throw new EsunError(`Order ${orderNo} isn't a limit order, so it has no price to change. Cancel it and place a limit order instead.`);
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
-  await checkLimitBand(env, o.stockNo, price);
+  const named = await checkLimitBand(env, o.stockNo, price);
   const { amountTwd, orderValueTwd } = priceChangeBooking(o, price);
   const booked = amountTwd > 0 ? `; books ${amountTwd.toLocaleString("en-US")} TWD more against today's order limit` : "";
   const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD${booked}`;
-  return saveTicket(env, origin, using, { kind: "change_price", ref: toOrderRef(o), price, amountTwd, orderValueTwd, description });
+  return saveTicket(env, origin, using, { kind: "change_price", ref: toOrderRef(o), price, openShares: openShares(o), amountTwd, orderValueTwd, description, ...named });
 }
 
 export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {
@@ -119,7 +136,7 @@ export async function prepareCancel(env: Env, origin: string, account: Account, 
   const all = shares === "all" || preOrder;
   const quantity = cancelQuantity(o, all ? "all" : shares, unit);
   const what = all ? `all ${open} open shares` : `${shares} of ${open} open shares`;
-  return saveTicket(env, origin, using, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
+  return saveTicket(env, origin, using, { kind: "cancel", ref: toOrderRef(o), quantity, shares: all ? open : shares, openShares: open, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
 }
 
 /** A write's error as E.SUN's: anything else came between us and E.SUN, so the order may exist. */
@@ -128,12 +145,32 @@ function writeError(err: unknown): EsunError {
   return new EsunError(String((err as Error)?.message ?? err), undefined, !(err instanceof NotConfiguredError));
 }
 
-/** The ticket's description, to show before confirming; null when it's gone, used or expired. */
-export async function describeTicket(env: Env, id: string): Promise<{ description: string; state: string } | null> {
+/**
+ * Null when an earlier version of this server prepared it. Those are sealed
+ * as "ticket:…" and lack what the approval page has to show, such as whether
+ * it's real money.
+ */
+function openTicket(env: Env, id: string, sealed: string): Promise<Ticket | null> {
+  return sealer(env)
+    .open<Ticket>(`order:${id}`, sealed)
+    .catch((err: unknown) => {
+      if (err instanceof UnsealError) return null;
+      throw err;
+    });
+}
+
+/** The ticket and its description, to show before confirming; null when it's gone, expired or from an earlier version. */
+export async function describeTicket(env: Env, id: string): Promise<{ description: string; state: string; ticket: Ticket } | null> {
   const t = await vaultOf(env).peekTicket(id);
   if (!t) return null;
-  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, t.sealed);
-  return { description: ticket.description, state: t.state };
+  const ticket = await openTicket(env, id, t.sealed);
+  return ticket && { description: ticket.description, state: t.state, ticket };
+}
+
+/** The person said no: nothing can send this ticket any more. If a confirmation came first, that one's answer. */
+export async function decline(env: Env, id: string): Promise<Outcome> {
+  const outcome: Outcome = { status: "declined", message: "The user said no to this on the approval page. Nothing was sent to E.SUN." };
+  return (await vaultOf(env).declineTicket(id, JSON.stringify(outcome))) ? outcome : untaken(env, id);
 }
 
 /**
@@ -146,10 +183,15 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
   const vault = vaultOf(env);
   const sealed = await vault.takeTicket(id);
   if (!sealed) return untaken(env, id);
-  const ticket = await sealer(env).open<Ticket>(`ticket:${id}`, sealed);
+  const ticket = await openTicket(env, id, sealed);
+  if (!ticket) {
+    const outcome: Outcome = { status: "refused", message: "This was prepared before this server was updated, so it wasn't carried out. Nothing was sent to E.SUN. Prepare it again if you still want it." };
+    await vault.settleTicket(id, JSON.stringify(outcome));
+    return outcome;
+  }
   const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined);
   if (!reservation.ok) {
-    const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.` };
+    const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.`, limit: reservation.reason };
     await vault.settleTicket(id, JSON.stringify(outcome));
     return outcome;
   }
@@ -177,6 +219,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
       // Kept booked if this fails: the budget errs on the side of less
       if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
       if (e.code === KEY_CHANGED) outcome = { status: "refused", message: "The E.SUN key was changed after this was prepared, so it wasn't carried out. Nothing was changed at E.SUN. Prepare it again if you still want it." };
+      else if (e.code === LOGIN_REFUSED) outcome = { status: "failed", message: `${e.message} Nothing was changed at E.SUN. Check the E.SUN login in this server's settings first.` };
       else outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }

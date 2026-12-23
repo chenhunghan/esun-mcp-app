@@ -29,28 +29,44 @@ export class Browser {
     return this.cookie ? { Cookie: this.cookie } : {};
   }
 
-  private async read(res: Response) {
+  private async read(res: Response): Promise<{ status: number; html: string }> {
     const set = res.headers.get("set-cookie");
     if (set) this.cookie = set.split(";")[0]!;
+    // After each answer the settings go on to the next page; an app's own address is left alone
+    const next = res.headers.get("location");
+    if (next?.startsWith("/")) return this.open(next);
     return { status: res.status, html: await res.text() };
   }
 
-  saveKey(account: { apiKey: string; apiSecret: string; account: string; password: string }, certPassword = CERTIFICATE_PASSWORD) {
+  /** The E.SUN login, a step at a time. On the owner's own computer the certificate and its password are one step. */
+  async saveKey(account: { apiKey: string; apiSecret: string; account: string; password: string }, certPassword = CERTIFICATE_PASSWORD) {
     const ini = `[Core]\nEntry = https://esuntradingapi-simulation.esunsec.com.tw/api/v1\nEnvironment = SIMULATION\n[Cert]\nPath = cert.p12\n[Api]\nKey = ${account.apiKey}\nSecret = ${account.apiSecret}\n[User]\nAccount = ${account.account}\n`;
-    return this.submit("/setup", {
-      action: "key",
-      ini: new File([ini], "config.simulation.ini"),
-      p12: new File([readFileSync(`${FIXTURES}/legacy.p12`)], "cert.p12"),
-      password: account.password,
-      certPassword,
-    });
+    const { html } = await this.submit("/setup?at=key", { ...hiddenIn((await this.open("/setup?at=key")).html), ini: new File([ini], "config.simulation.ini") });
+    const { steps } = hiddenIn(html) as { steps: string };
+    await this.submit("/setup?at=password", { action: "password", steps, password: account.password });
+    const secret = { "certificate-password": certPassword };
+    const both = (await this.open(`/setup?at=certificate&steps=${steps}`)).html.includes('name="certificate-password"');
+    const page = await this.submit("/setup?at=certificate", { action: "certificate", steps, p12: new File([readFileSync(`${FIXTURES}/legacy.p12`)], "cert.p12"), ...(both && secret) });
+    return both ? page : this.submit("/setup?at=certificate-password", { action: "certificate-password", steps, ...secret });
   }
 
-  /** On the owner's own computer the page asks for the certificate's password instead of the PIN. */
-  approve(url: string, secret: Record<string, string> = { pin: PIN }) {
-    return this.submit(new URL(url).pathname, secret);
+  /** Fills in the page at `path`, which has one form. */
+  async answer(path: string, fields: Record<string, string>) {
+    return this.submit(path, { ...hiddenIn((await this.open(path)).html), ...fields });
+  }
+
+  /** "Buy" on the order's page, then the PIN on the next one, or on the owner's own computer the certificate's password. */
+  async approve(url: string, secret: Record<string, string> = { pin: PIN }) {
+    const { pathname } = new URL(url);
+    await this.open(pathname);
+    const next = await this.submit(pathname, { answer: "yes" });
+    return next.html.includes('type="password"') ? this.submit(pathname, secret) : next;
   }
 }
+
+/** What a page's form sends along without showing it */
+export const hiddenIn = (html: string): Record<string, string> =>
+  Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map(([, name, value]) => [name, value]));
 
 const unescape = (s: string) => s.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
 
@@ -90,7 +106,7 @@ export async function connectApp(origin: string, browser: Browser): Promise<Clie
   const tx = /name="tx" value="([^"]+)"/.exec(form.html)?.[1];
   if (!tx) throw new Error(`No sign-in form: HTTP ${form.status} ${form.html}`);
   const done = await browser.submit("/authorize", { tx: unescape(tx), pin: PIN });
-  const back = /<a href="([^"]+)">Continue/.exec(done.html)?.[1];
+  const back = /class="go" href="([^"]+)"/.exec(done.html)?.[1];
   if (!back) throw new Error(`Not signed in: HTTP ${done.status} ${done.html}`);
   await first.finishAuth(new URL(unescape(back)).searchParams);
 

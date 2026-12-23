@@ -5,7 +5,7 @@ import { Account, RateLimitedError } from "../src/account.js";
 import type { Env } from "../src/env.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { FugleClient, FugleError, LIMITS, MarketInputError, TtlCache, type FugleClientOptions } from "../src/esun/fugle.js";
-import { limitBand } from "../src/market.js";
+import { stockToday } from "../src/market.js";
 import { createServer } from "../src/server.js";
 import { Vault } from "../src/vault.js";
 import { MemoryStorage } from "./support/memory-storage.js";
@@ -313,11 +313,11 @@ describe("market tools (demo data)", () => {
     expect(text(minutes)).toMatch(/today only/);
   });
 
-  it("gives the limit band to the order flow, or null", async () => {
+  it("gives the name and limit band to the order flow, or null", async () => {
     const env = testEnv({ ESUN_DEMO: "1" });
-    await expect(limitBand(env, "2884")).resolves.toEqual({ limitUp: 30.45, limitDown: 24.95, reference: 27.7 });
-    await expect(limitBand(env, "9999")).resolves.toBeNull();
-    await expect(limitBand(testEnv({ ESUN: esunStub(null) }), "2884")).resolves.toBeNull();
+    await expect(stockToday(env, "2884")).resolves.toEqual({ name: "玉山金", nameEn: "E.SUN FHC", band: { limitUp: 30.45, limitDown: 24.95 } });
+    await expect(stockToday(env, "9999")).resolves.toBeNull();
+    await expect(stockToday(testEnv({ ESUN: esunStub(null) }), "2884")).resolves.toBeNull();
   });
 });
 

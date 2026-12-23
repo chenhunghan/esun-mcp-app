@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Browser, connectApp } from "../e2e/browser.js";
 import { PIN, startWorker } from "../e2e/worker.js";
 import { FAKE_ACCOUNT } from "../emulator/serve.js";
-import { ORDERS_ON, PASSWORD, startComputer, type Computer } from "./computer.js";
+import { allowOrders, PASSWORD, startComputer, type Computer } from "./computer.js";
 
 /** What may differ, all of it: how the owner approves an order. Deployed text first, local text second. */
 const SECRET = "their certificate's password, which they type only on that page and never in a chat";
@@ -35,10 +35,13 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
     const deployed = new Browser(worker.origin);
     await deployed.submit("/setup", { action: "pin", pin: PIN });
     const own = await computer.owner();
+    // A deployed server lets an app in only once there's a login, so both get one, removed again below
+    for (const owner of [deployed, own]) await owner.saveKey(FAKE_ACCOUNT);
     sides = [
       { name: "deployed", origin: worker.origin, owner: deployed, app: await connectApp(worker.origin, deployed), emulator: worker.emulator, approve: (url) => deployed.approve(url), tickets: [] },
       { name: "local", origin: own.origin, owner: own, app: await computer.assistant(), emulator: computer.emulator, approve: (url) => own.approve(url, PASSWORD), tickets: [] },
     ];
+    for (const { owner } of sides) await owner.answer("/setup?at=remove", {});
   }, 90_000);
   afterAll(() => Promise.all([worker?.stop(), computer?.stop()]));
 
@@ -96,7 +99,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
   });
 
   it("read the account the same", async () => {
-    for (const side of sides) expect((await side.owner.saveKey(FAKE_ACCOUNT)).html).toContain("Key saved and logged in to E.SUN (simulation)");
+    for (const side of sides) expect((await side.owner.saveKey(FAKE_ACCOUNT)).html).toMatch(/Done\. (Your assistant can see your holdings|Now connect your assistant)\./);
     for (const name of ["esun_holdings", "esun_orders", "esun_settlements", "esun_balance", "esun_market_status", "esun_trade_status", "esun_order_limits"]) expect((await call(name)).isError, name).toBeFalsy();
     const dates = { start: "2026-12-01", end: "2026-12-20" };
     for (const [name, args] of [["esun_fills", { range: "3d" }], ["esun_fills", dates], ["esun_order_history", dates], ["esun_quote", { symbol: "2884" }], ["esun_ticker", { symbol: "2884" }]] as const) {
@@ -110,7 +113,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
 
   it("prepare, refuse, send, change and cancel orders the same", async () => {
     expect((await call("esun_place_order", BUY)).isError).toBe(true);
-    for (const side of sides) await side.owner.submit("/setup", { ...ORDERS_ON, dailyLimitTwd: "250000", confirm: "page" });
+    for (const side of sides) await allowOrders(side.owner, "250000");
     await call("esun_order_limits");
     for (const wrong of [{ price: 36.03 }, { price: 99 }, { shares: 1500 }, { shares: 0 }, { symbol: "nope!" }, { side: "hold" }]) await call("esun_place_order", { ...BUY, ...wrong });
 
@@ -118,10 +121,10 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
     expect(text(placed)).toContain(SECRET);
     const result = () => both((side) => side.app.callTool({ name: "esun_order_result", arguments: { ticket: side.tickets.at(-1)! } }));
     expect(text(await result())).toContain("Still waiting");
-    expect(await approve()).toContain("E.SUN accepted the order");
+    expect(await approve()).toMatch(/<h1>Sent to E\.SUN<[^]*E\.SUN accepted the order/);
     orderNo = ((await result()).structuredContent as { orderNo: string }).orderNo;
     expect(sides.map((s) => s.emulator.orders.length)).toEqual([1, 1]);
-    expect(await approve()).toContain("Already handled");
+    expect(await approve()).toContain("Already sent to E.SUN");
     await call("esun_orders");
     // Records it now on both: when the stream would is a matter of timing
     await call("esun_order_updates");
@@ -155,14 +158,14 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
 
   it("forget a removed key the same", async () => {
     await call("esun_place_order", { ...BUY, shares: 1000 });
-    for (const side of sides) expect((await side.owner.submit("/setup", { action: "forget" })).html).toContain("Key removed");
-    expect(await approve()).toContain("Nothing to approve");
+    for (const side of sides) expect((await side.owner.answer("/setup?at=remove", {})).html).toContain("Your E.SUN login is removed");
+    expect(await approve()).toContain("This order isn&#39;t here any more");
     await both((side) => side.app.callTool({ name: "esun_order_result", arguments: { ticket: side.tickets.at(-1)! } }));
     await call("esun_holdings");
   });
 
-  it("reached nothing but E.SUN and Fugle, with one login each", () => {
+  it("reached nothing but E.SUN and Fugle, with one login for each key", () => {
     expect([worker.strays, computer.strays()]).toEqual([[], []]);
-    expect([worker.count("/User/Login"), computer.count("/User/Login")]).toEqual([1, 1]);
+    expect([worker.count("/User/Login"), computer.count("/User/Login")]).toEqual([2, 2]);
   });
 });

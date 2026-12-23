@@ -46,9 +46,12 @@ sequenceDiagram
   A->>You: opens /authorize?client_id…&code_challenge… (PKCE)
   You->>W: GET /authorize
   W->>V: rate limit: 20 starts per 15 min per network
-  W-->>You: page: "APP wants access, returns to HOST"<br/>pending request sealed into the form (15 min)
+  W-->>You: page: "Let APP see your E.SUN account?"<br/>pending request sealed into the form (15 min)
   You->>W: POST PIN
   W->>V: PIN lockout check (5 wrong / 15 min per network, 20 / day)
+  opt no E.SUN login yet
+    W-->>You: the setup steps (2), in the same visit
+  end
   W->>KV: grant for user "owner", one-time code
   W-->>You: redirect to the app with ?code=…
   A->>W: POST /token (code + code_verifier)
@@ -57,7 +60,8 @@ sequenceDiagram
 ```
 
 - **Registering:** dynamic client registration is limited to 5 an hour per address and 10 an hour overall.
-- **The app's name:** only a metadata-document domain is shown as verified. A registered name is whatever the app claimed, so the page also shows where the app will return to.
+- **The app's name** comes from where the app will return to: Claude, ChatGPT and Muse by their own addresses, any other by its host, with a warning. What an app calls itself is shown only for an app on your own computer, and as that.
+- **Connecting before there's an E.SUN login:** the page after the PIN is the first setup step. The request waits in the visit's cookie (below), and the app is let in once E.SUN accepts the login. **Cancel** connects nothing, also while E.SUN is still answering. If the app was let in just before, the page says that it was too late.
 - **Before the PIN:** nothing is stored before the PIN is right. The pending request travels sealed in the form.
 - **The PIN:**
   - Every form that takes a PIN must come from this server's own page (the `Origin` header is checked).
@@ -101,24 +105,41 @@ sequenceDiagram
 
   You->>W: PIN
   W-->>You: cookie: sealed, HttpOnly, SameSite=Strict,<br/>Path=/setup, 15 minutes
-  You->>W: config.ini, E.SUN password, .p12, certificate password
+  You->>W: 1. the key file (config.ini)
   W->>W: check: entry URL is one of E.SUN's two API hosts
+  You->>W: 2. E.SUN password
+  You->>W: 3. the certificate (.p12)
+  W->>V: each part, sealed with AES-GCM, for 15 minutes at most
+  You->>W: 4. the certificate's password
   W->>W: decrypt the .p12 (legacy RC2/3DES) → RSA key + certificate<br/>refuse an expired certificate
   W->>V: store {entry, key, secret, account, password,<br/>private key, certificate, CN}, sealed with AES-GCM
-  V->>V: cancel the orders nobody confirmed yet
+  V->>V: at the same moment, delete the parts from steps 1 to 3<br/>and cancel the orders nobody confirmed yet
   Note over W: the certificate password and the .p12 are not kept
   W->>S: reconfigure (drop any old login)
-  You->>W: "Test connection"
-  W->>S: read something
-  S->>E: login, then a signed read
-  W-->>You: ✓ or the error, in words
+  S->>E: login
+  W-->>You: "Done", or what E.SUN has against it
 ```
 
 **What seals the data:** the `TOKEN_ENCRYPTION_KEY` secret. If that isn't set, the server uses a key it generated once and keeps in a separate `EsunVault` instance named `keyring`.
 
-The same page sets the order limits, turns orders on or off, chooses how orders are confirmed (page or chat), and removes the key.
+**Between the steps** the key file, the password and the certificate wait in the vault, each sealed. They're never in a page, an address or a cookie.
+
+- They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password. The address of a step names its set too.
+- They're deleted in the same call that saves or removes a login, also one from another window, on **Cancel** and **Close settings**, and by an alarm 15 minutes after the last step taken.
+- The certificate's password is used once and kept nowhere.
+- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account. That answer is only about the login the button was for. A button on a page that was open when another login was saved tries nothing and says that the login has changed.
+
+**Practice or real money** comes from the address in the key file, which is where the orders go, whatever the file's `Environment` says.
+
+**When E.SUN refuses the login,** only what's wrong is asked for again: the password (`AGA0000`), or the key's list of allowed addresses (`AGA0002`). Only E.SUN's own answer counts as a refusal. When it's out of order or can't be reached, the page says that the login can't be checked now and stays saved, and asks for nothing. A login E.SUN refused isn't tried again by itself ([section 3](#3-reading-the-account-esunsession)): only a new password, or the owner's **Try the same again**, **Try again** or **See if it works**, tries once more.
+
+**Settings** (`/setup` after the PIN) has the E.SUN login (test it, a new password, other files, remove it), the order limits and how orders are confirmed, the connected assistants (disconnect one), and updates while they're off.
 
 **Replacing or removing the key** cancels every order still waiting for confirmation, since it was prepared for the old key's account. Removing it also deletes the stored login and market-data token, and a request still running can't store them again.
+
+**From practice to real money,** or to another account's real money, the order settings start over: orders are off until the owner turns them on for that account, and a choice to confirm in the chat is gone. It happens in the same call that saves the login. A new password for the same account changes nothing.
+
+**A page that was open while another window changed the login** saves nothing and says so: a password is saved only for the account it was typed for, and orders are turned on only for the login the page was made for.
 
 ## 3. Reading the account (`EsunSession`)
 
@@ -162,6 +183,7 @@ sequenceDiagram
   - Each request is signed with the key its token belongs to, also when the owner replaces the key while it runs.
   - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
   - The server allows itself at most 8 logins a minute and 200 a day.
+  - A login E.SUN refused isn't tried again with the same key and password, since wrong tries could lock the account. That's kept in the object's storage until a login works or another key or password is saved. Until then every call gets `LOGIN_REFUSED`, with what E.SUN said and where the owner can fix it. A call that read the key before another was saved doesn't log in with the old one any more. An address that isn't on the key's list (`AGA0002`), a problem with the request itself, too many requests and an outage don't count, so the next call tries again. Only `AGA0000` is documented as a wrong password. Codes nobody has seen, and a 401 with an empty body, count as a refusal to be careful. Any other 401 comes from something in front of E.SUN and is tried again.
   - The login survives the object being evicted.
 - **The signature on every request except login:**
   - `hex(HMAC-SHA256(apiSecret, apiKey + timestamp + nonce + path + body))`.
@@ -207,7 +229,13 @@ sequenceDiagram
   participant E as E.SUN API
 
   You->>W: open /approve/TICKET
-  W-->>You: the order in words + PIN field
+  W-->>You: the order, "Buy" and "Don't buy"
+  opt "Don't buy"
+    You->>W: no
+    W->>V: end the ticket, unless it was confirmed first
+  end
+  You->>W: "Buy" (only opens the next page)
+  W-->>You: the order in one line + PIN field
   You->>W: PIN
   W->>V: PIN lockout check
   W->>V: take the ticket (gone after this) + book the amount
@@ -230,10 +258,12 @@ sequenceDiagram
   end
 ```
 
+- **Two pages, because a password manager may press a form's only button by itself** once it has filled in the PIN. The first page has no field and can't send anything; the second has the PIN and one button. It's only the answer to "Buy" and has no address, so no link from an assistant can skip the first page. Both are about the same ticket, which never changes, so what was shown is what's sent.
+- **"Don't buy" needs no PIN:** it can only stop an order. `esun_order_result` then says that you said no.
 - **An order goes only to the account it was prepared for.** If the key is replaced after you confirm but before the order leaves, it's refused and the amount is released.
 - **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
 - **`esun_order_result`** says "nothing was sent" only for a ticket nobody confirmed. A confirmed ticket with no result yet is "being sent": if it stays that way, check today's orders before preparing it again. The same holds when the ticket can't be read.
-- **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending.
+- **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending. The page waits up to 20 seconds for that answer first.
 
 ### 4c. Confirming in the chat (opt-in, only for apps on the 2026-07-28 protocol that can ask the user)
 
@@ -248,7 +278,7 @@ sequenceDiagram
   A->>You: shows the question
   You->>A: Yes
   A->>W: tools/call again, with your answer + the request state
-  W->>W: verify the state<br/>then 4b from step 5
+  W->>W: verify the state<br/>then 4b from step 9
   W-->>A: sent / refused / unconfirmed
 ```
 
@@ -351,13 +381,15 @@ sequenceDiagram
   participant S as EsunSession
   participant E as E.SUN API
 
-  You->>P: setup: config.ini, .p12, both passwords
+  You->>P: setup: config.ini, then the E.SUN password
+  P->>V: each sealed, as in section 2
+  You->>P: the .p12 and its password together
   P->>P: refuse a certificate password that's also kept<br/>(login password, PIN, account or ID number)
   P->>P: lock the signing key: PBKDF2-SHA-256,<br/>600,000 rounds, then AES-GCM
   P->>V: store the locked key, sealed like the rest
   Note over P: the password, the .p12 and the open key are gone
 
-  You->>P: /approve/TICKET: the certificate's password
+  You->>P: /approve/TICKET: "Buy", then the certificate's password
   P->>V: read the locked key and its version, count a try
   alt it doesn't open
     P-->>You: "Nothing was sent". The order still waits, nothing is booked
@@ -372,6 +404,10 @@ sequenceDiagram
 ```
 
 - **Wrong passwords** have the same limits as wrong PINs, and count toward the same 20 a day. They have their own 5 in 15 minutes, so `/setup` still opens.
+- **The `.p12` is never saved,** not even between the steps: it comes in one form with its password.
+- **A new login password** that opens the locked key is refused, because the login password is kept. Such a guess counts as a wrong certificate password does, so the page can't be used to try many.
+- **The PIN** is chosen on the first page that needs it. Of two windows, the first one's counts; the other is told that its PIN wasn't saved, and gets no cookie.
+- **Before orders are turned on,** a page says what a harmful program on the computer could do.
 - **Confirming in the chat** isn't offered, and a saved setting that says so is read as the page.
 - **In demo mode** there's no certificate, so the page asks for the PIN.
 
@@ -379,12 +415,12 @@ sequenceDiagram
 
 `npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
 - **`verify/pin.tla.ts`:** guesses sent at once stay within 5 per window; the owner's right PINs never lock them out.
-- **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
-- **`verify/session.tla.ts`:** one new login per refused token per key, and a new key is tested with its own login. It restates the session object's logic, since the checker can't load the Workers runtime.
+- **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused with "Don't buy", all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
+- **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner, not when they asked about an earlier one. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
-- **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown.
+- **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown, and orders allowed for practice stay off with real money until the owner turns them on again.
 - **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Only the page that got a right password takes the order or books it, the order is sent at most once, and it's signed with the key of the account the person was shown.
 - **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.

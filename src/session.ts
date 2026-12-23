@@ -10,7 +10,7 @@ import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { EsunError, KEY_CHANGED, NotConfiguredError, type EsunClient, type OpenedKey } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type EsunClient, type OpenedKey } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -49,6 +49,31 @@ interface Live {
   session: Session;
 }
 
+/** What E.SUN had against a login */
+interface Refusal {
+  message: string;
+  code: string;
+}
+
+/** The last login E.SUN refused, by the version of the key it was made with */
+const REFUSED = "login-refused";
+type Refused = Refusal & { version: number };
+
+/** How long the same press may come again: a page of the settings can be used no longer */
+const PRESS_MS = 15 * 60_000;
+
+class LoginRefused extends EsunError {
+  constructor(readonly said: Refusal) {
+    super(`E.SUN refused this server's login: ${said.message} (${said.code}). It isn't tried again by itself, since wrong tries could lock the account.`, LOGIN_REFUSED);
+  }
+}
+
+/** Why the owner's login didn't work. Without a `code`, E.SUN said nothing about the login, and it may well be right. */
+export interface LoginFailure {
+  message: string;
+  code?: string;
+}
+
 export type CallResult = { ok: true; result: unknown } | { ok: false; error: string; code?: string; maybeSent?: boolean; notConfigured?: boolean };
 
 type Method =
@@ -76,6 +101,42 @@ function failure(err: unknown, write: boolean): CallResult & { ok: false } {
   return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: write };
 }
 
+/** As E.SUN writes its codes: a gateway's own are numbers, and this server's have one letter */
+const ESUN_CODE = /^[A-Z]{2,3}\d{4,5}$/;
+/** Documented as E.SUN's: too many requests (AGR…), and the trading system is down */
+const OUT_OF_ORDER = /^(?:AGR\d+|AG00004)$/;
+/**
+ * Answers that aren't about the account or its password, and that can stop
+ * without the owner here. Documented: the address isn't on the key's list
+ * (AGA0002), a header is missing, the clock is off (AGA0001, AGA0005). Seen in
+ * the simulation: the signature, the nonce, and the AWA ones.
+ */
+const NOT_THE_LOGIN = new Set(["AGA0001", "AGA0002", "AGA0003", "AGA0004", "AGA0005", "AWA0001", "AWA0004", "AWA0005"]);
+
+/** E.SUN's own answer to a login; null when it's out of order, can't be reached, or something in front of it answered. */
+function answerOf(err: unknown): Refusal | null {
+  if (!(err instanceof EsunError) || !err.status || err.status < 400 || err.status >= 500) return null;
+  const { code = "" } = err;
+  if (ESUN_CODE.test(code)) return OUT_OF_ORDER.test(code) ? null : { message: err.message.slice(0, 200), code };
+  // A guess: E.SUN answers a made-up token with a 401 and nothing else, so perhaps a wrong password too
+  return err.status === 401 && err.empty ? { message: "E.SUN refused the login", code: "HTTP 401" } : null;
+}
+
+/**
+ * Whether another try could count as one more wrong password, which may lock
+ * the account. Only AGA0000 is documented as a wrong password, and nobody has
+ * tried one. The rest is a guess on the careful side: any answer that isn't
+ * known to be about something else counts too.
+ */
+const refusesLogin = ({ code }: Refusal) => !NOT_THE_LOGIN.has(code);
+
+function loginFailure(err: unknown): LoginFailure {
+  if (err instanceof LoginRefused) return err.said;
+  const said = answerOf(err);
+  if (said) return said;
+  return { message: err instanceof EsunError || err instanceof NotConfiguredError ? err.message : "Unexpected error talking to E.SUN" };
+}
+
 /** E.SUN's 401s for a missing header, a malformed nonce and a clock that's off: a new login fixes none of them. */
 const REQUEST_FAULTS = new Set(["AWA0001", "AWA0004", "AWA0005"]);
 
@@ -97,6 +158,10 @@ export class EsunSession extends DurableObject<Env> {
   private resets = 0;
   /** Counts removals of the key, so a call that read it before doesn't bring it back */
   private forgets = 0;
+  /** The newest key any call has read, so a call that read an older one before doesn't log in with it */
+  private newest = 0;
+  /** The owner's presses of buttons that log in, until they're answered */
+  private pressing = new Map<string, Promise<LoginFailure | null>>();
 
   private sealer() {
     return new Sealer(() => encryptionKey(this.env));
@@ -115,6 +180,7 @@ export class EsunSession extends DurableObject<Env> {
       throw new NotConfiguredError();
     }
     const { version } = stored;
+    this.newest = Math.max(this.newest, version);
     if (this.loaded?.version === version) return this.loaded;
     const creds = await openCredentials(this.env, stored.sealed);
     const key = creds.keyPkcs8 ? importSigningKey(fromBase64(creds.keyPkcs8)) : null;
@@ -131,25 +197,36 @@ export class EsunSession extends DurableObject<Env> {
     return loaded;
   }
 
-  private async login(fresh = false): Promise<Live> {
+  /** `again`: the version the owner asks to try once more, also when E.SUN refused it before. */
+  private async login(fresh = false, again?: number): Promise<Live> {
     const loaded = await this.credentials();
     if (!fresh) {
       const s = await this.current(loaded.version);
       if (s && s.version === loaded.version && Date.now() - s.at < SESSION_MAX_AGE_MS) return { loaded, session: s };
     }
-    return { loaded, session: await this.newSession(loaded) };
+    return { loaded, session: await this.newSession(loaded, again) };
   }
 
-  private newSession({ version, creds, api }: Loaded): Promise<Session> {
+  private async newSession({ version, creds, api }: Loaded, again: number | undefined): Promise<Session> {
+    const refused = await this.ctx.storage.get<Refused>(REFUSED);
     // A login with an older key can't stand in for this one: it would test or use the wrong key
     if (this.loggingIn?.version === version) return this.loggingIn.done;
+    if (refused?.version === version && again !== version) throw new LoginRefused({ message: refused.message, code: refused.code });
+    // E.SUN may have refused it as well: only the newest key's refusal is on record
+    if (version < this.newest) throw new EsunError("The E.SUN key was changed meanwhile", KEY_CHANGED);
     const done: Promise<Session> = (async () => {
       const vault = vaultOf(this.env);
       for (const { bucket, limit, windowMs } of LOGIN_LIMITS) {
         const r = await vault.rateLimit(bucket, limit, windowMs);
         if (!r.ok) throw new EsunError(`Too many E.SUN logins; try again in ${Math.ceil(r.retryAfterMs / 60_000)} minutes.`, "RATE");
       }
-      const result = await api.login(creds.account, creds.password);
+      const result = await api.login(creds.account, creds.password).catch(async (err: unknown) => {
+        const said = answerOf(err);
+        if (!said || !refusesLogin(said)) throw err;
+        await this.remember({ version, ...said });
+        throw new LoginRefused(said);
+      });
+      await this.remember({ version });
       const session: Session = { ...result, version, at: Date.now() };
       if (this.loaded?.version === version) {
         this.session = session;
@@ -163,6 +240,14 @@ export class EsunSession extends DurableObject<Env> {
     });
     this.loggingIn = { version, done };
     return done;
+  }
+
+  /** Keeps what E.SUN had against this key's login, or forgets it when that worked. A late answer to an older key's changes nothing. */
+  private async remember(answer: Refused | { version: number }): Promise<void> {
+    const kept = await this.ctx.storage.get<Refused>(REFUSED);
+    if (kept && kept.version > answer.version) return;
+    if ("code" in answer) await this.ctx.storage.put(REFUSED, answer);
+    else if (kept) await this.ctx.storage.delete(REFUSED);
   }
 
   /**
@@ -183,13 +268,14 @@ export class EsunSession extends DurableObject<Env> {
   /**
    * The session in memory, else the one stored before the object was evicted.
    * Calls that restore together keep the first one, so they hold the same
-   * session and a refusal of it is recognised.
+   * session and a refusal of it is recognised. One of a key replaced since
+   * isn't kept.
    */
   private async current(version: number): Promise<Session | null> {
     if (this.session) return this.session;
     const resets = this.resets;
     const restored = await this.restore(version);
-    if (this.resets === resets) this.session ??= restored;
+    if (this.resets === resets && this.loaded?.version === version) this.session ??= restored;
     return this.session;
   }
 
@@ -272,17 +358,52 @@ export class EsunSession extends DurableObject<Env> {
     }
   }
 
-  /** Logs in with the saved key now: null, or why it failed. */
-  async reconfigure(): Promise<string | null> {
-    try {
+  /** Logs in with the key saved just now: null, or why it failed. `press` names the button's page and `version` the key, see `once`. */
+  reconfigure(press: string, version: number): Promise<LoginFailure | null> {
+    return this.once(press, version, async () => {
       await this.drop();
       await this.login(true);
-      return null;
-    } catch (err) {
-      return err instanceof Error ? `${err.message}${err instanceof EsunError && err.code ? ` (${err.code})` : ""}` : "unknown error";
-    }
+    });
   }
 
+  /** Whether the login works: null, or why not. Logs in only when it isn't yet, and tries one that E.SUN refused only with `again`. */
+  check(press: string, version: number, again = false): Promise<LoginFailure | null> {
+    return this.once(press, version, async () => {
+      if (again && (await this.ctx.storage.get(REFUSED))) await this.login(true, version);
+      await this.run("marketStatus", []);
+    });
+  }
+
+  /**
+   * A second click on the same button gets the first one's answer, also when
+   * it comes after others or after a restart: trying a wrong password twice
+   * could lock the account. That answer is only about the login the button was
+   * for: another password typed on the same page is another login.
+   */
+  private once(page: string, version: number, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    const press = `${page}:${version}`;
+    let answer = this.pressing.get(press);
+    if (!answer) {
+      answer = this.firstTime(press, logIn).finally(() => this.pressing.delete(press));
+      this.pressing.set(press, answer);
+    }
+    return answer;
+  }
+
+  private async firstTime(press: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    const { storage } = this.ctx;
+    const at = Date.now();
+    for (const [key, p] of await storage.list<{ at: number }>({ prefix: "press:" })) if (at - p.at >= PRESS_MS) await storage.delete(key);
+    const before = await storage.get<{ failure: LoginFailure | null }>(`press:${press}`);
+    if (before) return before.failure;
+    // Written before E.SUN is asked: this object may stop before the answer comes
+    await storage.put(`press:${press}`, { at, failure: { message: "E.SUN's answer didn't arrive" } });
+    const failure = await logIn().then(() => null, loginFailure);
+    await storage.put(`press:${press}`, { at, failure });
+    return failure;
+  }
+
+  /** A refused login stays on record: it says which one, and another may be saved and refused by now. */
   async forget(): Promise<void> {
     this.forgets += 1;
     this.loaded = null;
@@ -390,8 +511,11 @@ export class SessionClient implements EsunClient {
     throw new EsunError(r.error, r.code, r.maybeSent ?? false);
   }
 
-  reconfigure(): Promise<string | null> {
-    return this.stub().reconfigure();
+  reconfigure(press: string, version: number): Promise<LoginFailure | null> {
+    return this.stub().reconfigure(press, version);
+  }
+  check(press: string, version: number, again: boolean): Promise<LoginFailure | null> {
+    return this.stub().check(press, version, again);
   }
   forget(): Promise<void> {
     return this.stub().forget();

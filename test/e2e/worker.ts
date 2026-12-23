@@ -23,7 +23,7 @@ const TAIPEI = 8 * HOUR;
 const EMULATED = new Set(["esuntradingapi-simulation.esunsec.com.tw", "api.fugle.tw"]);
 
 /** The next weekday's 10:00 in Taiwan: ahead of the real clock, so nothing the server stores has expired. */
-function nextMorning(): number {
+export function nextMorning(): number {
   const now = Date.now();
   for (let t = now - ((now + TAIPEI) % DAY) + 10 * HOUR; ; t += DAY) {
     const weekday = new Date(t + TAIPEI).getUTCDay();

@@ -10,7 +10,7 @@ import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { EsunError, KEY_CHANGED, NotConfiguredError, type EsunClient } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, NotConfiguredError, type EsunClient, type OpenedKey } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -39,7 +39,8 @@ interface Loaded {
   version: number;
   creds: Credentials;
   api: EsunApi;
-  key: Promise<CryptoKey>;
+  /** Null when it's kept locked: then each order brings it opened */
+  key: Promise<CryptoKey> | null;
 }
 
 /** A login and the key it was made with. A request signs with one and carries the other's token, so they travel together. */
@@ -101,6 +102,11 @@ export class EsunSession extends DurableObject<Env> {
     return new Sealer(() => encryptionKey(this.env));
   }
 
+  /** Carries every request to E.SUN; it must send each one at most once. */
+  protected fetchEsun(url: string, init?: RequestInit): Promise<Response> {
+    return fetch(url, init);
+  }
+
   private async credentials(): Promise<Loaded> {
     const forgets = this.forgets;
     const stored = await vaultOf(this.env).credentials();
@@ -111,10 +117,11 @@ export class EsunSession extends DurableObject<Env> {
     const { version } = stored;
     if (this.loaded?.version === version) return this.loaded;
     const creds = await openCredentials(this.env, stored.sealed);
-    const key = importSigningKey(fromBase64(creds.keyPkcs8));
+    const key = creds.keyPkcs8 ? importSigningKey(fromBase64(creds.keyPkcs8)) : null;
     // Settled here so a bad key surfaces when an order is signed, not as an unhandled rejection
-    key.catch(() => undefined);
-    const loaded: Loaded = { version, creds, api: new EsunApi({ entry: creds.entry, apiKey: creds.apiKey, apiSecret: creds.apiSecret }), key };
+    key?.catch(() => undefined);
+    const api = new EsunApi({ entry: creds.entry, apiKey: creds.apiKey, apiSecret: creds.apiSecret, fetch: (url, init) => this.fetchEsun(String(url), init) });
+    const loaded: Loaded = { version, creds, api, key };
     // A key removed or replaced since this call read it serves only this call
     if (this.forgets === forgets && (this.loaded?.version ?? 0) < version) {
       this.loaded = loaded;
@@ -323,17 +330,17 @@ export class EsunSession extends DurableObject<Env> {
         return `${loaded.creds.entry.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(session.token)}`;
       }
       case "placeOrder": {
-        const [order, memo, key] = args as [OrderObject, string, number];
-        return convert.placeOrderResponse(data(await this.write(key, "/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s), { memo: memo ?? "" })));
+        const [order, memo, key, opened] = args as [OrderObject, string, number, OpenedKey?];
+        return convert.placeOrderResponse(data(await this.write(key, opened, "/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s), { memo: memo ?? "" })));
       }
       case "modifyPrice": {
-        const [ref, change, key] = args as [OrderRef, { price: number } | { priceFlag: PriceFlag }, number];
-        return convert.replaceOrderResponse(data(await this.write(key, "/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s))));
+        const [ref, change, key, opened] = args as [OrderRef, { price: number } | { priceFlag: PriceFlag }, number, OpenedKey?];
+        return convert.replaceOrderResponse(data(await this.write(key, opened, "/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s))));
       }
       case "cancelQuantity": {
-        const [ref, quantity, key] = args as [OrderRef, number, number];
+        const [ref, quantity, key, opened] = args as [OrderRef, number, number, OpenedKey?];
         if (!Number.isInteger(quantity) || quantity < 0) throw new EsunError("Cancel quantity must be a whole number", "O00006");
-        return convert.replaceOrderResponse(data(await this.write(key, "/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s))));
+        return convert.replaceOrderResponse(data(await this.write(key, opened, "/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s))));
       }
       default:
         throw new EsunError("Unknown call");
@@ -344,14 +351,16 @@ export class EsunSession extends DurableObject<Env> {
    * Signs and sends one order request with the key it was confirmed for. Never
    * sent twice, except when E.SUN refused the token (401): it hadn't looked at the order.
    */
-  private async write(keyVersion: number, path: string, plaintextFor: (s: Session) => string, extra: Record<string, unknown> = {}): Promise<unknown> {
+  private async write(keyVersion: number, opened: OpenedKey | undefined, path: string, plaintextFor: (s: Session) => string, extra: Record<string, unknown> = {}): Promise<unknown> {
     const send = async ({ loaded: { version, api, creds, key }, session: s }: Live) => {
-      if (version !== keyVersion) throw new EsunError("The E.SUN key was changed after this was prepared", KEY_CHANGED);
+      if (version !== keyVersion || (opened && opened.version !== version)) throw new EsunError("The E.SUN key was changed after this was prepared", KEY_CHANGED);
+      const signingKey = await (opened?.key ?? key);
+      if (!signingKey) throw new EsunError("The key that signs orders is locked", "A00003");
       if (!creds.certificateCN.startsWith(s.nationalID)) {
         throw new EsunError("The saved certificate belongs to another ID than this E.SUN account. Upload the account's own certificate on the setup page.", "A00003");
       }
       const plaintext = plaintextFor(s);
-      const signature = await signPlaintext(plaintext, await key, fromBase64(creds.certificate));
+      const signature = await signPlaintext(plaintext, signingKey, fromBase64(creds.certificate));
       return api.post(s.token, path, { ...extra, plaintext, signature });
     };
     const { answer } = await this.withLogin(send, [401]);
@@ -425,14 +434,14 @@ export class SessionClient implements EsunClient {
   volumePerUnit(symbol: string) {
     return this.call<number>("volumePerUnit", symbol);
   }
-  placeOrder(order: OrderObject, memo: string, key: number) {
-    return this.call<Awaited<ReturnType<EsunClient["placeOrder"]>>>("placeOrder", order, memo, key);
+  placeOrder(order: OrderObject, memo: string, key: number, opened?: OpenedKey) {
+    return this.call<Awaited<ReturnType<EsunClient["placeOrder"]>>>("placeOrder", order, memo, key, ...(opened ? [opened] : []));
   }
-  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number) {
-    return this.call<Awaited<ReturnType<EsunClient["modifyPrice"]>>>("modifyPrice", order, change, key);
+  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number, opened?: OpenedKey) {
+    return this.call<Awaited<ReturnType<EsunClient["modifyPrice"]>>>("modifyPrice", order, change, key, ...(opened ? [opened] : []));
   }
-  cancelQuantity(order: OrderRef, quantity: number, key: number) {
-    return this.call<Awaited<ReturnType<EsunClient["cancelQuantity"]>>>("cancelQuantity", order, quantity, key);
+  cancelQuantity(order: OrderRef, quantity: number, key: number, opened?: OpenedKey) {
+    return this.call<Awaited<ReturnType<EsunClient["cancelQuantity"]>>>("cancelQuantity", order, quantity, key, ...(opened ? [opened] : []));
   }
   streamUrl(fresh = false) {
     return this.call<string>("streamUrl", fresh);

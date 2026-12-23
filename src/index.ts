@@ -7,14 +7,12 @@ import { OAuthProvider, type OAuthResourceAuth } from "@cloudflare/workers-oauth
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import pkg from "../package.json" with { type: "json" };
 import updateWorkflow from "../docs/update-esun-mcp-app.yml";
-import { handleApprove } from "./approve.js";
 import { handleAuthorize } from "./authorize.js";
 import { accountFor } from "./backend.js";
 import { vaultOf, type Env } from "./env.js";
-import { landing } from "./landing.js";
 import { clientKey } from "./pin.js";
 import { createServer } from "./server.js";
-import { handleSetup } from "./setup.js";
+import { site } from "./site.js";
 import { handleUpdates, updatesLink } from "./updates.js";
 
 export { EsunSession } from "./session.js";
@@ -71,15 +69,13 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
   },
 };
 
-const site: ExportedHandler<Env> = {
+/** The pages, with those only a deployed server has */
+const pages: ExportedHandler<Env> = {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
-    if (pathname === "/setup") return handleSetup(request, env);
-    if (pathname.startsWith("/approve/")) return handleApprove(request, env);
-    if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
     if (pathname.startsWith("/updates/") && request.method === "GET") return handleUpdates(request, env, updateWorkflow);
-    return new Response("Not found", { status: 404 });
+    return site(request, env);
   },
 };
 
@@ -98,7 +94,7 @@ function providerFor(origin: string): OAuthProvider<Env> {
     provider = new OAuthProvider<Env>({
       apiRoute: "/mcp",
       apiHandler: mcp,
-      defaultHandler: site,
+      defaultHandler: pages,
       authorizeEndpoint: "/authorize",
       tokenEndpoint: "/token",
       clientRegistrationEndpoint: "/register",

@@ -20,6 +20,12 @@ import type {
   Market,
 } from "./types.js";
 
+/** The key that signs orders, opened for one order with the certificate's password, and the version of the saved key it belongs to */
+export interface OpenedKey {
+  version: number;
+  key: CryptoKey;
+}
+
 export interface EsunClient {
   inventories(): Promise<Holding[]>;
   orders(): Promise<OrderResult[]>;
@@ -37,12 +43,13 @@ export interface EsunClient {
   /**
    * `key` on this and the other writes: the version of the saved key the
    * person confirmed it for. Refused with KEY_CHANGED when that's not the key in use.
+   * `opened` is needed where the signing key is kept locked (LockedKey).
    */
-  placeOrder(order: OrderObject, memo: string, key: number): Promise<PlaceOrderResponse>;
+  placeOrder(order: OrderObject, memo: string, key: number, opened?: OpenedKey): Promise<PlaceOrderResponse>;
   /** A new limit price, or a price flag (limit up/down, flat, market) */
-  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number): Promise<ReplaceOrderResponse>;
+  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number, opened?: OpenedKey): Promise<ReplaceOrderResponse>;
   /** Cancels this many lots (or shares, for odd lots); all remaining cancels the order */
-  cancelQuantity(order: OrderRef, quantity: number, key: number): Promise<ReplaceOrderResponse>;
+  cancelQuantity(order: OrderRef, quantity: number, key: number, opened?: OpenedKey): Promise<ReplaceOrderResponse>;
   /** The order/fill stream's URL, valid for this login */
   /** fresh: log in again first, after E.SUN refused the last token */
   streamUrl(fresh?: boolean): Promise<string>;

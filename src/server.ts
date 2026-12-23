@@ -17,6 +17,7 @@ import {
 } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import type { Account } from "./account.js";
+import { approvalSecret, confirmIn } from "./approval.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { OrderRuleError, SESSIONS, TIME_IN_FORCE, TRADES } from "./esun/rules.js";
 import { orderEvents, readEvents, refreshOrderEvents } from "./events.js";
@@ -58,14 +59,15 @@ function outcomeResult(o: Outcome): CallToolResult {
   return o.status === "sent" ? r : { ...r, isError: o.status !== "refused" ? true : r.isError };
 }
 
-function awaitingPage(p: Prepared): CallToolResult {
+function awaitingPage(p: Prepared, secret: string): CallToolResult {
   return ok(
-    `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with their PIN (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
+    `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
     { status: "awaiting_confirmation", ticket: p.id, description: p.description, approveUrl: p.approveUrl, expiresAt: p.expiresAt },
   );
 }
 
-const INSTRUCTIONS = `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (in the chat, or on an approval page with their PIN); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
+const instructionsFor = (env: Env) =>
+  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
 
 export async function createServer(o: ServerOptions): Promise<McpServer> {
   const { env, origin, account } = o;
@@ -78,14 +80,14 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
   });
 
   const instructions = o.updatesLink
-    ? `${INSTRUCTIONS}\n\nAutomatic updates are off for this server. Once, tell the user to open ${o.updatesLink} and click "Commit changes" to turn them on.`
-    : INSTRUCTIONS;
+    ? `${instructionsFor(env)}\n\nAutomatic updates are off for this server. Once, tell the user to open ${o.updatesLink} and click "Commit changes" to turn them on.`
+    : instructionsFor(env);
 
   const server = new McpServer(
     { name: "esun-mcp-app", title: "E.SUN Securities (unofficial)", version: o.version },
     {
       instructions,
-      extensions: [await skills(), orderEvents(env, account)],
+      extensions: [await skills(approvalSecret(env), !env.OWN_COMPUTER), orderEvents(env, account)],
       requestState: { verify: codec.verify },
       // Nothing about requests or accounts in logs
       logger: { debug: () => undefined, warn: () => undefined },
@@ -203,7 +205,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         const s = b.settings;
         const out = {
           ordersOn: s.orders === "on",
-          confirmation: s.confirm,
+          confirmation: confirmIn(env, s),
           environment: creds?.info.environment ?? null,
           day: b.day,
           dailyLimitTwd: s.dailyLimitTwd,
@@ -243,7 +245,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     if (settings.orders !== "on") {
       return fail(`Orders are turned off on this server. The owner can turn them on at ${origin}/setup. Nothing was sent.`);
     }
-    if (settings.confirm === "chat" && canAskInChat(ctx)) {
+    if (confirmIn(env, settings) === "chat" && canAskInChat(ctx)) {
       const argsKey = await sha256Hex(JSON.stringify(args));
       const state = ctx.mcpReq.requestState<{ ticket: string; args: string }>();
       if (state && state.args === argsKey) {
@@ -260,7 +262,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         requestState: await codec.mint({ ticket: p.id, args: argsKey }, ctx),
       });
     }
-    return awaitingPage(await prepare());
+    return awaitingPage(await prepare(), approvalSecret(env));
   }
 
   const Symbol = z.string().regex(/^[0-9A-Za-z]{4,6}$/).describe("Taiwan stock code, e.g. 2884 or 0050");

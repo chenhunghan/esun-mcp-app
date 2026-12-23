@@ -62,7 +62,8 @@ function deployed(text: string): string {
 
 const haveTools = ["bash", "rsync", "git", "tar"].every((t) => spawnSync("which", [t]).status === 0);
 
-describe.skipIf(!haveTools)("the update workflow in a copy", () => {
+// Each test starts dozens of programs, which takes seconds on a busy computer
+describe.skipIf(!haveTools)("the update workflow in a copy", { timeout: 30_000 }, () => {
   let root: string;
   let copy: string;
 

@@ -4,7 +4,7 @@
  */
 import { memorySkillFiles, SkillsExtension, type SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 
-const TRADING = `---
+const trading = (approvalSecret: string, inChat: boolean) => `---
 name: esun-trading
 description: How to read an E.SUN Securities (玉山證券) account and place Taiwan stock orders safely with this server. Use before any order, change or cancel.
 ---
@@ -30,7 +30,7 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - Market data has its own rate limits; don't poll quotes in a loop.
 
 ## Confirming
-- An order tool never sends right away. It either asks the user in the chat, or returns an approval link: give the user the link (they confirm with their PIN), then call \`esun_order_result\` with the ticket.
+- An order tool never sends right away. It ${inChat ? "either asks the user in the chat, or " : ""}returns an approval link: give the user the link (they confirm with ${approvalSecret}), then call \`esun_order_result\` with the ticket.
 - Never confirm on the user's behalf, never open the approval link yourself, and never place the same order again while a ticket is pending.
 - If a result says **unconfirmed**, the order may exist at E.SUN: check \`esun_orders\` before doing anything else, and never resend it blindly.
 
@@ -39,9 +39,15 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - E.SUN limits order queries to about 12 a minute; don't poll faster than every 10 seconds.
 `;
 
-let catalog: Promise<SkillCatalog> | undefined;
+const catalogs = new Map<string, Promise<SkillCatalog>>();
 
-export function skills(): Promise<SkillCatalog> {
-  catalog ??= SkillsExtension.load(memorySkillFiles({ "esun-trading/SKILL.md": TRADING }), { prefix: "esun" });
+/** `approvalSecret`: what the approval page asks for. `inChat`: whether an order can also be confirmed there. */
+export function skills(approvalSecret: string, inChat: boolean): Promise<SkillCatalog> {
+  const text = trading(approvalSecret, inChat);
+  let catalog = catalogs.get(text);
+  if (!catalog) {
+    catalog = SkillsExtension.load(memorySkillFiles({ "esun-trading/SKILL.md": text }), { prefix: "esun" });
+    catalogs.set(text, catalog);
+  }
   return catalog;
 }

@@ -440,7 +440,9 @@ describe("probe end to end against a fake E.SUN", () => {
   });
 
   it("puts no account data, token, IP, amount or order number in the report or the summary", () => {
-    const text = readFileSync(out, "utf8");
+    // Without its own time: at 30.5 seconds past the minute that reads like a price below
+    const text = readFileSync(out, "utf8").replace(/"generatedAt": "[\d:.TZ-]+"/, "");
+    expect(text).not.toContain("generatedAt");
     const summary = run.stdout.slice(run.stdout.indexOf("E.SUN probe summary"));
     for (const secret of ["TOK123", "1.2.3.4", "A123456789", "fakekey", "fakesecret", "fakepw", "certpass", "PROV1", "PAY1", "MDTOKEN", "A0001", "30.5", "2884", "30543"]) {
       expect(text, secret).not.toContain(secret);

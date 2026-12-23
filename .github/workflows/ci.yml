@@ -29,3 +29,27 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run verify
+
+  local:
+    name: The command for your own computer, on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest in package.json's engines, and the current one
+        node: ["24.0.0", "26"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:local
+      # Installed as npx does it, from the package npm would publish
+      - run: npm pack
+      - run: npm install --global ./esun-mcp-app-*.tgz
+      - run: esun-mcp-app reset

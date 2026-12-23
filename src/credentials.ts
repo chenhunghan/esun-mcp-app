@@ -5,7 +5,7 @@
  * with the server's key.
  */
 import { Sealer } from "./crypto.js";
-import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { encryptionKey, vaultOf, type Env, type LockedKey } from "./env.js";
 import type { CredentialInfo } from "./vault.js";
 
 export interface Credentials {
@@ -16,7 +16,9 @@ export interface Credentials {
   account: string;
   password: string;
   /** PKCS#8 DER, base64: signs orders */
-  keyPkcs8: string;
+  keyPkcs8?: string;
+  /** Instead of it on the owner's own computer: opened with the certificate's password for each order */
+  lockedKey?: LockedKey;
   /** DER, base64: travels inside each signed order */
   certificate: string;
   /** E.SUN checks it starts with the account holder's national ID */

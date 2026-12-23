@@ -3,6 +3,28 @@ import type { EsunSession } from "./session.js";
 import type { EsunStream } from "./stream.js";
 import type { EsunVault } from "./vault-do.js";
 
+/** The key that signs orders, encrypted with a key made from the certificate's password. All base64. */
+export interface LockedKey {
+  salt: string;
+  rounds: number;
+  iv: string;
+  sealed: string;
+}
+
+/**
+ * Where the server runs on the owner's own computer, its files are within
+ * reach of every program that runs as the owner. There the key that signs
+ * orders is kept only locked, and approving an order takes the certificate's
+ * password instead of the PIN.
+ */
+export interface OwnComputer {
+  /** The command that forgets everything, to start over with a new PIN */
+  reset: string;
+  lockKey(pkcs8: Uint8Array, password: string): Promise<LockedKey>;
+  /** Null when the password isn't right */
+  openKey(locked: LockedKey, password: string): Promise<CryptoKey | null>;
+}
+
 export interface Env {
   /** The owner's PIN: asked before an app is connected, on the setup page and to approve orders */
   OWNER_PIN?: string;
@@ -15,6 +37,8 @@ export interface Env {
   ESUN_DEMO?: string;
   /** Set by the build while the copy lacks its update workflow: "owner/repo#branch" or "unknown" */
   UPDATES_OFF?: string;
+  /** Set only on the owner's own computer, never on Cloudflare */
+  OWN_COMPUTER?: OwnComputer;
   VAULT: DurableObjectNamespace<EsunVault>;
   ESUN: DurableObjectNamespace<EsunSession>;
   /** E.SUN's order/fill WebSocket, open while orders can change */

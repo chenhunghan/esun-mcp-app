@@ -4,8 +4,8 @@
  * connects to it, and starts it first if needed. It ends by itself when
  * nobody needs it.
  */
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { PassThrough, type Duplex, type Readable } from "node:stream";
@@ -19,9 +19,25 @@ import { serve } from "./web.js";
 
 const CHECK_MS = 30_000;
 /** The answer to a command that can go on with this server. One byte, so it never comes in parts. */
-const STAYS = "y";
+export const STAYS = "y";
+export const SERVER_ID_LENGTH = 64;
 
 const databaseFile = (dir: string) => join(dir, "data.sqlite");
+
+const idFile = (dir: string) => join(dir, "server.id");
+
+/**
+ * What the running server answers to "hello", new each time one starts. Only
+ * this user can read it. On Windows any user could take the server's place
+ * while it's off, since a pipe isn't in the folder.
+ */
+export function serverId(dir: string): string {
+  try {
+    return readFileSync(idFile(dir), "utf8");
+  } catch {
+    return "";
+  }
+}
 
 /** For the one process that may use the data, until it ends; null when another has it. */
 export function lockData(dir: string): Lock | null {
@@ -85,6 +101,8 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   /** The commands told to go on with this server: it doesn't end for a newer version, or by itself, while one is connected */
   const users = new Set<Socket>();
   const path = socketPath(dir);
+  const id = randomBytes(SERVER_ID_LENGTH / 2).toString("hex");
+  writeFileSync(idFile(dir), id);
   // Only the holder of the lock gets here, so a socket file is left from a crash
   if (process.platform !== "win32") rmSync(path, { force: true });
   const door = createServer((socket) => {
@@ -99,7 +117,10 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
       // Nothing begins here any more: the command starts a new server once this one has ended
       if (ending) return void socket.destroy();
       lastUsed = Date.now();
-      if (line.startsWith("version ")) {
+      if (line === "hello") {
+        socket.write(id);
+        hear(socket, rest);
+      } else if (line.startsWith("version ")) {
         // An update, or an older version that the owner named: that command starts its own server, once nobody uses this one
         if (line !== `version ${app.version}` && !users.size && !working) return stop(socket);
         // Counted before it's told so, on the connection it goes on with: nothing can end the server in between

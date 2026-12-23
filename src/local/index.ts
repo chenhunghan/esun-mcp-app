@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { app } from "./app.js";
-import { clearData, enterFolder, runDaemon, socketPath } from "./daemon.js";
+import { clearData, enterFolder, runDaemon, serverId, SERVER_ID_LENGTH, socketPath, STAYS } from "./daemon.js";
 
 const START_MS = 15_000;
 const ANSWER_MS = 10_000;
@@ -24,48 +24,51 @@ const atMost = (ms: number) => Number(process.env["LOCAL_ANSWER_MS"] ?? ms);
 const base = resolve(process.env[app.dirVariable] ?? join(homedir(), `.${app.name}`));
 const dir = join(base, app.subfolder);
 
-const dial = () =>
-  new Promise<Socket | null>((done) => {
-    const socket = connect(socketPath(dir));
-    socket.once("connect", () => done(socket)).once("error", () => done(null));
-  });
-
-/** What the server says, "" when it ends instead, null when it's there but says nothing in time. */
-async function ask(socket: Socket, what: string, ms: number): Promise<string | null> {
-  let answer = "";
-  let late = false;
-  const timer = setTimeout(() => {
-    late = true;
-    socket.destroy();
-  }, ms);
-  socket.write(`${what}\n`);
-  try {
-    for await (const chunk of socket) answer += String(chunk);
-  } catch {
-    answer = "";
+class NoAnswerError extends Error {
+  constructor() {
+    super(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
   }
-  clearTimeout(timer);
-  return late ? null : answer;
 }
 
-const noAnswer = () => new Error(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
+/** What the server says to this: so many characters, or all until it ends the connection. */
+function ask(socket: Socket, what: string, ms: number, length = Infinity): Promise<string> {
+  return new Promise((done, fail) => {
+    let answer = "";
+    const timer = setTimeout(() => {
+      socket.destroy();
+      fail(new NoAnswerError());
+    }, ms);
+    const onData = (chunk: Buffer) => {
+      answer += chunk.toString();
+      if (answer.length >= length) end();
+    };
+    const end = () => {
+      clearTimeout(timer);
+      socket.off("data", onData).off("close", end);
+      done(answer);
+    };
+    socket.on("data", onData).once("close", end);
+    socket.write(`${what}\n`);
+  });
+}
+
+/** A connection to the server; null when there's none, or another program answers in its place. */
+async function dial(ms = atMost(ANSWER_MS)): Promise<Socket | null> {
+  const socket = await new Promise<Socket | null>((done) => {
+    const s = connect(socketPath(dir));
+    s.once("connect", () => done(s)).once("error", () => done(null));
+  });
+  if (!socket) return null;
+  const id = await ask(socket, "hello", ms, SERVER_ID_LENGTH);
+  if (id && id === serverId(dir)) return socket;
+  socket.destroy();
+  return null;
+}
 
 /** A connection to a server that stays while it's open; null when there's none, or when it ends to make room for this version. */
 async function enter(): Promise<Socket | null> {
   const socket = await dial();
-  if (!socket) return null;
-  return new Promise((done, fail) => {
-    const timer = setTimeout(() => {
-      socket.destroy();
-      fail(noAnswer());
-    }, atMost(ANSWER_MS));
-    const answered = (stays: boolean) => {
-      clearTimeout(timer);
-      done(stays ? socket : null);
-    };
-    socket.once("data", () => answered(true)).once("close", () => answered(false));
-    socket.write(`version ${app.version}\n`);
-  });
+  return socket && (await ask(socket, `version ${app.version}`, atMost(ANSWER_MS), STAYS.length)) ? socket : null;
 }
 
 /** A connection to the server, started if needed. */
@@ -117,9 +120,13 @@ function openInBrowser(url: string): void {
 
 async function reset(): Promise<void> {
   // The running server erases its own data: from outside, it could go on with what it has open
-  for (const end = Date.now() + atMost(RESET_MS); Date.now() < end; await delay(50)) {
-    const running = await dial();
-    if (running ? (await ask(running, "reset", end - Date.now())) === "done" : clearData(dir)) return;
+  try {
+    for (const end = Date.now() + atMost(RESET_MS); Date.now() < end; await delay(50)) {
+      const running = await dial(end - Date.now());
+      if (running ? (await ask(running, "reset", end - Date.now())) === "done" : clearData(dir)) return;
+    }
+  } catch (err) {
+    if (!(err instanceof NoAnswerError)) throw err;
   }
   throw new Error(`${app.name} is running but didn't answer in time, so your data may still be there. Restart this computer and run reset again.`);
 }
@@ -135,7 +142,7 @@ async function main(command: string | undefined): Promise<void> {
   }
   if (command === "setup") {
     const url = await ask(await reach(), "setup", atMost(ANSWER_MS));
-    if (!url) throw noAnswer();
+    if (!url) throw new NoAnswerError();
     console.log(`Opening ${url}\nIf no page opens, open that address in a browser on this computer.`);
     openInBrowser(url);
     return;
@@ -150,7 +157,11 @@ async function main(command: string | undefined): Promise<void> {
   process.stdin.pipe(socket).pipe(process.stdout);
   let done = false;
   process.stdin.once("end", () => (done = true));
-  socket.once("close", () => process.exit(done ? 0 : 1));
+  socket.once("close", () => {
+    // Not process.exit(): the assistant may still be reading the last answers. Without its input, it ends after them.
+    process.exitCode = done ? 0 : 1;
+    process.stdin.destroy();
+  });
 }
 
 main(process.argv[2]).catch((err: unknown) => {

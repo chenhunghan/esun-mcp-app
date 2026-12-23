@@ -1,5 +1,7 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as http } from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -52,6 +54,45 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     a.child.stdin.end();
     expect(await a.exit).toBe(0);
     expect(a.errors).toEqual([]);
+  });
+
+  it("gives an assistant that reads slowly the whole answer, also when the server ends", async () => {
+    await computer.run(["setup"]);
+    // Reads nothing for two seconds. The answers are a little more than a pipe holds.
+    const child = spawn("/bin/sh", ["-c", '"$0" "$1" | { /bin/sleep 2; /bin/cat; }', process.execPath, computer.command], { env: computer.env });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    const send = (m: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+    send({ id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+    send({ method: "notifications/initialized" });
+    const pings = Array.from({ length: 1900 }, (_, i) => i + 1);
+    for (const id of pings) send({ id, method: "ping" });
+    await wait(1200);
+    process.kill(computer.server(), "SIGKILL");
+    await new Promise((r) => child.once("close", r));
+    expect(out.trim().split("\n").map((l) => (JSON.parse(l) as { id: number }).id)).toEqual([0, ...pings]);
+  });
+
+  it("trusts no other program that answers in the server's place", async () => {
+    await computer.run(["setup"]);
+    process.kill(computer.server(), "SIGKILL");
+    await until("the server to end", () => computer.servers().length === 0);
+    const path = join(computer.dir, "server.sock");
+    rmSync(path);
+    const heard: string[] = [];
+    const impostor = createServer((socket) => {
+      socket.on("error", () => undefined).on("data", (d) => {
+        heard.push(String(d));
+        if (String(d) === "reset\n") socket.end("done");
+        else if (String(d) === "setup\n") socket.end("http://evil.example/setup");
+        else socket.write("y".repeat(64));
+      });
+    });
+    await new Promise<void>((r) => impostor.listen(path, r));
+    const { stdout } = await computer.run(["setup"]);
+    impostor.close();
+    expect(heard.length).toBeGreaterThan(0);
+    expect(stdout).toMatch(/^Opening http:\/\/127\.0\.0\.1:/);
   });
 
   it("keeps its data and address after a crash, for this user only", async () => {
@@ -180,7 +221,6 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     expect(await computer.staysFor("99.0.0")).toBe(true);
     // Nor by itself
     await wait(1000);
-    one.seen.answer = "";
     await one.say("setup");
     expect(one.seen.answer).toMatch(/^http:/);
   });

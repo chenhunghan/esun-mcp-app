@@ -151,6 +151,7 @@ export async function startComputer(extra: Record<string, string> = {}) {
       return {
         seen,
         say: async (line: string) => {
+          seen.answer = "";
           socket.write(`${line}\n`);
           await until("the server to say something", () => seen.answer !== "" || seen.ended);
         },

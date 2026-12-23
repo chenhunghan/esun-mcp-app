@@ -332,7 +332,7 @@ flowchart LR
 ```
 
 - **One server for all assistants.** The first command starts it, and the others connect to it. It holds a lock on the data folder, so there can't be two. It holds the login, the limits and the order stream, like the Durable Objects.
-- **No OAuth.** Only a program that runs as you can start the command or open its socket.
+- **No OAuth.** Only a program that runs as you can start the command or open its socket. The server first proves itself with an id from the data folder, so another account's program can't answer in its place.
 - **When it ends:** 15 minutes after the last assistant left and the last page was opened. It stays longer while an alarm of the order stream is set for today: then orders sent today can still change, and their fills are recorded as on Cloudflare. An alarm for a later day is kept, and rings when the server next runs. It never ends while a page is being answered, since that may be an order on its way.
 - **A newer version** takes over when no assistant uses the running one.
 - **What a step stores is kept whole or not at all,** and is on the disk before anyone hears about it. So an order that was marked as being sent stays marked after a crash or a power cut, and can't be sent again.

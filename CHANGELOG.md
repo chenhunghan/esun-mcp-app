@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.1.0...esun-mcp-app-v0.2.0) (2026-12-23)
+
+
+### Features
+
+* say in every answer about the account whose money it is ([#16](https://github.com/chenhunghan/esun-mcp-app/issues/16)) ([1f00efa](https://github.com/chenhunghan/esun-mcp-app/commit/1f00efa9d53bd93cf2b3ebed8fbf56dac89fc88b))
+* tell Muse how to connect and use the server, at /muse.md ([#14](https://github.com/chenhunghan/esun-mcp-app/issues/14)) ([a259064](https://github.com/chenhunghan/esun-mcp-app/commit/a259064fd84e8c433c304ab9aca9afa619bd33b8))
+
 ## 0.1.0 (2026-12-23)
 
 

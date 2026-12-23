@@ -251,7 +251,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const isNew = async () => {
       const page = /http:\S+/.exec((await computer.run(["setup"])).stdout)![0];
       expect((await new Browser(new URL(page).origin).open("/setup")).html).toContain("Choose a PIN");
-      expect(await limits(await computer.assistant())).toMatchObject({ ordersOn: false, environment: null });
+      expect(await limits(await computer.assistant())).toMatchObject({ ordersOn: false, money: null });
     };
     await setUp();
     const a = await bareAssistant();
@@ -295,8 +295,8 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const demoOwner = await computer.owner(demo);
     expect(demoOwner.origin).not.toBe(real.origin);
     await allowOrders(demoOwner);
-    expect(await limits(app)).toMatchObject({ ordersOn: false, environment: "simulation" });
-    expect(await limits(demoApp)).toMatchObject({ ordersOn: true, environment: null });
+    expect(await limits(app)).toMatchObject({ ordersOn: false, money: "practice" });
+    expect(await limits(demoApp)).toMatchObject({ ordersOn: true, money: "demo" });
 
     const { approveUrl } = (await demoApp.callTool({ name: "esun_place_order", arguments: { symbol: "2884", side: "buy", shares: 1000, price: 25 } })).structuredContent as { approveUrl: string };
     expect((await demoOwner.open(approveUrl)).html).toContain("Demo, no real money");
@@ -304,7 +304,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     expect(computer.emulator.orders).toHaveLength(0);
 
     await computer.run(["reset"], demo);
-    expect(await limits(app)).toMatchObject({ environment: "simulation" });
+    expect(await limits(app)).toMatchObject({ money: "practice" });
   });
 
   it("goes on after a rejection that nobody waits for, and writes nothing about it", async () => {

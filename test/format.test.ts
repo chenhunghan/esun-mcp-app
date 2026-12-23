@@ -3,7 +3,7 @@ import { FakeEsun } from "../src/esun/fake.js";
 import type { Holding } from "../src/esun/types.js";
 import { holdings } from "../src/format.js";
 
-const [row] = await new FakeEsun().inventories();
+const [row] = (await new FakeEsun().inventories()).data;
 const shown = (changes: Partial<Holding>) => holdings([{ ...row!, qtyL: "1000", ...changes }])[0]!;
 
 describe("shares held", () => {

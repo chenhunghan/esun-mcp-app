@@ -26,20 +26,31 @@ export interface OpenedKey {
   key: CryptoKey;
 }
 
+/** Whose money an account holds: "practice" is E.SUN's simulation, "demo" a made-up account */
+export type Money = "real" | "practice" | "demo";
+
+export const moneyIn = (environment: "simulation" | "production"): Money => (environment === "production" ? "real" : "practice");
+
+/** What E.SUN answered, and whose money it's about: the account of the key it was asked with, which may be replaced by now */
+export interface Read<T> {
+  money: Money;
+  data: T;
+}
+
 export interface EsunClient {
-  inventories(): Promise<Holding[]>;
-  orders(): Promise<OrderResult[]>;
+  inventories(): Promise<Read<Holding[]>>;
+  orders(): Promise<Read<OrderResult[]>>;
   /** Dates as YYYY-MM-DD */
-  orderHistory(start: string, end: string, market?: Market): Promise<OrderHistoryEntry[]>;
-  transactions(range: TransactionRange): Promise<FillSummary[]>;
+  orderHistory(start: string, end: string, market?: Market): Promise<Read<OrderHistoryEntry[]>>;
+  transactions(range: TransactionRange): Promise<Read<FillSummary[]>>;
   /** Dates as YYYY-MM-DD */
-  transactionsByDate(start: string, end: string): Promise<FillSummary[]>;
-  settlements(): Promise<Settlement[]>;
-  balance(): Promise<Balance>;
-  tradeStatus(): Promise<TradeStatus>;
-  marketStatus(): Promise<MarketStatus>;
+  transactionsByDate(start: string, end: string): Promise<Read<FillSummary[]>>;
+  settlements(): Promise<Read<Settlement[]>>;
+  balance(): Promise<Read<Balance>>;
+  tradeStatus(): Promise<Read<TradeStatus>>;
+  marketStatus(): Promise<Read<MarketStatus>>;
   /** Shares per lot for a symbol (1000 for nearly every stock) */
-  volumePerUnit(symbol: string): Promise<number>;
+  volumePerUnit(symbol: string): Promise<Read<number>>;
   /**
    * `key` on this and the other writes: the version of the saved key the
    * person confirmed it for. Refused with KEY_CHANGED when that's not the key in use.

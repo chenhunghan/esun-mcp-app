@@ -6,10 +6,11 @@
  */
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import * as z from "zod";
-import type { Account } from "./account.js";
+import type { Account, Answer } from "./account.js";
 import { demoMode } from "./backend.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
+import type { Money } from "./esun/client.js";
 import type { OrderResult } from "./esun/types.js";
 import { orders as formatOrders } from "./format.js";
 import { diffOrders, mergeOrders, type OrderRow } from "./order-diff.js";
@@ -32,8 +33,13 @@ export const OrderEventPayload = z.object({
   averageFillPrice: z.number().optional(),
   error: z.string().optional(),
   message: z.string(),
+  /** Whose money the order is about; "practice" is E.SUN's simulation */
+  money: z.enum(["real", "practice", "demo"]).optional(),
 });
 export type OrderEvent = z.infer<typeof OrderEventPayload>;
+
+/** An event's id starts with where its order is, also when the key was replaced since */
+const MONEY: Record<string, Money> = { production: "real", simulation: "practice", demo: "demo" };
 
 const SNAPSHOT = "order-snapshot";
 const SNAPSHOT_TTL_MS = 2 * 86_400_000;
@@ -41,11 +47,11 @@ const COMMIT_TRIES = 3;
 
 /**
  * For clients polling for events: records what changed, and keeps the order
- * stream running while they watch.
+ * stream running while they watch. Returns whose orders it looked at.
  */
-export async function refreshOrderEvents(env: Env, account: Account): Promise<void> {
+export async function refreshOrderEvents(env: Env, account: Account): Promise<Money> {
   wakeStream(env, "watch").catch(() => undefined);
-  await recordOrderChanges(env, account);
+  return (await recordOrderChanges(env, account)).money;
 }
 
 /**
@@ -53,7 +59,7 @@ export async function refreshOrderEvents(env: Env, account: Account): Promise<vo
  * `fresh` asks E.SUN even when the cached answer is seconds old; `stale` says
  * its rate limit left only an older answer.
  */
-export async function recordOrderChanges(env: Env, account: Account, fresh = false): Promise<{ changes: { id: string; event: OrderEvent }[]; orders: OrderResult[]; stale: boolean }> {
+export async function recordOrderChanges(env: Env, account: Account, fresh = false): Promise<{ changes: { id: string; event: OrderEvent }[]; orders: OrderResult[] } & Pick<Answer<unknown>, "money" | "stale">> {
   const vault = vaultOf(env);
   const sealer = new Sealer(() => encryptionKey(env));
   // Read before the orders: if the key is replaced meanwhile, they may be the old account's and aren't recorded
@@ -75,10 +81,10 @@ export async function recordOrderChanges(env: Env, account: Account, fresh = fal
     const changes = diffOrders(before, now).map((c) => ({ ...c, id: `${environment}:${c.id}` }));
     const events = await Promise.all(changes.map(async ({ id, event }) => ({ eventId: id, name: ORDER_EVENT, sealed: await sealer.seal("event", event), at: answer.asOf })));
     const copy = await sealer.seal(`cache:${SNAPSHOT}`, { rows: mergeOrders(before, now) });
-    if (await vault.commitOrderChanges(snapshot.version, events, copy, SNAPSHOT_TTL_MS, key)) return { changes, orders: answer.data, stale: answer.stale };
+    if (await vault.commitOrderChanges(snapshot.version, events, copy, SNAPSHOT_TTL_MS, key)) return { changes, orders: answer.data, money: answer.money, stale: answer.stale };
   }
   // Other checks kept recording first, or the key was replaced; whatever this one saw, they or the next check record
-  return { changes: [], orders: answer.data, stale: answer.stale };
+  return { changes: [], orders: answer.data, money: answer.money, stale: answer.stale };
 }
 
 /** Recorded events after `afterSeq`, opened. */
@@ -86,7 +92,11 @@ export async function readEvents(env: Env, afterSeq: number, limit = 50) {
   const sealer = new Sealer(() => encryptionKey(env));
   const stored = await vaultOf(env).events(afterSeq, limit);
   return Promise.all(
-    stored.map(async (e) => ({ seq: e.seq, eventId: e.eventId, name: e.name, at: new Date(e.at).toISOString(), data: await sealer.open<OrderEvent>("event", e.sealed) })),
+    stored.map(async (e) => {
+      const money = MONEY[e.eventId.split(":")[0]!];
+      const event = await sealer.open<OrderEvent>("event", e.sealed);
+      return { seq: e.seq, eventId: e.eventId, name: e.name, at: new Date(e.at).toISOString(), data: { ...event, ...(money && { money }) } };
+    }),
   );
 }
 

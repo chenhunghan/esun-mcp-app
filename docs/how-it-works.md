@@ -192,6 +192,7 @@ sequenceDiagram
   - The headers match the SDK's, in the SDK's order (`vendor`, `platform`, `sdk_type`, `sdk_version`).
 - **Cache and limits for each read:** set in `src/account.ts` and kept below E.SUN's own limits. The bank balance, for example, can be read once every 3 minutes, so in between you get the cached copy and its time.
 - **After an order** the cached orders, holdings and balances are dropped, and **after a new key is saved** everything cached is. An answer E.SUN gave before the drop and that is still on its way isn't kept.
+- **Whose money it is:** every answer about the account has `money`: `real`, `practice` (E.SUN's simulation) or `demo` (a made-up account), also when it's empty. It comes from the key the request was signed with and is kept with the cached copy, so an answer that arrives after the key was replaced still says what it's about. An order keeps the label it was prepared with. Market data has none.
 - **Conversion:** `src/esun/convert.ts` renames fields, reproduces the SDK's single-precision number quirks, and converts between lots and shares.
 
 ## 4. Placing an order
@@ -345,7 +346,7 @@ sequenceDiagram
 - **At the close** the orders are read once more before it sleeps, so a last fill isn't missed. If E.SUN can't be read, it tries each minute for a quarter of an hour.
 - **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
 - **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first. They ask E.SUN itself, not the few seconds old cached copy.
-- **Orders are told apart by environment, date and number,** since E.SUN's numbers start over. An event ID looks like `production:2026-12-21:A0001:filled:1000`.
+- **Orders are told apart by environment, date and number,** since E.SUN's numbers start over. An event ID looks like `production:2026-12-21:A0001:filled:1000`. Its first part also gives each update its `money`, so earlier ones stay the earlier account's after a new key.
 - **When the key is replaced,** orders read with the old one aren't recorded. The last copy stays only if the new key is for the same account and environment.
 - **Checks that race:** a check records only against the copy it compared with. If another check recorded first, it compares again. The copy never goes back, so an answer that arrives late can't report the same shares twice.
 

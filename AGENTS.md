@@ -43,6 +43,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - No order, change or cancel reaches E.SUN without a person confirming that exact ticket: on the approval page with the PIN, or in chat when the owner chose that; on the owner's own computer only on the page, with the certificate's password. Never confirm on the user's behalf. (The owner's own test scripts, such as the probe, don't ask: they refuse anything but a simulation key for orders.)
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - On the owner's own computer the signing key is saved only locked. The certificate's password and the opened key are never stored or cached: one password, one order. A wrong password takes no ticket and books nothing.
+- Every answer about the account says whose money it is (`money`), also an empty one. The label comes with the answer from the key that asked, never from looking up the login afterwards.
 - Both versions have the same tools, descriptions and answers. `src/local/` never imports `src/index.ts` or the OAuth library, and the Worker never imports `src/local/`.
 - What's deployed doesn't change for the local version: no other bindings, class names, stored data or answers.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.

@@ -196,19 +196,20 @@ describe("our client against the emulator", () => {
   });
 
   it("reads everything", async () => {
-    expect(await client.inventories()).toEqual([]);
-    expect(await client.settlements()).toEqual([]);
-    expect(await client.transactions("3d")).toEqual([]);
-    expect((await client.balance()).availableBalance).toBe(500_000);
-    expect((await client.marketStatus()).isTradingDay).toBe(true);
-    expect((await client.tradeStatus()).tradeLimit).toBe(1_000_000);
-    expect(await client.volumePerUnit("009999")).toBe(100);
+    const practice = (data: unknown) => ({ money: "practice", data });
+    expect(await client.inventories()).toEqual(practice([]));
+    expect(await client.settlements()).toEqual(practice([]));
+    expect(await client.transactions("3d")).toEqual(practice([]));
+    expect((await client.balance()).data.availableBalance).toBe(500_000);
+    expect((await client.marketStatus()).data.isTradingDay).toBe(true);
+    expect((await client.tradeStatus()).data.tradeLimit).toBe(1_000_000);
+    expect(await client.volumePerUnit("009999")).toEqual(practice(100));
   });
 
   it("places, changes, partly cancels and cancels an order", async () => {
     const placed = await client.placeOrder(toOrderObject(BUY, 1000), "", 1);
     expect(placed).toMatchObject({ retCode: "000000", ordType: "2" });
-    const order = async () => (await client.orders())[0]!;
+    const order = async () => (await client.orders()).data[0]!;
     await client.modifyPrice(toOrderRef(await order()), { price: 36.5 }, 1);
     expect((await order()).odPrice).toBe(36.5);
     await client.cancelQuantity(toOrderRef(await order()), 1, 1);
@@ -221,10 +222,10 @@ describe("our client against the emulator", () => {
   it("cancels a pre-order by its pre-order number", async () => {
     await start(EVENING);
     await client.placeOrder(toOrderObject(BUY, 1000), "", 1);
-    const [order] = await client.orders();
+    const [order] = (await client.orders()).data;
     expect(order).toMatchObject({ ordNo: "", ordStatus: "1" });
     await client.cancelQuantity(toOrderRef(order!), 0, 1);
-    expect((await client.orders())[0]).toMatchObject({ celable: "2" });
+    expect((await client.orders()).data[0]).toMatchObject({ celable: "2" });
   });
 
   it("sees fills, holdings and settlement", async () => {
@@ -240,10 +241,10 @@ describe("our client against the emulator", () => {
       { kind: "ACK", ordNo },
       { kind: "MAT", ordNo, matQty: "2000" },
     ]);
-    expect((await client.orders())[0]).toMatchObject({ matQtyShare: 2000, avgPrice: 35.9 });
-    expect((await client.transactions("0d"))[0]).toMatchObject({ stkNo: "2884", qty: "2000" });
-    expect((await client.inventories())[0]).toMatchObject({ stkNo: "2884", costQty: "2000" });
-    expect((await client.settlements())[0]!.price).toBe("-71902");
+    expect((await client.orders()).data[0]).toMatchObject({ matQtyShare: 2000, avgPrice: 35.9 });
+    expect((await client.transactions("0d")).data[0]).toMatchObject({ stkNo: "2884", qty: "2000" });
+    expect((await client.inventories()).data[0]).toMatchObject({ stkNo: "2884", costQty: "2000" });
+    expect((await client.settlements()).data[0]!.price).toBe("-71902");
   });
 
   it("logs in again when the token has expired", async () => {
@@ -251,7 +252,7 @@ describe("our client against the emulator", () => {
     vi.setSystemTime(TRADING + 1_000);
     emulator.conditions.tokenLifeMs = 60_000;
     (emulator as unknown as { tokens: Map<string, number> }).tokens.clear();
-    expect((await client.marketStatus()).isTradingDay).toBe(true);
+    expect((await client.marketStatus()).data.isTradingDay).toBe(true);
   });
 });
 

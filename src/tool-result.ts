@@ -1,11 +1,21 @@
 import type { CallToolResult, inputRequired } from "@modelcontextprotocol/server";
 import { RateLimitedError } from "./account.js";
 import { UnsealError } from "./crypto.js";
-import { EsunError, LOGIN_REFUSED, NotConfiguredError } from "./esun/client.js";
+import { EsunError, LOGIN_REFUSED, NotConfiguredError, type Money } from "./esun/client.js";
 import { OrderRuleError } from "./esun/rules.js";
 
 export function ok(text: string, structured: Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text }], structuredContent: structured };
+}
+
+/** An answer about the account in fields. They say whose money it is, also when there's nothing else in them. */
+export function about(money: Money | null, answer: Record<string, unknown>, when: Record<string, unknown> = {}): CallToolResult {
+  return ok(json({ money, ...answer }), { money, ...answer, ...when });
+}
+
+/** The same for one in words. */
+export function told(text: string, money: Money | undefined, structured: Record<string, unknown>): CallToolResult {
+  return money ? ok(`${text}\n\nmoney: ${money}`, { money, ...structured }) : ok(text, structured);
 }
 
 export function fail(text: string): CallToolResult {

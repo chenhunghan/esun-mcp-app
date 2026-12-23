@@ -10,9 +10,10 @@
 import { approve } from "./approval.js";
 import { asksForCertificate } from "./backend.js";
 import type { Env } from "./env.js";
+import type { Money } from "./esun/client.js";
 import { SESSIONS, TRADES } from "./esun/rules.js";
 import { ask, escapeHtml, field, page, pinField, TICK, whose } from "./html.js";
-import { decline, describeTicket, ticketOutcome, type Money, type Outcome, type StockName, type Ticket } from "./orders.js";
+import { decline, describeTicket, ticketOutcome, type Outcome, type StockName, type Ticket } from "./orders.js";
 import { pinIsDigits, sameOrigin } from "./pin.js";
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/;

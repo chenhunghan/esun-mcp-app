@@ -3,7 +3,7 @@
  * holdings, today's orders, and orders that are accepted but never filled
  * (like E.SUN's simulation environment). Nothing here talks to E.SUN.
  */
-import { EsunError, type EsunClient } from "./client.js";
+import { EsunError, type EsunClient, type Money, type Read } from "./client.js";
 import type {
   Balance,
   FillSummary,
@@ -56,45 +56,51 @@ export class FakeEsun implements EsunClient {
   calls: string[] = [];
   private seq = 0;
 
-  async inventories(): Promise<Holding[]> {
+  constructor(private money: Money = "demo") {}
+
+  private read<T>(data: T): Read<T> {
+    return { money: this.money, data };
+  }
+
+  async inventories(): Promise<Read<Holding[]>> {
     this.calls.push("inventories");
-    return [holding("2884", "玉山金", 3000, 26.4, 27.85), holding("0050", "元大台灣50", 2000, 160.2, 178.5)];
+    return this.read([holding("2884", "玉山金", 3000, 26.4, 27.85), holding("0050", "元大台灣50", 2000, 160.2, 178.5)]);
   }
-  async orders(): Promise<OrderResult[]> {
+  async orders(): Promise<Read<OrderResult[]>> {
     this.calls.push("orders");
-    return this.placed.map((o) => ({ ...o }));
+    return this.read(this.placed.map((o) => ({ ...o })));
   }
-  async orderHistory(): Promise<(OrderResult & OrderHistoryEntry)[]> {
+  async orderHistory(): Promise<Read<(OrderResult & OrderHistoryEntry)[]>> {
     this.calls.push("orderHistory");
-    return this.placed.map((o) => ({ ...o, ackDate: o.ordDate }));
+    return this.read(this.placed.map((o) => ({ ...o, ackDate: o.ordDate })));
   }
-  async transactions(): Promise<FillSummary[]> {
+  async transactions(): Promise<Read<FillSummary[]>> {
     this.calls.push("transactions");
-    return [];
+    return this.read([]);
   }
-  async transactionsByDate(): Promise<FillSummary[]> {
+  async transactionsByDate(): Promise<Read<FillSummary[]>> {
     this.calls.push("transactionsByDate");
-    return [];
+    return this.read([]);
   }
-  async settlements(): Promise<Settlement[]> {
+  async settlements(): Promise<Read<Settlement[]>> {
     this.calls.push("settlements");
-    return [{ date: "2026-12-23", cDate: "2026-12-21", price: "-52800" }];
+    return this.read([{ date: "2026-12-23", cDate: "2026-12-21", price: "-52800" }]);
   }
-  async balance(): Promise<Balance> {
+  async balance(): Promise<Read<Balance>> {
     this.calls.push("balance");
-    return { availableBalance: 250_000, exchangeBalance: 0, stockPreSaveAmount: 0, isLatestData: true, updatedAt: 1_797_800_000 };
+    return this.read({ availableBalance: 250_000, exchangeBalance: 0, stockPreSaveAmount: 0, isLatestData: true, updatedAt: 1_797_800_000 });
   }
-  async tradeStatus(): Promise<TradeStatus> {
+  async tradeStatus(): Promise<Read<TradeStatus>> {
     this.calls.push("tradeStatus");
-    return { dayTradeCode: "Y", marginCode: "0", shortCode: "0", tradeLimit: 500_000, marginLimit: 0, shortLimit: 0 };
+    return this.read({ dayTradeCode: "Y", marginCode: "0", shortCode: "0", tradeLimit: 500_000, marginLimit: 0, shortLimit: 0 });
   }
-  async marketStatus(): Promise<MarketStatus> {
+  async marketStatus(): Promise<Read<MarketStatus>> {
     this.calls.push("marketStatus");
-    return { isTradingDay: true, lastTradingDay: "2026-12-18", nextTradingDay: "2026-12-22" };
+    return this.read({ isTradingDay: true, lastTradingDay: "2026-12-18", nextTradingDay: "2026-12-22" });
   }
-  async volumePerUnit(): Promise<number> {
+  async volumePerUnit(): Promise<Read<number>> {
     this.calls.push("volumePerUnit");
-    return 1000;
+    return this.read(1000);
   }
   async placeOrder(order: OrderObject, memo = ""): Promise<PlaceOrderResponse> {
     this.calls.push("placeOrder");

@@ -83,6 +83,9 @@ const site: ExportedHandler<Env> = {
   },
 };
 
+/** `npm run dev`: the only place without HTTPS */
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /**
  * Tokens are bound to the URL clients connect to, which is the deployer's
  * own (*.workers.dev or a custom domain): one provider per origin.
@@ -115,6 +118,11 @@ function providerFor(origin: string): OAuthProvider<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // workers.dev answers plain HTTP too, which would carry the PIN and the E.SUN key readable
+    if (url.protocol === "http:" && !LOCAL.has(url.hostname)) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (url.pathname === "/register" && request.method === "POST") {
       const limited = await limitRegistration(request, env);
       if (limited) return limited;

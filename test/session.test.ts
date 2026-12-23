@@ -216,13 +216,36 @@ describe("the E.SUN session", () => {
     expect(esun.logins()).toBe(1);
   });
 
+  it("gives no press an answer about another login than the one there is", async () => {
+    const { env, session } = await setup();
+    const refused = { message: "login error", code: "AGA0000" };
+    const refuse = () => Response.json({ error: refused }, { status: 400 });
+    expect(await session.check("one", true)).toBeNull();
+    esun.overrides.set("/User/Login", refuse);
+    await saveCredentials(env, { ...CREDS, password: "wrong" });
+    for (const again of [false, true]) expect(await (again ? session.check("one", true) : session.reconfigure("one"))).toEqual(refused);
+    expect(esun.logins()).toBe(2);
+
+    // Also while E.SUN is asked about the one before
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    esun.overrides.set("/User/Login", async () => (esun.logins() === 3 ? (await held, refuse()) : answer("/User/Login")()));
+    const before = session.check("two", true);
+    await until(() => esun.logins() === 3);
+    await saveCredentials(env, CREDS);
+    const now = session.reconfigure("two");
+    await until(() => esun.logins() === 4).catch(() => undefined);
+    release();
+    expect(await Promise.all([before, now])).toEqual([refused, null]);
+  });
+
   it("forgets a press once its page can't be used any more", async () => {
     const { session, storage } = await setup();
     vi.useFakeTimers({ toFake: ["Date"] });
     await session.check("one");
     vi.setSystemTime(Date.now() + 16 * 60_000);
     await session.check("two");
-    expect([...(await storage.list({ prefix: "press:" })).keys()]).toEqual(["press:two"]);
+    expect([...(await storage.list({ prefix: "press:" })).keys()]).toEqual(["press:two:1"]);
   });
 
   it("gives E.SUN's code for a refused login only when E.SUN refused it", async () => {

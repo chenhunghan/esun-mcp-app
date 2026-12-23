@@ -381,6 +381,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure): Promise<Re
   const again = (quiet: string) => form("try", "login", pressField() + end("Try again", quiet));
   // The login may well be right: only E.SUN can say that it isn't
   if (!code) {
+    if (!(await vaultOf(env).credentials())) return goTo("key");
     return show({
       title: "We can't check your login right now",
       body: `<p>${escapeHtml(message.replace(/\.$/, ""))}. Your login is saved.</p>${again(link("Not now", ""))}`,

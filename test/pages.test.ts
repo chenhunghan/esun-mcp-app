@@ -699,6 +699,32 @@ describe("settings", () => {
     expect(p.text).toContain("Choose your key file");
   });
 
+  it("tries each password typed on the same page, and nothing once the login is removed", async () => {
+    const server = testServer();
+    const { env, esun } = server;
+    await saveLogin(env);
+    const p = await signedIn(server, "/setup?at=login");
+    const test = p.form("See if it works");
+    await p.go(test.clone() as Request);
+    expect(p.text).toContain("It works");
+    await p.open("/setup?at=new-password");
+    const [same, another] = [p.form("Next", { password: PASSWORD }), p.form("Next", { password: "wrong-one" })];
+    await p.go(same);
+    expect(p.text).toContain("Done.");
+    esun.refuse = { message: "login error", code: "AGA0000" };
+    await p.go(another);
+    expect(p.text).toContain("didn't accept that password");
+    expect(esun.logins).toBe(1);
+    await p.go(test.clone() as Request);
+    expect(p.text).toContain("didn't accept that password");
+
+    await p.open("/setup?at=remove");
+    await p.press("Remove");
+    esun.refuse = { message: "No E.SUN key is set up yet" };
+    await p.go(test);
+    expect(p.text).toContain("Choose your key file");
+  });
+
   it("saves no password for a login it wasn't typed for", async () => {
     const server = testServer();
     const { env, esun, owner } = server;

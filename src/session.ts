@@ -371,9 +371,11 @@ export class EsunSession extends DurableObject<Env> {
   /**
    * A second click on the same button gets the first one's answer, also when
    * it comes after others or after a restart: trying a wrong password twice
-   * could lock the account.
+   * could lock the account. That answer is about one saved login: once another
+   * is saved, the same page asks about that one.
    */
-  private once(press: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+  private async once(page: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    const press = `${page}:${(await vaultOf(this.env).credentials())?.version ?? 0}`;
     let answer = this.pressing.get(press);
     if (!answer) {
       answer = this.firstTime(press, logIn).finally(() => this.pressing.delete(press));

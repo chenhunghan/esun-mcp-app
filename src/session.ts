@@ -49,6 +49,12 @@ interface Live {
   session: Session;
 }
 
+/** Why the owner's login didn't work. `code` is E.SUN's own: without one, E.SUN said nothing about the login. */
+export interface LoginFailure {
+  message: string;
+  code?: string;
+}
+
 export type CallResult = { ok: true; result: unknown } | { ok: false; error: string; code?: string; maybeSent?: boolean; notConfigured?: boolean };
 
 type Method =
@@ -76,6 +82,13 @@ function failure(err: unknown, write: boolean): CallResult & { ok: false } {
   return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: write };
 }
 
+/** An error page in front of E.SUN, or this server's own codes, say nothing about the login. */
+function loginFailure(err: unknown): LoginFailure {
+  if (!(err instanceof EsunError || err instanceof NotConfiguredError)) return { message: "Unexpected error talking to E.SUN" };
+  const said = err instanceof EsunError && /^A[GW]/.test(err.code ?? "") && (err.status ?? 0) < 500;
+  return { message: err.message, ...(said && { code: err.code }) };
+}
+
 /** E.SUN's 401s for a missing header, a malformed nonce and a clock that's off: a new login fixes none of them. */
 const REQUEST_FAULTS = new Set(["AWA0001", "AWA0004", "AWA0005"]);
 
@@ -97,6 +110,8 @@ export class EsunSession extends DurableObject<Env> {
   private resets = 0;
   /** Counts removals of the key, so a call that read it before doesn't bring it back */
   private forgets = 0;
+  /** The owner's last press of a button that logs in, and what came of it */
+  private pressed: { press: string; answer: Promise<LoginFailure | null> } | null = null;
 
   private sealer() {
     return new Sealer(() => encryptionKey(this.env));
@@ -272,15 +287,26 @@ export class EsunSession extends DurableObject<Env> {
     }
   }
 
-  /** Logs in with the saved key now: null, or why it failed. */
-  async reconfigure(): Promise<string | null> {
-    try {
+  /** Logs in with the key saved just now: null, or why it failed. `press` names the button's page, see `once`. */
+  reconfigure(press: string): Promise<LoginFailure | null> {
+    return this.once(press, async () => {
       await this.drop();
       await this.login(true);
-      return null;
-    } catch (err) {
-      return err instanceof Error ? `${err.message}${err instanceof EsunError && err.code ? ` (${err.code})` : ""}` : "unknown error";
-    }
+    });
+  }
+
+  /** Whether the login works: null, or why not. Logs in only when it isn't yet. */
+  check(press: string): Promise<LoginFailure | null> {
+    return this.once(press, () => this.run("marketStatus", []));
+  }
+
+  /**
+   * A second click on the same button gets the first one's answer, also when
+   * it comes late: trying a wrong password twice could lock the account.
+   */
+  private once(press: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    if (this.pressed?.press !== press) this.pressed = { press, answer: logIn().then(() => null, loginFailure) };
+    return this.pressed.answer;
   }
 
   async forget(): Promise<void> {
@@ -390,8 +416,11 @@ export class SessionClient implements EsunClient {
     throw new EsunError(r.error, r.code, r.maybeSent ?? false);
   }
 
-  reconfigure(): Promise<string | null> {
-    return this.stub().reconfigure();
+  reconfigure(press: string): Promise<LoginFailure | null> {
+    return this.stub().reconfigure(press);
+  }
+  check(press: string): Promise<LoginFailure | null> {
+    return this.stub().check(press);
   }
   forget(): Promise<void> {
     return this.stub().forget();

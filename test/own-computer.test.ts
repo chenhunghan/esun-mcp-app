@@ -145,6 +145,23 @@ describe("setup on the owner's own computer", () => {
     expect((await type("another 4")).html).not.toContain("Too many passwords");
   });
 
+  it("tries a refused login once for a second click that comes late", async () => {
+    const c = computer();
+    await c.signIn();
+    const fetches = vi.fn(emulator.fetch);
+    vi.stubGlobal("fetch", fetches);
+    const logins = () => fetches.mock.calls.filter(([to]) => String(to instanceof Request ? to.url : to).endsWith("/User/Login")).length;
+    expect((await c.saveKey({ password: "wrong" })).html).toContain("didn&#39;t accept that password");
+    expect(logins()).toBe(1);
+    const last = { action: "certificate", steps: "the-steps-number-1", "certificate-password": CERTIFICATE };
+    expect((await c.send("/setup", last)).html).toContain("didn&#39;t accept that password");
+    expect(logins()).toBe(1);
+    for (let i = 0; i < 2; i++) expect((await c.send("/setup", { action: "new-password", press: "one", password: "wrong too" })).html).toContain("didn&#39;t accept that password");
+    expect(logins()).toBe(2);
+    for (let i = 0; i < 2; i++) await c.send("/setup", { action: "test", press: "two" });
+    expect(logins()).toBe(3);
+  });
+
   it("offers no confirming in the chat, and says what turning orders on risks", async () => {
     const c = computer();
     await c.signIn();

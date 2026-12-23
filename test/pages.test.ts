@@ -354,11 +354,11 @@ describe("the E.SUN login, a step at a time", () => {
     await p.press("Next", { ini: ini() });
     await p.press("Next", { password: "wrong-one" });
     await p.press("Next", { p12: p12() });
-    esun.refuse = "Wrong account or password (AGA0000)";
+    esun.refuse = { message: "login error", code: "AGA0000" };
     await p.press("Next", { "certificate-password": CERT_PASSWORD });
     expect(await p.see("Set up", "6 E.SUN refuses the password")).toContain("didn't accept that password");
 
-    esun.refuse = "IP not allowed (AGA0002)";
+    esun.refuse = { message: "Invalid IP", code: "AGA0002" };
     await p.press("Next", { password: PASSWORD });
     const open = await owner.credentials();
     expect((await openCredentials(env, open!.sealed)).password).toBe(PASSWORD);
@@ -366,12 +366,54 @@ describe("the E.SUN login, a step at a time", () => {
     expect(open!.info.certExpires).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(await p.see("Set up", "6 The server isn't on the list")).toContain("0.0.0.0/0");
 
-    esun.refuse = "E.SUN is closed for maintenance";
+    esun.refuse = { message: "Not Allowed To Login", code: "AGA0010" };
     await p.press("Try again");
-    expect(await p.see("Set up", "6 Another refusal")).toContain("The login doesn't work yet E.SUN is closed for maintenance.");
+    expect(await p.see("Set up", "6 Another refusal")).toContain("The login doesn't work yet Not Allowed To Login (AGA0010). Your files are saved.");
+    // Nothing about the password or the files when E.SUN said nothing about them
+    esun.refuse = { message: "E.SUN answered HTTP 502" };
+    await p.press("Try again");
+    expect(p.status).toBe(503);
+    expect(await p.see("Set up", "6 E.SUN is out of order")).toBe("We can't check your login right now E.SUN answered HTTP 502. Your login is saved. Try again Not now");
     esun.refuse = null;
     await p.press("Try again");
     expect(p.text).toContain("Done.");
+  });
+});
+
+describe("a late second click", () => {
+  /** Presses once, and again after the first answer came */
+  const twice = async (p: Person, button: string, fields: Record<string, string | File> = {}) => {
+    const late = p.form(button, fields);
+    await p.go(late.clone() as Request);
+    const other = await p.copy().go(late);
+    expect(other.text).toBe(p.text);
+  };
+
+  it("is no second login, whichever button logs in", async () => {
+    const server = testServer();
+    const { esun } = server;
+    esun.refuse = { message: "login error", code: "AGA0000" };
+    const p = await signedIn(server);
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: "wrong-one" });
+    await p.press("Next", { p12: p12() });
+    await twice(p, "Next", { "certificate-password": CERT_PASSWORD });
+    expect(p.text).toContain("didn't accept that password");
+    expect(esun.logins).toBe(1);
+    await twice(p, "Next", { password: "wrong-again" });
+    expect(esun.logins).toBe(2);
+
+    esun.refuse = { message: "E.SUN didn't answer in time" };
+    await twice(p, "Next", { password: PASSWORD });
+    expect(esun.logins).toBe(3);
+    await twice(p, "Try again");
+    expect(esun.logins).toBe(4);
+    await p.open("/setup?at=login");
+    await twice(p, "See if it works");
+    expect(esun.logins).toBe(5);
+    // A new page is a new try
+    await p.press("Try again");
+    expect(esun.logins).toBe(6);
   });
 });
 
@@ -670,17 +712,23 @@ describe("approving an order", () => {
   it("sends once on a double press, and both get the same answer", async () => {
     const { p, place, esun, sent } = await desk();
     const send = esun.client.placeOrder.bind(esun.client);
+    let sending = () => {};
     esun.client.placeOrder = async (...args: Parameters<typeof send>) => {
+      sending();
       await new Promise((r) => setTimeout(r, 30));
       return send(...args);
     };
-    await p.open(await place());
-    await p.follow("Buy");
-    const second = p.copy();
-    await Promise.all([p.press("Buy", { pin: PIN }), new Promise((r) => setTimeout(r, 10)).then(() => second.press("Buy", { pin: PIN }))]);
-    expect(p.text).toContain("Sent to E.SUN");
-    expect(second.text).toContain("sent to E.SUN");
-    expect(sent()).toBe(1);
+    for (const [i, when] of ["at the same moment", "while the first is being sent"].entries()) {
+      const started = new Promise<void>((r) => (sending = r));
+      await p.open(await place({ price: 26 + i }));
+      await p.follow("Buy");
+      const second = p.copy();
+      const no = await p.copy().open(p.address.split("?")[0]!);
+      const press = (who: Person) => who.press("Buy", { pin: PIN });
+      await Promise.all([press(p), (i ? started : Promise.resolve()).then(() => press(second)), started.then(() => no.press("Don't buy"))]);
+      for (const who of [p, second, no]) expect(who.text, when).toMatch(/^(?:Sent|Already sent) to E\.SUN/);
+      expect(sent()).toBe(i + 1);
+    }
   });
 
   it("sends nothing once it expired or the E.SUN key changed, even from an open PIN page", async () => {

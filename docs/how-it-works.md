@@ -127,11 +127,11 @@ sequenceDiagram
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password.
 - They're deleted in the same call that saves the login, on **Cancel** and **Close settings**, and by an alarm 15 minutes after the last step taken.
 - The certificate's password is used once and kept nowhere.
-- Pressing twice does nothing twice: a second press on the last step gets the first one's result.
+- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, since trying a wrong password twice could lock the account.
 
 **Practice or real money** comes from the address in the key file, which is where the orders go, whatever the file's `Environment` says.
 
-**When E.SUN refuses the login,** only what's wrong is asked for again: the password (`AGA0000`), or the key's list of allowed addresses (`AGA0002`).
+**When E.SUN refuses the login,** only what's wrong is asked for again: the password (`AGA0000`), or the key's list of allowed addresses (`AGA0002`). Only E.SUN's own answer counts as a refusal. When it's out of order or can't be reached, the page says that the login can't be checked now and stays saved, and asks for nothing.
 
 **Settings** (`/setup` after the PIN) has the E.SUN login (test it, a new password, other files, remove it), the order limits and how orders are confirmed, the connected assistants (disconnect one), and updates while they're off.
 

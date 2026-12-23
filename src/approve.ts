@@ -196,8 +196,19 @@ async function handled(env: Env, id: string, ticket?: Ticket): Promise<Response>
 const POLLS = 20;
 
 /** The answer to a double press: the first one's, once E.SUN has given it. */
-async function firstAnswer(env: Env, id: string): Promise<void> {
-  for (let i = 0; i < POLLS && (await ticketOutcome(env, id)).state === "running"; i++) await new Promise((r) => setTimeout(r, 1000));
+async function firstAnswer(env: Env, id: string): Promise<Outcome | undefined> {
+  for (let i = 0; ; i++) {
+    const t = await ticketOutcome(env, id);
+    if (t.state !== "running" || i === POLLS) return t.outcome;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/** What came of this press. It may have met another one that was already sending the order. */
+async function decided(env: Env, id: string, ticket: Ticket, outcome: Outcome): Promise<Response> {
+  if (outcome.status !== "unconfirmed") return outcomePage(outcome, { ticket });
+  const first = await firstAnswer(env, id).catch(() => undefined);
+  return outcomePage(first ?? outcome, { already: true, ticket });
 }
 
 export async function handleApprove(request: Request, env: Env, ctx?: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
@@ -218,11 +229,11 @@ export async function handleApprove(request: Request, env: Env, ctx?: Pick<Execu
   } catch {
     return secretPage(env, id, ticket, "Something went wrong. Try again.");
   }
-  if (data.get("answer") === "no") return outcomePage(await decline(env, id), { ticket });
+  if (data.get("answer") === "no") return decided(env, id, ticket, await decline(env, id));
   const sending = approve(env, request, id, String(data.get(secretOf(env).name) ?? ""));
   // A second press drops the first request, which may be sending the order
   ctx?.waitUntil(sending.catch(() => undefined));
   const answer = await sending;
   if ("refused" in answer) return secretPage(env, id, ticket, answer.refused);
-  return outcomePage(answer.outcome, { ticket });
+  return decided(env, id, ticket, answer.outcome);
 }

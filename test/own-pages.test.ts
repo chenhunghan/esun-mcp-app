@@ -186,7 +186,7 @@ describe("the E.SUN login on the owner's own computer", () => {
 
   it("asks for this computer's internet address when E.SUN doesn't let it in", async () => {
     const c = computer();
-    c.esun.refuse = "IP not allowed (AGA0002)";
+    c.esun.refuse = { message: "IP not allowed", code: "AGA0002" };
     const p = await c.ready();
     const said = await p.see("Own computer: set up", "4 Not on the list");
     expect(said).toContain("E.SUN doesn't let this computer in yet");

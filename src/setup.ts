@@ -9,17 +9,16 @@
  * together with it, so that isn't kept either.
  */
 import { confirmIn } from "./approval.js";
-import { asksForCertificate, clientFor, demoMode } from "./backend.js";
+import { asksForCertificate, demoMode } from "./backend.js";
 import { maskAccount, openCredentials, readAccount, readDownloadedKey, saveCredentials, type KeyFile } from "./credentials.js";
 import { randomId, Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError } from "./esun/client.js";
 import { decodePkcs12, Pkcs12Error, type DecodedCertificate } from "./esun/pkcs12.js";
 import { fromBase64, toBase64 } from "./esun/sign.js";
 import { ask, escapeHtml, field, page, pick, pinField, TICK, whose, type PageOptions } from "./html.js";
 import { notReady } from "./landing.js";
 import { checkPin, limitedTry, pinIsDigits, sameOrigin } from "./pin.js";
-import { SessionClient } from "./session.js";
+import { SessionClient, type LoginFailure } from "./session.js";
 import { currentVisit, endedVisit, startVisit, VISIT_MS } from "./setup-visit.js";
 import type { Deployed } from "./site.js";
 import type { CredentialInfo, OrderSettings } from "./vault.js";
@@ -269,7 +268,7 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
   const s = await stepsOf(env, String(data.get("steps") ?? ""));
   if (!s) return startAgain();
   // A second press on the last step: the first one saved it
-  if (s === "used") return done(env, connect, await tryLogin(env));
+  if (s === "used") return done(env, connect, await logIn(env, String(data.get("steps")), "check"));
 
   if (action === "password") {
     const password = String(data.get("password") ?? "");
@@ -311,8 +310,8 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
     lastDay,
     { steps: s.id },
   );
-  if (saved) return done(env, connect, await logInNow(env));
-  return (await stepsOf(env, s.id)) === "used" ? done(env, connect, await tryLogin(env)) : startAgain();
+  if (saved) return done(env, connect, await logIn(env, s.id, "reconfigure"));
+  return (await stepsOf(env, s.id)) === "used" ? done(env, connect, await logIn(env, s.id, "check")) : startAgain();
 }
 
 /** Whether what the server keeps gives away the certificate's password: then the saved files alone could send orders. */
@@ -324,26 +323,19 @@ function alsoKept(certificatePassword: string, env: Env, { key, password }: Step
   );
 }
 
-/** A login with the key just saved: null, or why E.SUN refused it. */
-async function logInNow(env: Env): Promise<string | null> {
-  if (demoMode(env)) return null;
-  return new SessionClient(env).reconfigure().catch(() => "E.SUN couldn't be reached");
-}
+/** Names the page a button that logs in is on, so that a second click isn't a second login. */
+const pressField = () => `<input type="hidden" name="press" value="${randomId()}">`;
+const pressOf = (data: FormData) => String(data.get("press") || randomId());
 
-/** The same with the login there is, if any: null, or why it doesn't work. */
-async function tryLogin(env: Env): Promise<string | null> {
-  try {
-    await clientFor(env).marketStatus();
-    return null;
-  } catch (err) {
-    if (!(err instanceof Error)) return "unknown error";
-    return `${err.message}${err instanceof EsunError && err.code ? ` (${err.code})` : ""}`;
-  }
+/** "reconfigure" for a key saved just now, "check" for the one there is: null, or why it doesn't work. */
+async function logIn(env: Env, press: string, how: "reconfigure" | "check"): Promise<LoginFailure | null> {
+  if (demoMode(env)) return null;
+  return new SessionClient(env)[how](press).catch(() => ({ message: "E.SUN couldn't be reached" }));
 }
 
 /** The end of the steps: back to the app that's waiting, or what E.SUN has against the login. */
-async function done(env: Env, connect: Connect, refused: string | null): Promise<Response> {
-  if (refused) return refusedPage(env, refused);
+async function done(env: Env, connect: Connect, failure: LoginFailure | null): Promise<Response> {
+  if (failure) return failedPage(env, failure);
   if (connect) return endVisit(env, await connect());
   const [settings, assistants] = await Promise.all([vaultOf(env).settings(), grants(env)]);
   const orders = settings.orders === "on";
@@ -356,9 +348,16 @@ async function done(env: Env, connect: Connect, refused: string | null): Promise
   });
 }
 
-function refusedPage(env: Env, why: string): Response {
-  const code = /\((\w+)\)$/.exec(why)?.[1];
-  const again = (quiet: string) => form("try", "login", end("Try again", quiet));
+function failedPage(env: Env, { message, code }: LoginFailure): Response {
+  const again = (quiet: string) => form("try", "login", pressField() + end("Try again", quiet));
+  // The login may well be right: only E.SUN can say that it isn't
+  if (!code) {
+    return show({
+      title: "We can't check your login right now",
+      body: `<p>${escapeHtml(message.replace(/\.$/, ""))}. Your login is saved.</p>${again(link("Not now", ""))}`,
+      status: 503,
+    });
+  }
   // E.SUN's codes for a wrong password and an address that isn't on the key's list
   if (code === "AGA0000") return newPasswordPage("E.SUN didn't accept that password.");
   if (code === "AGA0002") {
@@ -371,7 +370,7 @@ function refusedPage(env: Env, why: string): Response {
   }
   return show({
     title: "The login doesn't work yet",
-    body: `<p>${escapeHtml(why)}. Your files are saved.</p>${again(link("Use other files", "key"))}`,
+    body: `<p>${escapeHtml(message)} (${escapeHtml(code)}). Your files are saved.</p>${again(link("Use other files", "key"))}`,
     status: 400,
   });
 }
@@ -383,7 +382,7 @@ function newPasswordPage(error?: string): Response {
     body: `<p>Check it in E.SUN's own app first.</p>${form(
       "new-password",
       "new-password",
-      `<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""))}`,
+      `${pressField()}<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""))}`,
     )}`,
   });
 }
@@ -403,7 +402,7 @@ async function takeNewPassword(request: Request, env: Env, connect: Connect, dat
   }
   // Saved once on a double press: trying a wrong password twice could lock the account
   const changed = login.password !== password && (await saveCredentials(env, { ...login, password }, saved.info.certExpires, { version: saved.version }));
-  return done(env, connect, await (changed ? logInNow(env) : tryLogin(env)));
+  return done(env, connect, await logIn(env, pressOf(data), changed ? "reconfigure" : "check"));
 }
 
 // The settings
@@ -429,7 +428,7 @@ async function loginPage(env: Env): Promise<Response> {
     title: "Your E.SUN login",
     above: moneyNote(info.environment),
     body: `<p>Account ${escapeHtml(maskAccount(info.account))}.${info.certExpires ? ` The certificate ends on ${escapeHtml(info.certExpires)}.` : ""}</p>
-<div class="fields">${form("test", "login", pick("See if it works", undefined, { name: "now", value: "yes" }))}
+<div class="fields">${form("test", "login", pressField() + pick("See if it works", undefined, { name: "now", value: "yes" }))}
 ${pick("Type a new password", undefined, { href: "/setup?at=new-password" })}
 ${pick("Use other files", undefined, { href: "/setup?at=key" })}
 ${pick("Remove it", undefined, { href: "/setup?at=remove" })}</div>
@@ -437,9 +436,9 @@ ${pick("Remove it", undefined, { href: "/setup?at=remove" })}</div>
   });
 }
 
-async function test(env: Env): Promise<Response> {
-  const refused = await tryLogin(env);
-  if (refused) return refusedPage(env, refused);
+async function test(env: Env, press: string): Promise<Response> {
+  const failure = await logIn(env, press, "check");
+  if (failure) return failedPage(env, failure);
   return show({ title: "It works", above: TICK, body: `<p>E.SUN answered.</p><div class="end"><a class="go" href="/setup">Back to settings</a></div>` });
 }
 
@@ -680,9 +679,9 @@ export async function handleSetup(request: Request, env: Env, deployed?: Deploye
     case "new-password":
       return takeNewPassword(request, env, connect, data);
     case "try":
-      return done(env, connect, await tryLogin(env));
+      return done(env, connect, await logIn(env, pressOf(data), "check"));
     case "test":
-      return test(env);
+      return test(env, pressOf(data));
     case "remove":
       return remove(env);
     case "confirm": {

@@ -1,7 +1,7 @@
 import worker from "../../src/index.js";
 import type { Env } from "../../src/env.js";
 import { FakeEsun } from "../../src/esun/fake.js";
-import type { CallResult } from "../../src/session.js";
+import type { CallResult, LoginFailure } from "../../src/session.js";
 import { ORIGIN, testEnv } from "./env.js";
 import { seePage } from "./pages.js";
 
@@ -44,20 +44,23 @@ function oneAtATime<T extends object>(object: T): T {
 
 /** The whole server over memory, with E.SUN made up: `esun.refuse` is what it has against the login. */
 export function testServer(extra: Partial<Env> = {}, now: () => number = Date.now) {
-  const esun = { client: new FakeEsun(), refuse: null as string | null, logins: 0, forgotten: 0 };
-  const login = async () => {
-    esun.logins++;
-    return esun.refuse;
+  const esun = { client: new FakeEsun(), refuse: null as LoginFailure | null, logins: 0, forgotten: 0 };
+  // The real one remembers the last press too
+  const presses = new Map<string, Promise<LoginFailure | null>>();
+  const once = (press: string, tries: () => boolean) => {
+    if (!presses.has(press)) presses.set(press, Promise.resolve(tries() ? (esun.logins++, esun.refuse) : null));
+    return presses.get(press)!;
   };
   const session = {
-    reconfigure: login,
+    reconfigure: (press: string) => once(press, () => true),
+    check: (press: string) => once(press, () => esun.refuse !== null),
     forget: async () => void esun.forgotten++,
     marketDataToken: async (): Promise<CallResult> => ({ ok: false, error: "none here" }),
     call: async (method: string, args: unknown[]): Promise<CallResult> => {
       if (esun.refuse) {
         esun.logins++;
-        const code = /^(.*) \((\w+)\)$/.exec(esun.refuse);
-        return { ok: false, error: code?.[1] ?? esun.refuse, ...(code && { code: code[2] }) };
+        const { message, code } = esun.refuse;
+        return { ok: false, error: message, ...(code && { code }) };
       }
       try {
         return { ok: true, result: await (esun.client as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[method]!(...args) };

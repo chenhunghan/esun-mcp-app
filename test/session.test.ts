@@ -151,13 +151,50 @@ describe("the E.SUN session", () => {
     const reading = client.balance();
     await until(() => esun.logins() === 1);
     await saveCredentials(env, { ...CREDS, password: "newpw" });
-    const testing = session.reconfigure();
+    const testing = session.reconfigure("a press");
     await until(() => esun.logins() === 2).catch(() => undefined);
     release();
     expect(await testing).toBeNull();
     await reading;
     const passwords = esun.calls.filter((c) => c.path === "/User/Login").map((c) => (JSON.parse(c.body!) as { password: string }).password);
     expect(passwords).toEqual(["fakepw", "newpw"]);
+  });
+
+  it("logs in once for each press of the owner's, however late the second click comes", async () => {
+    const { session } = await setup();
+    const refused = { message: "login error", code: "AGA0000" };
+    esun.overrides.set("/User/Login", () => Response.json({ error: refused }, { status: 400 }));
+    expect(await Promise.all([session.reconfigure("one"), session.check("one")])).toEqual([refused, refused]);
+    expect(await session.check("one")).toEqual(refused);
+    expect(esun.logins()).toBe(1);
+    expect(await session.check("two")).toEqual(refused);
+    expect(esun.logins()).toBe(2);
+    esun.overrides.delete("/User/Login");
+    expect(await session.reconfigure("three")).toBeNull();
+    // Works already, so it only asks
+    expect(await session.check("four")).toBeNull();
+    expect(esun.logins()).toBe(3);
+  });
+
+  it("gives E.SUN's code for a refused login only when E.SUN refused it", async () => {
+    const { session } = await setup();
+    const refusal = { error: { code: "AGA0000", message: "login error" } };
+    const outages: (() => Response)[] = [
+      () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      () => new Response("<html>Maintenance</html>", { status: 403 }),
+      () => new Response("<html>Maintenance</html>"),
+      () => Response.json(refusal, { status: 503 }),
+      () => Response.json({ data: null }),
+      () => {
+        throw new TypeError("connection lost");
+      },
+    ];
+    for (const [i, outage] of outages.entries()) {
+      esun.overrides.set("/User/Login", outage);
+      expect(await session.reconfigure(`outage ${i}`), String(i)).toEqual({ message: expect.any(String) });
+    }
+    esun.overrides.set("/User/Login", () => Response.json(refusal, { status: 400 }));
+    expect(await session.reconfigure("refused")).toEqual({ message: "login error", code: "AGA0000" });
   });
 
   it("signs orders with the certificate and E.SUN's view of our address", async () => {
@@ -208,8 +245,8 @@ describe("the E.SUN session", () => {
 
   it("stops logging in when E.SUN's login limit is near", async () => {
     const { session } = await setup();
-    for (let i = 0; i < 8; i++) expect(await session.reconfigure()).toBeNull();
-    expect(await session.reconfigure()).toMatch(/Too many E.SUN logins/);
+    for (let i = 0; i < 8; i++) expect(await session.reconfigure(`press ${i}`)).toBeNull();
+    expect(await session.reconfigure("press 8")).toEqual({ message: expect.stringContaining("Too many E.SUN logins") });
     expect(esun.logins()).toBe(8);
   });
 

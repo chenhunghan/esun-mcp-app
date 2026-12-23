@@ -131,11 +131,13 @@ sequenceDiagram
 
 **Practice or real money** comes from the address in the key file, which is where the orders go, whatever the file's `Environment` says.
 
-**When E.SUN refuses the login,** only what's wrong is asked for again: the password (`AGA0000`), or the key's list of allowed addresses (`AGA0002`). Only E.SUN's own answer counts as a refusal. When it's out of order or can't be reached, the page says that the login can't be checked now and stays saved, and asks for nothing.
+**When E.SUN refuses the login,** only what's wrong is asked for again: the password (`AGA0000`), or the key's list of allowed addresses (`AGA0002`). Only E.SUN's own answer counts as a refusal. When it's out of order or can't be reached, the page says that the login can't be checked now and stays saved, and asks for nothing. A login E.SUN refused isn't tried again by itself ([section 3](#3-reading-the-account-esunsession)): only a new password, or the owner's **Try the same again**, **Try again** or **See if it works**, tries once more.
 
 **Settings** (`/setup` after the PIN) has the E.SUN login (test it, a new password, other files, remove it), the order limits and how orders are confirmed, the connected assistants (disconnect one), and updates while they're off.
 
 **Replacing or removing the key** cancels every order still waiting for confirmation, since it was prepared for the old key's account. Removing it also deletes the stored login and market-data token, and a request still running can't store them again.
+
+**From practice to real money,** or to another account's real money, the order settings start over: orders are off until the owner turns them on for that account, and a choice to confirm in the chat is gone. It happens in the same call that saves the login. A new password for the same account changes nothing.
 
 ## 3. Reading the account (`EsunSession`)
 
@@ -179,6 +181,7 @@ sequenceDiagram
   - Each request is signed with the key its token belongs to, also when the owner replaces the key while it runs.
   - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
   - The server allows itself at most 8 logins a minute and 200 a day.
+  - A login E.SUN refused isn't tried again with the same key and password, since wrong tries could lock the account. That's kept in the object's storage until a login works or another key or password is saved. Until then every call gets `LOGIN_REFUSED`, with what E.SUN said and where the owner can fix it. An address that isn't on the key's list (`AGA0002`), a problem with the request itself, too many requests and an outage don't count, so the next call tries again. Only `AGA0000` is documented as a wrong password. Codes nobody has seen, and a 401 without a code, count as a refusal to be careful.
   - The login survives the object being evicted.
 - **The signature on every request except login:**
   - `hex(HMAC-SHA256(apiSecret, apiKey + timestamp + nonce + path + body))`.
@@ -411,11 +414,11 @@ sequenceDiagram
 `npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
 - **`verify/pin.tla.ts`:** guesses sent at once stay within 5 per window; the owner's right PINs never lock them out.
 - **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused with "Don't buy", all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
-- **`verify/session.tla.ts`:** one new login per refused token per key, and a new key is tested with its own login. It restates the session object's logic, since the checker can't load the Workers runtime.
+- **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
-- **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown.
+- **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown, and orders allowed for practice stay off with real money until the owner turns them on again.
 - **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Only the page that got a right password takes the order or books it, the order is sent at most once, and it's signed with the key of the account the person was shown.
 - **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.

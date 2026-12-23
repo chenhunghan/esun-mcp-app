@@ -43,17 +43,25 @@ function oneAtATime<T extends object>(object: T): T {
 }
 
 /** The whole server over memory, with E.SUN made up: `esun.refuse` is what it has against the login. */
-export function testServer(extra: Partial<Env> = {}, now: () => number = Date.now) {
+export function testServer(extra: Partial<Env> = {}, now: () => number = () => Date.now()) {
   const esun = { client: new FakeEsun(), refuse: null as LoginFailure | null, logins: 0, forgotten: 0 };
   // The real one remembers the last press too
   const presses = new Map<string, Promise<LoginFailure | null>>();
-  const once = (press: string, tries: () => boolean) => {
-    if (!presses.has(press)) presses.set(press, Promise.resolve(tries() ? (esun.logins++, esun.refuse) : null));
+  const once = (press: string, logIn: () => LoginFailure | null) => {
+    if (!presses.has(press)) presses.set(press, Promise.resolve(logIn()));
     return presses.get(press)!;
   };
+  /** The login E.SUN refused: tried again only when the owner asks */
+  let refused: LoginFailure | null = null;
+  const login = () => {
+    esun.logins++;
+    if (!esun.refuse) refused = null;
+    else if (esun.refuse.code && esun.refuse.code !== "AGA0002") refused = esun.refuse;
+    return esun.refuse;
+  };
   const session = {
-    reconfigure: (press: string) => once(press, () => true),
-    check: (press: string) => once(press, () => esun.refuse !== null),
+    reconfigure: (press: string) => once(press, login),
+    check: (press: string, again: boolean) => once(press, () => (refused && !again ? refused : (refused ?? esun.refuse) && login())),
     forget: async () => void esun.forgotten++,
     marketDataToken: async (): Promise<CallResult> => ({ ok: false, error: "none here" }),
     call: async (method: string, args: unknown[]): Promise<CallResult> => {

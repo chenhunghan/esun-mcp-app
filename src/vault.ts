@@ -104,10 +104,13 @@ export class Vault {
   }
 
   async saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number> {
+    const before = await this.credentials();
     // Counted apart from the key, which a removal deletes: a login with a removed key can't pass for the next one's
-    const version = ((await this.storage.get<number>("credentials-version")) ?? (await this.credentials())?.version ?? 0) + 1;
+    const version = ((await this.storage.get<number>("credentials-version")) ?? before?.version ?? 0) + 1;
     await this.storage.put("credentials-version", version);
     await this.storage.put("credentials", { sealed, info: { ...info, savedAt: this.now() }, version });
+    // Orders allowed for practice or for another account aren't allowed with this one's real money
+    if (info.environment === "production" && (before?.info.environment !== "production" || before.info.account !== info.account)) await this.storage.put("settings", DEFAULT_SETTINGS);
     await this.dropForOldKey();
     // The same account's copy stays: without it, shares already recorded as filled would be recorded again
     const account = `${info.environment}:${info.account}`;
@@ -140,8 +143,9 @@ export class Vault {
     return { ...DEFAULT_SETTINGS, ...(await this.storage.get<Partial<OrderSettings>>("settings")) };
   }
 
-  async saveSettings(s: OrderSettings): Promise<void> {
-    await this.storage.put("settings", s);
+  /** Changes only what's given: another change, or a login that puts them all back, may have come first. */
+  async saveSettings(change: Partial<OrderSettings>): Promise<void> {
+    await this.storage.put("settings", { ...(await this.settings()), ...change });
   }
 
   // ---- The owner's files and password between the setup steps ----

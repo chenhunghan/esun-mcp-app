@@ -320,6 +320,26 @@ describe("approving on the owner's own computer", () => {
     expect((await c.send(`/approve/${id}`, { pin: PIN })).html).toContain("Sent to E.SUN");
   });
 
+  it("tells the assistant what the owner has to do about a refused login, and where", async () => {
+    const c = computer();
+    await c.signIn();
+    await c.saveKey({ password: "wrong" });
+    await c.vault.saveSettings({ orders: "on" });
+    const fetches = vi.fn(emulator.fetch);
+    vi.stubGlobal("fetch", fetches);
+    const handler = createMcpHandler(() => createServer({ env: c.env, origin: ORIGIN, account: accountFor(c.env), version: "test", updatesLink: null }), { logger: { debug: () => undefined, warn: () => undefined } as never });
+    const app = new Client({ name: "test", version: "1" });
+    await app.connect(new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), { fetch: (url, init) => handler.fetch(new Request(url, init)) }));
+    for (const [name, args] of [["esun_holdings", {}], ["esun_quote", { symbol: "2884" }], ["esun_place_order", BUY]] as const) {
+      const said = await app.callTool({ name, arguments: args });
+      expect([said.isError, (said.content as { text: string }[])[0]!.text], name).toEqual([
+        true,
+        `E.SUN refused this server's login: login error (AGA0000). It isn't tried again by itself, since wrong tries could lock the account. The owner opens ${ORIGIN}/setup and chooses "E.SUN login", then types the password again or presses "See if it works".`,
+      ]);
+    }
+    expect(fetches).not.toHaveBeenCalled();
+  });
+
   it("never asks in the chat, also with a saved setting that says so and an app that can", async () => {
     const c = await computer().ready();
     await c.vault.saveSettings({ ...(await c.vault.settings()), confirm: "chat" });

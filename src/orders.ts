@@ -7,7 +7,7 @@ import { Account } from "./account.js";
 import { asksForCertificate, demoMode } from "./backend.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError, KEY_CHANGED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, LOGIN_REFUSED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
@@ -200,6 +200,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
       // Kept booked if this fails: the budget errs on the side of less
       if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
       if (e.code === KEY_CHANGED) outcome = { status: "refused", message: "The E.SUN key was changed after this was prepared, so it wasn't carried out. Nothing was changed at E.SUN. Prepare it again if you still want it." };
+      else if (e.code === LOGIN_REFUSED) outcome = { status: "failed", message: `${e.message} Nothing was changed at E.SUN. Check the E.SUN login in this server's settings first.` };
       else outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }

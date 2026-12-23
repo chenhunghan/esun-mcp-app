@@ -39,8 +39,8 @@ export class EsunVault extends DurableObject<Env> {
   settings() {
     return this.vault.settings();
   }
-  saveSettings(s: OrderSettings) {
-    return this.vault.saveSettings(s);
+  saveSettings(change: Partial<OrderSettings>) {
+    return this.vault.saveSettings(change);
   }
   async keepSetupPart(id: string, part: keyof SetupParts, sealed: string, ttlMs: number): Promise<number | null> {
     const until = await this.vault.keepSetupPart(id, part, sealed, ttlMs);

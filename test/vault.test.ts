@@ -142,6 +142,39 @@ describe("the setup steps", () => {
     expect(await vault.credentials()).toBeNull();
   });
 
+  it("asks again before orders with real money, when the login becomes another one", async () => {
+    const practice = { account: "1", environment: "simulation" as const, entry: "x" };
+    const real = { ...practice, environment: "production" as const };
+    const allowed = { ...DEFAULT_SETTINGS, orders: "on" as const, confirm: "chat" as const, dailyLimitTwd: 500_000 };
+    const after = async (...logins: (typeof practice | typeof real | null)[]) => {
+      const v = new Vault(new MemoryStorage(), () => now);
+      for (const [i, login] of logins.entries()) {
+        if (i === logins.length - 1) await v.saveSettings(allowed);
+        await (login ? v.saveCredentials("login", login) : v.clearCredentials());
+      }
+      return v.settings();
+    };
+    const other = { account: "2" };
+    for (const logins of [[real], [practice, real], [practice, null, real], [real, null, real], [real, practice, real], [real, { ...real, ...other }]]) {
+      expect(await after(...logins), JSON.stringify(logins)).toEqual(DEFAULT_SETTINGS);
+    }
+    for (const logins of [[practice], [practice, practice], [practice, { ...practice, ...other }], [real, real], [real, practice], [real, null]]) {
+      expect(await after(...logins), JSON.stringify(logins)).toEqual(allowed);
+    }
+  });
+
+  it("takes the permission back once, not again on a late second press", async () => {
+    await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    const info = { account: "1", environment: "production" as const, entry: "x" };
+    await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+    const version = (await vault.finishSetup("a", "login", info))!;
+    expect((await vault.settings()).orders).toBe("off");
+    await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    expect(await vault.finishSetup("a", "login", info)).toBeNull();
+    await vault.replaceCredentials(version, "retyped", info);
+    expect((await vault.settings()).orders).toBe("on");
+  });
+
   it("deletes abandoned files by itself", async () => {
     const alarms: number[] = [];
     vi.useFakeTimers({ toFake: ["Date"], now });

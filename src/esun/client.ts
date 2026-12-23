@@ -58,6 +58,9 @@ export interface EsunClient {
 /** This server's own code: the saved E.SUN key isn't the one an order was prepared for */
 export const KEY_CHANGED = "KEY_CHANGED";
 
+/** This server's own code: E.SUN refused the saved login, and nobody has asked to try it again */
+export const LOGIN_REFUSED = "LOGIN_REFUSED";
+
 /** An E.SUN call failed. `code` is E.SUN's own (A00001…, O00001…) when known. */
 export class EsunError extends Error {
   constructor(

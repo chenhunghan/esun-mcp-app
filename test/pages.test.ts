@@ -33,6 +33,8 @@ const ini = ({ host = PRACTICE, account = ACCOUNT, environment = "SIMULATION" } 
   new File([`[Core]\nEntry = https://${host}/api/v1\nEnvironment = ${environment}\n[Cert]\nPath = \n[Api]\nKey = the-api-key\nSecret = ${SECRET}\n[User]\nAccount = ${account}\n`], "config.simulation.ini.example");
 const p12 = () => new File([readFileSync("test/fixtures/esun/cert1/legacy.p12")], "R123456789.p12");
 
+const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 3000, price: 36, session: "regular", timeInForce: "ROD", trade: "cash" };
+
 /** The E.SUN login saved, as after the steps. */
 const saveLogin = (env: Parameters<typeof saveCredentials>[0], environment: "simulation" | "production" = "simulation") =>
   saveCredentials(
@@ -319,6 +321,40 @@ describe("the E.SUN login, a step at a time", () => {
     expect(p.text).toContain("Choose your key file");
   });
 
+  it("asks again before orders with real money, once", async () => {
+    const server = testServer();
+    const { env, owner } = server;
+    await saveLogin(env);
+    await owner.saveSettings({ ...DEFAULT_SETTINGS, orders: "on", confirm: "chat", dailyLimitTwd: 500_000 });
+    const p = await signedIn(server, "/setup?at=key");
+    await p.press("Next", { ini: ini({ host: "esuntradingapi.esunsec.com.tw", environment: "PRODUCTION" }) });
+    await p.press("Next", { password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    // Nothing changes before the login does
+    expect((await owner.settings()).orders).toBe("on");
+    const last = p.form("Next", { "certificate-password": CERT_PASSWORD });
+    const [second, muchLater] = [last.clone() as Request, last.clone() as Request];
+    const other = p.copy();
+    await Promise.all([p.go(last), other.go(second)]);
+    for (const x of [p, other]) expect(x.text).toBe("Done. Now connect your assistant. It can't buy or sell anything. Choose your assistant Let it prepare orders too");
+    await p.see("Set up", "5 Done, real money after practice");
+    expect(await owner.settings()).toEqual(DEFAULT_SETTINGS);
+    await expect(preparePlace(env, ORIGIN, accountFor(env), BUY).then((t) => execute(env, accountFor(env), t.id))).resolves.toMatchObject({ status: "refused", limit: "orders_off" });
+
+    await p.follow("Let it prepare orders too");
+    expect(p.text).toContain("You approve each order with your PIN.");
+    await p.press("20,000 TWD");
+    const allowed = await owner.settings();
+    expect(allowed).toMatchObject({ orders: "on", confirm: "page", dailyLimitTwd: 20_000 });
+    await other.go(muchLater);
+    expect(other.text).toContain("It can also prepare orders, up to 20,000 TWD a day.");
+    // Another password for the same account asks nothing
+    await p.open("/setup?at=new-password");
+    await p.press("Next", { password: "a-new-one" });
+    expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("a-new-one");
+    expect(await owner.settings()).toEqual(allowed);
+  });
+
   it("never mixes two windows, and forgets the files when it takes too long", async () => {
     let now = Date.now();
     const server = testServer({}, () => now);
@@ -414,6 +450,26 @@ describe("a late second click", () => {
     // A new page is a new try
     await p.press("Try again");
     expect(esun.logins).toBe(6);
+  });
+
+  it("is no second try of a refused password, which is tried again only on request", async () => {
+    const server = testServer();
+    const { env, esun } = server;
+    await saveLogin(env);
+    esun.refuse = { message: "login error", code: "AGA0000" };
+    const p = await signedIn(server, "/setup?at=new-password");
+    await p.press("Next", { password: "wrong-one" });
+    expect(esun.logins).toBe(1);
+    await p.press("Next", { password: "wrong-one" });
+    expect(p.text).toContain("didn't accept that password");
+    expect(esun.logins).toBe(1);
+    await twice(p, "Try the same again");
+    expect(p.text).toContain("didn't accept that password");
+    expect(esun.logins).toBe(2);
+    esun.refuse = null;
+    await p.press("Try the same again");
+    expect(p.text).toContain("Done.");
+    expect(esun.logins).toBe(3);
   });
 });
 
@@ -607,7 +663,6 @@ describe("settings", () => {
 });
 
 describe("approving an order", () => {
-  const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 3000, price: 36, session: "regular", timeInForce: "ROD", trade: "cash" };
   const LIMITS: OrderSettings = { ...DEFAULT_SETTINGS, orders: "on", dailyLimitTwd: 500_000, perOrderLimitTwd: 300_000, actionsPerHour: 60 };
 
   async function desk(environment: "simulation" | "production" = "production", extra: Parameters<typeof testServer>[0] = {}) {

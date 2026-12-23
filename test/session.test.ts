@@ -56,7 +56,10 @@ beforeEach(() => {
   esun = fakeEsun();
   vi.stubGlobal("fetch", esun.fetch);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 async function setup(creds: Credentials | null = CREDS) {
   const env = testEnv();
@@ -165,14 +168,14 @@ describe("the E.SUN session", () => {
     const refused = { message: "login error", code: "AGA0000" };
     esun.overrides.set("/User/Login", () => Response.json({ error: refused }, { status: 400 }));
     expect(await Promise.all([session.reconfigure("one"), session.check("one")])).toEqual([refused, refused]);
-    expect(await session.check("one")).toEqual(refused);
+    expect(await session.check("one", true)).toEqual(refused);
     expect(esun.logins()).toBe(1);
-    expect(await session.check("two")).toEqual(refused);
+    for (let i = 0; i < 2; i++) expect(await session.check("two", true)).toEqual(refused);
     expect(esun.logins()).toBe(2);
     esun.overrides.delete("/User/Login");
-    expect(await session.reconfigure("three")).toBeNull();
+    expect(await session.check("three", true)).toBeNull();
     // Works already, so it only asks
-    expect(await session.check("four")).toBeNull();
+    expect(await session.check("four", true)).toBeNull();
     expect(esun.logins()).toBe(3);
   });
 
@@ -184,15 +187,22 @@ describe("the E.SUN session", () => {
       () => new Response("<html>Maintenance</html>", { status: 403 }),
       () => new Response("<html>Maintenance</html>"),
       () => Response.json(refusal, { status: 503 }),
+      () => Response.json({ error: { code: "AGR0000", message: "Exceed Login Rate Limit" } }, { status: 429 }),
+      () => Response.json({ error: { code: "AG00004", message: "The trading system is temporarily suspended" } }, { status: 400 }),
+      () => Response.json({ error: { code: 403, message: "Forbidden" } }, { status: 403 }),
       () => Response.json({ data: null }),
       () => {
         throw new TypeError("connection lost");
       },
     ];
+    // All of them within the limits of this server's own logins
+    vi.useFakeTimers({ toFake: ["Date"] });
     for (const [i, outage] of outages.entries()) {
+      vi.setSystemTime(Date.now() + 60_000);
       esun.overrides.set("/User/Login", outage);
       expect(await session.reconfigure(`outage ${i}`), String(i)).toEqual({ message: expect.any(String) });
     }
+    vi.setSystemTime(Date.now() + 60_000);
     esun.overrides.set("/User/Login", () => Response.json(refusal, { status: 400 }));
     expect(await session.reconfigure("refused")).toEqual({ message: "login error", code: "AGA0000" });
   });
@@ -283,19 +293,131 @@ function watchKeys() {
   return seen;
 }
 
-describe("a key replaced or removed meanwhile", () => {
-  const vaultFor = (env: Env) => env.VAULT.get(env.VAULT.idFromName("owner")) as unknown as Vault;
-  const BUY = { symbol: "2884", side: "buy", shares: 1000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" } as const;
+const vaultFor = (env: Env) => env.VAULT.get(env.VAULT.idFromName("owner")) as unknown as Vault;
+const BUY = { symbol: "2884", side: "buy", shares: 1000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" } as const;
 
-  async function withOrders() {
+async function withOrders() {
+  const t = await setup();
+  const wake = vi.fn(async () => undefined);
+  (t.env as unknown as { STREAM: unknown }).STREAM = { idFromName: () => "owner", get: () => ({ wake }) };
+  const vault = vaultFor(t.env);
+  await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+  return { ...t, vault, wake, account: new Account(t.env, t.client) };
+}
+
+describe("a login E.SUN refused", () => {
+  const says = (code: string, message = "refused", status = 400) => esun.overrides.set("/User/Login", () => Response.json({ error: { code, message } }, { status }));
+  const restarted = (t: Awaited<ReturnType<typeof setup>>) => new EsunSession({ storage: t.storage } as unknown as DurableObjectState, t.env);
+
+  it("isn't tried again by itself, whoever asks for what, also after a restart", async () => {
     const t = await setup();
-    const wake = vi.fn(async () => undefined);
-    (t.env as unknown as { STREAM: unknown }).STREAM = { idFromName: () => "owner", get: () => ({ wake }) };
-    const vault = vaultFor(t.env);
-    await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
-    return { ...t, vault, wake, account: new Account(t.env, t.client) };
-  }
+    says("AGA0000", "login error");
+    const refused = { ok: false, code: "LOGIN_REFUSED", error: expect.stringContaining("login error (AGA0000)"), maybeSent: false };
+    expect(await Promise.all([t.session.call("balance", []), t.session.call("orders", [])])).toEqual([refused, refused]);
+    const order = { apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "30.5", bsFlag: "R" };
+    for (const session of [t.session, restarted(t)]) {
+      expect(await session.call("inventories", [])).toEqual(refused);
+      expect(await session.call("streamUrl", [true])).toEqual(refused);
+      expect(await session.call("placeOrder", [order, "", 1])).toEqual(refused);
+      expect(await session.marketDataToken(true)).toEqual(refused);
+      // Not the owner's button either, when it was pressed before and only its answer is wanted
+      expect(await session.check("an earlier press")).toEqual({ message: "login error", code: "AGA0000" });
+    }
+    expect(esun.calls.map((c) => c.path)).toEqual(["/User/Login"]);
+  });
 
+  it("is tried again once for each time the owner asks, and forgotten when it works", async () => {
+    const t = await setup();
+    says("AGA0000");
+    await t.session.reconfigure("saved");
+    esun.overrides.set("/User/Login", () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    expect(await restarted(t).check("one", true)).toEqual({ message: "E.SUN answered HTTP 502" });
+    // The outage said nothing about the password, so it still counts as refused
+    expect(await t.session.call("balance", [])).toMatchObject({ code: "LOGIN_REFUSED" });
+    expect(esun.logins()).toBe(2);
+    says("AGA0002", "Invalid IP");
+    expect(await t.session.check("two", true)).toEqual({ message: "Invalid IP", code: "AGA0002" });
+    expect(await t.session.call("balance", [])).toMatchObject({ code: "LOGIN_REFUSED" });
+    esun.overrides.delete("/User/Login");
+    expect(await t.session.check("three", true)).toBeNull();
+    expect(esun.logins()).toBe(4);
+    const later = restarted(t);
+    await t.storage.delete("session");
+    expect((await later.call("balance", [])).ok).toBe(true);
+    expect(esun.logins()).toBe(5);
+  });
+
+  it.each(["before the order is sent", "when E.SUN no longer takes the token"])("costs an order nothing: %s", async (when) => {
+    const { env, session, vault, account } = await withOrders();
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    if (when.startsWith("before")) await session.forget();
+    else esun.overrides.set("/trade/order", () => new Response("", { status: 401 }));
+    says("AGA0000", "login error");
+    const before = esun.logins();
+    const out = await execute(env, account, p.id);
+    expect(out).toMatchObject({ status: "failed", message: expect.stringMatching(/login error \(AGA0000\).* Nothing was changed at E\.SUN\. Check the E\.SUN login/) });
+    expect((await vault.budget()).usedTwd).toBe(0);
+    expect(esun.logins()).toBe(before + 1);
+    expect((await session.call("balance", [])).ok).toBe(false);
+    expect(esun.logins()).toBe(before + 1);
+  });
+
+  it("doesn't hold back a login saved after it, and is no answer about that one", async () => {
+    const { env, session } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    esun.overrides.set("/User/Login", async () => {
+      if (esun.logins() === 1) await held;
+      return Response.json({ error: { code: "AGA0000", message: esun.logins() === 2 ? "the new one" : "?" } }, { status: 400 });
+    });
+    const old = session.call("balance", []);
+    await until(() => esun.logins() === 1);
+    await saveCredentials(env, { ...CREDS, password: "newpw" });
+    expect(await session.reconfigure("saved")).toEqual({ message: "the new one", code: "AGA0000" });
+    release();
+    await old;
+    // The old one's late refusal doesn't stand in for the new one's
+    expect(await session.call("balance", [])).toMatchObject({ code: "LOGIN_REFUSED", error: expect.stringContaining("the new one") });
+    expect(esun.logins()).toBe(2);
+    await saveCredentials(env, { ...CREDS, password: "right" });
+    esun.overrides.delete("/User/Login");
+    expect((await session.call("balance", [])).ok).toBe(true);
+  });
+
+  it.each([
+    ["AGA0000", 400, 1],
+    // Documented as another reason, or never seen: a wrong password may be among them
+    ["AGA0010", 400, 1],
+    ["AGA0012", 400, 1],
+    ["AGA0099", 400, 1],
+    ["ZZZ1234", 401, 1],
+    // The address, the request, too many logins, or out of order
+    ["AGA0002", 400, 3],
+    ["AGA0005", 400, 3],
+    ["AWA0005", 401, 3],
+    ["AGR0000", 429, 3],
+    ["AG00004", 400, 3],
+    ["AGA0000", 502, 3],
+  ])("%s with HTTP %i leads to %i logins for three reads", async (code, status, logins) => {
+    const { session } = await setup();
+    says(code, "no", status);
+    for (let i = 0; i < 3; i++) expect((await session.call("balance", [])).ok).toBe(false);
+    expect(esun.logins()).toBe(logins);
+  });
+
+  it("counts as refused when E.SUN answers 401 without a word, but not when something in front of it answers", async () => {
+    for (const [body, status, logins] of [["", 401, 1], ["", 403, 2], ["<html>Maintenance</html>", 503, 2]] as const) {
+      const { session } = await setup();
+      const before = esun.logins();
+      esun.overrides.set("/User/Login", () => new Response(body, { status }));
+      for (let i = 0; i < 2; i++) await session.call("balance", []);
+      expect(esun.logins() - before, String(status)).toBe(logins);
+      if (status === 401) expect(await session.check("a press")).toEqual({ message: "E.SUN refused the login", code: "HTTP 401" });
+    }
+  });
+});
+
+describe("a key replaced or removed meanwhile", () => {
   it("cancels the orders waiting for confirmation", async () => {
     const { env, account } = await withOrders();
     const p = await preparePlace(env, ORIGIN, account, BUY);
@@ -313,8 +435,9 @@ describe("a key replaced or removed meanwhile", () => {
     const p = await preparePlace(env, ORIGIN, account, BUY);
     const reserve = vault.reserveOrder.bind(vault);
     vault.reserveOrder = async (...args) => {
+      const booked = await reserve(...args);
       await saveCredentials(env, PRODUCTION);
-      return reserve(...args);
+      return booked;
     };
     const out = await execute(env, account, p.id);
     expect(out.status).toBe("refused");

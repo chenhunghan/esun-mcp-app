@@ -44,7 +44,7 @@ What's still a guess is marked `assumed` in `behaviours.ts`. The surveys left th
 - **Whether an order's `ordDate` stays the same overnight:** the reports didn't keep dates. The survey now records whether `orddate` and `workdate` are earlier, today or later, so an evening run with `--keep-one` and one the next day in trading hours will show it.
 - **Whether order numbers start over:** order events are told apart by date and number, and the reports keep only a number's pattern.
 
-Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
+Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either. So how E.SUN answers a wrong password, `AGA0000` as documented or an empty 401 as for a made-up token, is a guess; the server takes both as a refusal and doesn't try that login again by itself.
 
 ## Running the probe (the owner does this; never paste secrets into chat)
 
@@ -78,7 +78,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 ## Decisions still open
 
 - **E.SUN's IP allowlist versus Cloudflare's changing egress IPs.** Options:
-  - keep `0.0.0.0/0`, if E.SUN allows it beyond testing;
+  - keep `0.0.0.0/0`, which the setup page asks for. Untried for a real-money key: whether E.SUN takes it there is a question for the owner's first deployment;
   - The two Durable Objects that talk to E.SUN ask to be created in Northeast Asia (`locationHint` in `src/env.ts`), as a preference Cloudflare may not follow. They never move once created: another place needs a new object name. `placement` in `wrangler.jsonc` doesn't apply to Durable Objects. E.SUN's API answered from a home address in Europe; Cloudflare's addresses aren't tried yet;
   - build a fixed-IP route: a CONNECT proxy through `cloudflare:sockets` plus `startTls`.
 
@@ -107,7 +107,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - OAuth with the PIN, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`.
 - `npm run probe` for the first contact with E.SUN.
-- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed. The second (2026-12-22) covered replacing the key and the order stream and found 10 more, all fixed; the worst sent an order prepared for the simulation to production when the key was replaced in between.
+- Model-checked with TLA-ts (`npm run verify`, in CI): the PIN lockout, confirming a ticket, the order limits, the shared login and a refused one, order events and the cache, under every interleaving of concurrent requests. The first run (2026-12-21) found 11 flaws, all fixed. The second (2026-12-22) covered replacing the key and the order stream and found 10 more, all fixed; the worst sent an order prepared for the simulation to production when the key was replaced in between.
 
 ## Known gaps
 

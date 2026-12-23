@@ -29,8 +29,8 @@ let sent: { signedWith: number; login: number }[] = [];
 
 export const prepare = async () => {
   if (ticketKey !== 0) return;
-  await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
   await vault.saveCredentials("locked key", info);
+  await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
   ticketKey = (await vault.credentials())!.version;
   await vault.createTicket("t", "sealed order", 600_000);
 };

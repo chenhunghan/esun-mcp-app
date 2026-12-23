@@ -1,8 +1,9 @@
 // The owner prepares an order and replaces the simulation key with the
 // production one at any moment, also while the order is being prepared or
 // sent. E.SUN may refuse the login's token once, and the order goes again with
-// a new login. The vault is the real one.
-import { DEFAULT_SETTINGS, Vault } from "../src/vault.js";
+// a new login. Orders allowed for practice are off with the production key,
+// until the owner turns them on again. The vault is the real one.
+import { DEFAULT_SETTINGS, type OrderSettings, Vault } from "../src/vault.js";
 import { memoryStorage } from "./storage.js";
 
 Object.defineProperty(globalThis, "crypto", { value: { randomUUID: () => "reservation" }, configurable: true });
@@ -15,6 +16,7 @@ const info = (environment: Environment) => ({ account: "1", environment, entry: 
 
 let set = false;
 let replaced = false;
+let allowedAgain = false;
 let phase: "none" | "preparing" | "waiting" | "taken" | "reserved" | "retrying" | "sent" | "refused" = "none";
 let ticket: { key: number; shown: Environment } | null = null;
 let sentTo: Environment[] = [];
@@ -45,6 +47,12 @@ export const ownerSavesProductionKey = async () => {
   await vault.saveCredentials("production key", info("production"));
 };
 
+export const ownerAllowsOrdersAgain = async () => {
+  if (!replaced || allowedAgain) return;
+  allowedAgain = true;
+  await vault.saveSettings({ orders: "on" });
+};
+
 export const personConfirms = async () => {
   if (phase !== "waiting") return;
   phase = (await vault.takeTicket("t")) === null ? "refused" : "taken";
@@ -68,3 +76,5 @@ export const sendToEsun = async (tokenTaken: boolean) => {
 };
 
 export const orderGoesOnlyWhereThePersonWasShown = () => sentTo.every((e) => e === ticket?.shown);
+
+export const practiceAllowsNoRealMoney = () => !replaced || allowedAgain || (store.get("settings") as OrderSettings).orders === "off";

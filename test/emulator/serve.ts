@@ -4,7 +4,8 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,8 +24,9 @@ export const FAKE_ACCOUNT: EmulatorOptions = {
   certificate: new Uint8Array(Buffer.from(cert, "base64")),
 };
 
-export async function serve(emulator: EsunEmulator, port = 0): Promise<{ server: Server; base: string }> {
-  const server = createServer((req, res) => {
+/** With `tls` as E.SUN itself answers: only over HTTPS. */
+export async function serve(emulator: EsunEmulator, port = 0, tls?: { key: string; cert: string }): Promise<{ server: Server; base: string }> {
+  const answer: RequestListener = (req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
@@ -34,7 +36,8 @@ export async function serve(emulator: EsunEmulator, port = 0): Promise<{ server:
         () => res.writeHead(500).end(),
       );
     });
-  });
+  };
+  const server = tls ? createTlsServer(tls, answer) : createServer(answer);
   server.on("upgrade", (req, socket) => {
     const write = (text: string) => {
       const payload = Buffer.from(text);
@@ -56,7 +59,7 @@ export async function serve(emulator: EsunEmulator, port = 0): Promise<{ server:
     socket.on("error", stop);
   });
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
-  return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, base: `${tls ? "https" : "http"}://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

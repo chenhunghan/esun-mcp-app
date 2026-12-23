@@ -4,11 +4,12 @@ import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthCli
 import { PIN } from "./worker.js";
 
 const FIXTURES = "test/fixtures/esun/cert1";
+export const CERTIFICATE_PASSWORD = "certpass";
 
 export class Browser {
   private cookie = "";
 
-  constructor(private origin: string) {}
+  constructor(readonly origin: string) {}
 
   async open(url: string): Promise<{ status: number; html: string }> {
     return this.read(await fetch(new URL(url, this.origin), { headers: this.headers(), redirect: "manual" }));
@@ -34,19 +35,20 @@ export class Browser {
     return { status: res.status, html: await res.text() };
   }
 
-  saveKey(account: { apiKey: string; apiSecret: string; account: string; password: string }) {
+  saveKey(account: { apiKey: string; apiSecret: string; account: string; password: string }, certPassword = CERTIFICATE_PASSWORD) {
     const ini = `[Core]\nEntry = https://esuntradingapi-simulation.esunsec.com.tw/api/v1\nEnvironment = SIMULATION\n[Cert]\nPath = cert.p12\n[Api]\nKey = ${account.apiKey}\nSecret = ${account.apiSecret}\n[User]\nAccount = ${account.account}\n`;
     return this.submit("/setup", {
       action: "key",
       ini: new File([ini], "config.simulation.ini"),
       p12: new File([readFileSync(`${FIXTURES}/legacy.p12`)], "cert.p12"),
       password: account.password,
-      certPassword: "certpass",
+      certPassword,
     });
   }
 
-  approve(url: string) {
-    return this.submit(new URL(url).pathname, { pin: PIN });
+  /** On the owner's own computer the page asks for the certificate's password instead of the PIN. */
+  approve(url: string, secret: Record<string, string> = { pin: PIN }) {
+    return this.submit(new URL(url).pathname, secret);
   }
 }
 

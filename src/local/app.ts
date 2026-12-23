@@ -28,7 +28,7 @@ export const app = {
   subfolder: process.env["ESUN_DEMO"] === "1" ? "demo" : "",
   /** How long to stay after the last assistant or page: longer than an order waits for its approval */
   lingerMs: 15 * 60_000,
-  /** By the names in wrangler.jsonc */
+  /** By the names the deployed server binds */
   classes: { EsunVault, EsunSession: LocalSession, EsunStream: LocalStream },
 
   env: (namespace: (className: string) => unknown) =>

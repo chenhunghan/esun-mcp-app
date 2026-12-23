@@ -3,7 +3,7 @@
  * connecting an app, setup, approving an order. Wrong guesses lock one
  * address out after 5 in 15 minutes and everyone after 20 a day; setting a
  * new OWNER_PIN lifts the lockout. Where a certificate's password is asked
- * instead (./approval.ts), its wrong tries have the same limits.
+ * instead, its wrong tries have the same limits.
  */
 import { constantTimeEqual, ipNetwork } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";

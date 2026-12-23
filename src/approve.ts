@@ -1,7 +1,7 @@
 /**
  * The approval page for one prepared order (/approve/<ticket>): the order in
- * words, the owner's PIN (or certificate password, ./approval.ts), one
- * button. Sends it at most once.
+ * words, the owner's PIN (or the certificate's password), one button. Sends it
+ * at most once.
  */
 import { approve } from "./approval.js";
 import { asksForCertificate } from "./backend.js";

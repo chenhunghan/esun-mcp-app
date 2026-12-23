@@ -129,7 +129,7 @@ async function main(command: string | undefined): Promise<void> {
 }
 
 main(process.argv[2]).catch((err: unknown) => {
-  // Not console.error: the server silences it (./daemon.ts)
+  // Not console.error: the server silences it
   process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(1);
 });

@@ -315,7 +315,7 @@ export class EsunStream extends DurableObject<Env> {
     this.scheduleRefresh(REFRESH_DELAY_MS);
   }
 
-  /** Opens E.SUN's WebSocket the way Cloudflare does it; Node needs another one (src/local). */
+  /** Opens E.SUN's WebSocket the way Cloudflare does it; Node needs another one. */
   protected async openSocket(url: string, timeoutMs: number): Promise<StreamConnection> {
     // fetch upgrades only http(s) URLs
     const res = await withTimeout(fetch(url.replace(/^ws/i, "http"), { headers: { Upgrade: "websocket" } }), timeoutMs);

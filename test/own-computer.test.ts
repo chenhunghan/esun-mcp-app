@@ -36,7 +36,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The server as src/local sets it up, with its session but without its order stream. */
+/** The server as it runs there, with its session but without its order stream. */
 function computer(extra: Partial<Env> = {}) {
   const env = testEnv({ OWN_COMPUTER: { ...keyLock, reset: RESET }, OWNER_PIN: PIN, ...extra });
   const session = new EsunSession({ storage: new MemoryStorage() } as unknown as DurableObjectState, env);

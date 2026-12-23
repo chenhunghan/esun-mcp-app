@@ -1,6 +1,6 @@
 /**
  * Runs Durable Object classes in this process, with what they rely on:
- * - one instance per name, and one process for all of them (./storage.ts);
+ * - one instance per name, and one process for all of them;
  * - a call starts only when no other is between two storage steps. Storage
  *   answers at once here, so it's enough that each call starts in a turn of its own;
  * - arguments and answers are copies, and what a call stored is on the disk
@@ -126,7 +126,7 @@ export class Objects<Env> {
     if (at === undefined) return;
     const wait = Math.max(at, notBefore) - Date.now();
     const timer = setTimeout(() => (wait > MAX_TIMER_MS ? this.arm(object, tries, notBefore) : void this.ring(object, tries)), Math.min(Math.max(wait, 0), MAX_TIMER_MS));
-    // Whether to wait for an alarm is the server's decision (./daemon.ts)
+    // Whether to stay for an alarm is decided elsewhere
     timer.unref();
     this.timers.set(object, timer);
   }

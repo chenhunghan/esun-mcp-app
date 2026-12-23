@@ -1,7 +1,8 @@
 /**
  * The local server: one process for every assistant on this computer, as one
- * Worker is for all of them on Cloudflare. ./index.ts starts it and connects
- * each assistant to it; it ends by itself when nobody needs it.
+ * Worker is for all of them on Cloudflare. The command an assistant starts
+ * connects to it, and starts it first if needed. It ends by itself when
+ * nobody needs it.
  */
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";

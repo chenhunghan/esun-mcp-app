@@ -1,4 +1,4 @@
-/** Builds the command that runs the server on the owner's own computer (src/local): one file, and its libraries' licences. */
+/** Builds the command that runs the server on the owner's own computer: one file, and its libraries' licences. */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";

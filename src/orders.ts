@@ -139,7 +139,7 @@ export async function describeTicket(env: Env, id: string): Promise<{ descriptio
 /**
  * Runs a ticket the owner confirmed: once, within the budget, never retried.
  * Only call after a person agreed to this ticket's description. `opened` is
- * the signing key, where a person opens it for each order (./approval.ts).
+ * the signing key, where a person opens it for each order.
  */
 export async function execute(env: Env, account: Account, id: string, opened?: OpenedKey): Promise<Outcome> {
   if (asksForCertificate(env) && !opened) return { status: "refused", message: "Approve this order on its approval page. Nothing was sent to E.SUN." };

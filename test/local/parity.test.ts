@@ -10,6 +10,7 @@ const SECRET = "their certificate's password, which they type only on that page 
 const INTENDED: [string, string][] = [
   ["(in the chat, or on an approval page with their PIN)", `(on an approval page with ${SECRET})`],
   ["with their PIN (once, within 10 minutes)", `with ${SECRET} (once, within 10 minutes)`],
+  ["It either asks the user in the chat, or returns an approval link:", "It returns an approval link:"],
   ["(they confirm with their PIN)", `(they confirm with ${SECRET})`],
 ];
 

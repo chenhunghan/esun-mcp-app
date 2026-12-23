@@ -136,6 +136,17 @@ describe("setup on the owner's own computer", () => {
     expect((await c.send("/setup", { action: "logout" })).cookie).toBe("esun_setup=; HttpOnly; SameSite=Strict; Path=/setup; Max-Age=0");
   });
 
+  it("sends an owner without a PIN to the setup page, where it's chosen", async () => {
+    const c = computer({ OWNER_PIN: "", ESUN_DEMO: "1" });
+    const first = await c.open("/");
+    expect(first).toContain('<a href="/setup">Choose one</a>');
+    await c.vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    const { id } = await preparePlace(c.env, ORIGIN, accountFor(c.env), { ...BUY, price: 28 });
+    const { html } = await c.send(`/approve/${id}`, { pin: "" });
+    expect(html).toContain("Choose one on the setup page");
+    for (const page of [first, html]) expect(page).not.toContain("OWNER_PIN");
+  });
+
   it("names the command to start over after too many wrong PINs", async () => {
     const c = computer();
     let html = "";

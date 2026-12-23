@@ -38,7 +38,9 @@ export async function landing(request: Request, env: Env, version: string): Prom
       () => true,
     ));
   const warning = !pinConfigured(env)
-    ? `<p class="error" role="alert">Almost ready: this server has no PIN yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PIN</code> with a PIN only you know, at least ${PIN_MIN_LENGTH} characters long.</p>`
+    ? env.OWN_COMPUTER
+      ? `<p class="error" role="alert">Almost ready: this server has no PIN yet. <a href="/setup">Choose one</a> first.</p>`
+      : `<p class="error" role="alert">Almost ready: this server has no PIN yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PIN</code> with a PIN only you know, at least ${PIN_MIN_LENGTH} characters long.</p>`
     : badKey
       ? `<p class="error" role="alert">Not ready: the optional <code>TOKEN_ENCRYPTION_KEY</code> secret is too short. Use 64 hex characters (<code>openssl rand -hex 32</code>), or delete it to let the server make its own key.</p>`
       : "";

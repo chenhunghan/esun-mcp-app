@@ -45,7 +45,8 @@ export async function limitedTry<T>(env: Env, request: Request, what: "pin" | "c
 export async function checkPin(env: Env, request: Request, input: string): Promise<PinCheck> {
   const pin = env.OWNER_PIN ?? "";
   if (pin.length < PIN_MIN_LENGTH) {
-    return { ok: false, message: `This server has no PIN yet. Set OWNER_PIN (at least ${PIN_MIN_LENGTH} characters) in Cloudflare and deploy again.` };
+    const how = env.OWN_COMPUTER ? "Choose one on the setup page first." : `Set OWNER_PIN (at least ${PIN_MIN_LENGTH} characters) in Cloudflare and deploy again.`;
+    return { ok: false, message: `This server has no PIN yet. ${how}` };
   }
   const tried = await limitedTry(env, request, "pin", async () => (await constantTimeEqual(input, pin)) || null);
   if ("lockedForMinutes" in tried) {

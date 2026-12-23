@@ -87,7 +87,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     { name: "esun-mcp-app", title: "E.SUN Securities (unofficial)", version: o.version },
     {
       instructions,
-      extensions: [await skills(approvalSecret(env)), orderEvents(env, account)],
+      extensions: [await skills(approvalSecret(env), !env.OWN_COMPUTER), orderEvents(env, account)],
       requestState: { verify: codec.verify },
       // Nothing about requests or accounts in logs
       logger: { debug: () => undefined, warn: () => undefined },

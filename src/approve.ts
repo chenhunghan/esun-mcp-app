@@ -3,7 +3,9 @@
  * order with "Buy" and "Don't buy", then the PIN (or the certificate's
  * password) alone. A password manager may press a form's button by itself once
  * it has filled in, so no page has both the order's first look and the field
- * that sends it. Sends it at most once.
+ * that sends it. The second is only the answer to "Buy" on the first and has no
+ * address of its own: an assistant could give a link to it. Sends an order at
+ * most once.
  */
 import { approve } from "./approval.js";
 import { asksForCertificate } from "./backend.js";
@@ -108,19 +110,19 @@ function warning(ticket: Ticket): string {
   return notes.length ? `<p class="warn">${notes.map(escapeHtml).join("<br>")}</p>` : "";
 }
 
-const link = (id: string, step = "") => `/approve/${escapeHtml(id)}${step}`;
+const address = (id: string) => `/approve/${escapeHtml(id)}`;
 
-/** The first screen. "Buy" is a link: only the next screen can send anything. */
-function orderPage(id: string, ticket: Ticket): Response {
+/** The first screen. Only the next one can send anything. */
+function orderPage(id: string, ticket: Ticket, error?: string): Response {
   const s = shown(ticket);
   const fees = ticket.kind === "place" ? " Fees and tax aren't counted." : "";
   return page({
     title: s.title,
     referrerPolicy: "same-origin",
     above: pill(ticket.money),
+    ...(error && { error, status: 400 }),
     body: `<p class="big">${escapeHtml(s.big)}</p><p>${escapeHtml(s.line)}</p>${warning(ticket)}
-<div class="end"><a class="go" href="${link(id, "?step=2")}">${escapeHtml(s.yes)}</a></div>
-<form method="post" action="${link(id)}"><input type="hidden" name="answer" value="no"><button class="quiet">${escapeHtml(s.no)}</button></form>
+<form method="post" action="${address(id)}"><div class="end"><button class="go" name="answer" value="yes">${escapeHtml(s.yes)}</button><button class="quiet" name="answer" value="no">${escapeHtml(s.no)}</button></div></form>
 ${ask("Details", `${escapeHtml(ticket.description)}.${fees} The market may have moved since your assistant asked. What's sent can't be taken back on this page.`)}`,
   });
 }
@@ -154,8 +156,8 @@ function secretPage(env: Env, id: string, ticket: Ticket, error?: string): Respo
     above: pill(ticket.money),
     ...(error && { error, status: 400 }),
     body: `<p>${escapeHtml(s.purpose)}</p>${warning(ticket)}
-<form method="post" action="${link(id, "?step=2")}"><div class="fields">${secret.field(!!error)}</div>
-<div class="end"><button class="go">${escapeHtml(s.yes)}</button><a class="quiet" href="${link(id)}">Go back</a>${secret.more}</div></form>`,
+<form method="post" action="${address(id)}"><div class="fields">${secret.field(!!error)}</div>
+<div class="end"><button class="go">${escapeHtml(s.yes)}</button><a class="quiet" href="${address(id)}">Go back</a>${secret.more}</div></form>`,
   });
 }
 
@@ -212,8 +214,7 @@ async function decided(env: Env, id: string, ticket: Ticket, outcome: Outcome): 
 }
 
 export async function handleApprove(request: Request, env: Env, ctx?: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
-  const url = new URL(request.url);
-  const id = url.pathname.slice("/approve/".length);
+  const id = new URL(request.url).pathname.slice("/approve/".length);
   if (!ID.test(id)) return handled(env, "");
   const t = await describeTicket(env, id);
   if (t?.state !== "pending") {
@@ -221,14 +222,15 @@ export async function handleApprove(request: Request, env: Env, ctx?: Pick<Execu
     return handled(env, id, t?.ticket);
   }
   const { ticket } = t;
-  if (request.method !== "POST") return url.searchParams.get("step") === "2" ? secretPage(env, id, ticket) : orderPage(id, ticket);
-  if (!sameOrigin(request)) return secretPage(env, id, ticket, "That didn't come from this page. Try again here.");
+  if (request.method !== "POST") return orderPage(id, ticket);
+  if (!sameOrigin(request)) return orderPage(id, ticket, "That didn't come from this page. Try again here.");
   let data: FormData;
   try {
     data = await request.formData();
   } catch {
-    return secretPage(env, id, ticket, "Something went wrong. Try again.");
+    return orderPage(id, ticket, "Something went wrong. Try again.");
   }
+  if (data.get("answer") === "yes") return secretPage(env, id, ticket);
   if (data.get("answer") === "no") return decided(env, id, ticket, await decline(env, id));
   const sending = approve(env, request, id, String(data.get(secretOf(env).name) ?? ""));
   // A second press drops the first request, which may be sending the order

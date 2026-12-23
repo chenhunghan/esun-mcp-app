@@ -576,6 +576,52 @@ describe("settings", () => {
     expect(await p.see("Orders", "1 With approval in the chat")).toContain("You say yes to each order in the chat.");
   });
 
+  it("turns nothing on from a page that was open when the login changed, or orders were turned off", async () => {
+    const server = testServer();
+    const { env, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server);
+    await p.open("/setup?at=orders");
+    const forPractice = p.copy();
+    await owner.saveSettings({ orders: "on" });
+    await p.open("/setup?at=day");
+    const whileOn = p.copy();
+    const inTheChat = await p.copy().open("/setup?at=confirm");
+    await owner.saveSettings({ orders: "off" });
+    await whileOn.press("100,000 TWD");
+    expect(await owner.settings()).toMatchObject({ orders: "off", dailyLimitTwd: 100_000 });
+    expect(whileOn.text).toContain("How much in one day");
+
+    await saveLogin(env, "production");
+    await forPractice.press("20,000 TWD");
+    expect(forPractice.status).toBe(400);
+    expect(await forPractice.see("Orders", "2 The login has changed")).toContain("Another window did that, so nothing was saved here.");
+    await inTheChat.press("In the chat");
+    expect(inTheChat.text).toContain("login has changed");
+    expect(await owner.settings()).toEqual(DEFAULT_SETTINGS);
+    await forPractice.follow("Go on");
+    await forPractice.press("20,000 TWD");
+    expect(await owner.settings()).toMatchObject({ orders: "on", confirm: "page" });
+  });
+
+  it("changes one limit and leaves another window's change to the others", async () => {
+    const server = testServer();
+    const { env, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server);
+    await owner.saveSettings({ orders: "on", dailyLimitTwd: 300_000, perOrderLimitTwd: 100_000 });
+    await p.open("/setup?at=hour");
+    const vault = env.vaults.get("owner")!;
+    const save = vault.saveSettings.bind(vault);
+    vault.saveSettings = async (...args) => {
+      vault.saveSettings = save;
+      await save({ perOrderLimitTwd: 20_000 });
+      return save(...args);
+    };
+    await p.press("5");
+    expect(await owner.settings()).toMatchObject({ actionsPerHour: 5, perOrderLimitTwd: 20_000 });
+  });
+
   it("reads the amounts people type", () => {
     const bounds = { min: 0, max: 10_000_000 };
     expect(["100,000", " 100 000 ", "0", "10000000"].map((t) => readAmount(t, bounds))).toEqual([100_000, 100_000, 0, 10_000_000]);
@@ -611,6 +657,24 @@ describe("settings", () => {
     expect((await p.follow("Back to settings")).text).toContain("Not set up yet");
     await p.open("/setup?at=login");
     expect(p.text).toContain("Choose your key file");
+  });
+
+  it("saves no password for a login it wasn't typed for", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server, "/setup?at=new-password");
+    expect(p.text).toContain("Account 8840•••••78.");
+    await saveCredentials(env, { ...(await openCredentials(env, (await owner.credentials())!.sealed)), account: "99990000001", password: "the-other-one" });
+    await p.press("Next", { password: "for account 8840" });
+    expect(p.status).toBe(400);
+    expect(await p.see("E.SUN login", "3 It has changed")).toContain("Another window did that, so nothing was saved here.");
+    expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("the-other-one");
+    expect(esun.logins).toBe(0);
+    await p.follow("Go on");
+    expect(p.text).toContain("Account 9999•••••01.");
+    await p.press("Next", { password: "for account 9999" });
+    expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("for account 9999");
   });
 
   it("lists the assistants and disconnects one", async () => {
@@ -697,7 +761,7 @@ describe("approving an order", () => {
     expect(p.headers.get("Referrer-Policy")).toBe("same-origin");
     // Nothing a password manager could fill in, and "Buy" only opens the next page
     expect(p.html).not.toMatch(/type="password"/);
-    await p.follow("Buy");
+    await p.press("Buy");
     expect(await p.see("Approve", "2 PIN")).toContain("Real money Enter your PIN To buy 3,000 shares of E.SUN FHC for 108,000 TWD.");
     expect(p.html.match(/<button/g)).toHaveLength(1);
     expect(sent()).toBe(0);
@@ -721,17 +785,28 @@ describe("approving an order", () => {
     const at = await place();
     const post = (path: string, body: Record<string, string>, headers: Record<string, string> = { Origin: ORIGIN }) =>
       p.go(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", ...headers }, body: new URLSearchParams(body) }));
-    for (const path of [at, `${at}?step=2`, `${at}?step=done`]) {
-      for (const body of [{}, { answer: "yes" }, { pin: "" }, { "certificate-password": PIN }, { username: PIN }] as Record<string, string>[]) await post(path, body);
-      await p.open(path);
-      await p.open(`${path}${path.includes("?") ? "&" : "?"}pin=${PIN}&answer=yes`);
-    }
-    expect(sent()).toBe(0);
+    // "Buy" on the first page with the right PIN in the same request, before the wrong tries below lock it
+    await post(at, { answer: "yes", pin: PIN });
+    expect(p.text).toContain("Enter your PIN");
     // The right PIN, but from another site or from none
     await post(at, { pin: PIN }, { Origin: "https://evil.example" });
-    expect(await p.see("Approve", "2 From another site")).toContain("didn't come from this page");
-    await post(at, { pin: PIN }, {});
-    await post(at, { answer: "no" }, { Origin: "https://evil.example" });
+    expect(await p.see("Approve", "1 From another site")).toContain("didn't come from this page");
+    for (const [body, headers] of [[{ pin: PIN }, {}], [{ answer: "yes" }, {}], [{ answer: "yes" }, { Origin: "https://evil.example" }], [{ answer: "no" }, { Origin: "https://evil.example" }]] as [Record<string, string>, Record<string, string>][]) {
+      await post(at, body, headers);
+      expect(p.status).toBe(400);
+      expect(p.text).toContain("Don't buy");
+      expect(p.html).not.toMatch(/type="password"/);
+    }
+    expect(sent()).toBe(0);
+    for (const path of [at, `${at}?step=2`, `${at}?step=done`]) {
+      for (const body of [{}, { answer: "yes" }, { pin: "" }, { "certificate-password": PIN }, { username: PIN }] as Record<string, string>[]) await post(path, body);
+      // No address opens the PIN page: an assistant could give one, and a password manager might then press "Buy" there
+      for (const link of [path, `${path}${path.includes("?") ? "&" : "?"}pin=${PIN}&answer=yes`]) {
+        await p.open(link);
+        expect(p.text, link).toContain("Don't buy");
+        expect(p.html, link).not.toMatch(/type="password"/);
+      }
+    }
     expect(sent()).toBe(0);
     expect((await owner.budget()).usedTwd).toBe(0);
     // "No" wins over a PIN in the same request
@@ -744,7 +819,7 @@ describe("approving an order", () => {
     const { p, place, sent } = await desk();
     const at = await place();
     await p.open(at);
-    const pin = await p.copy().follow("Buy");
+    const pin = await p.copy().press("Buy");
     await p.press("Don't buy");
     expect(await p.see("Approve", "3 Not bought")).toContain("OK, nothing was bought.");
     await pin.press("Buy", { pin: PIN });
@@ -757,7 +832,7 @@ describe("approving an order", () => {
     const { p, place, sent } = await desk();
     await p.open(await place());
     const no = p.copy();
-    await p.follow("Buy");
+    await p.press("Buy");
     await p.press("Buy", { pin: PIN });
     await no.press("Don't buy");
     expect(no.text).toContain("Already sent to E.SUN");
@@ -776,7 +851,7 @@ describe("approving an order", () => {
     for (const [i, when] of ["at the same moment", "while the first is being sent"].entries()) {
       const started = new Promise<void>((r) => (sending = r));
       await p.open(await place({ price: 26 + i }));
-      await p.follow("Buy");
+      await p.press("Buy");
       const second = p.copy();
       const no = await p.copy().open(p.address.split("?")[0]!);
       const press = (who: Person) => who.press("Buy", { pin: PIN });
@@ -789,14 +864,14 @@ describe("approving an order", () => {
   it("sends nothing once it expired or the E.SUN key changed, even from an open PIN page", async () => {
     const { env, p, place, later, sent } = await desk();
     await p.open(await place());
-    await p.follow("Buy");
+    await p.press("Buy");
     later(TICKET_TTL_MS + 1000);
     await p.press("Buy", { pin: PIN });
     expect(p.status).toBe(404);
     expect(await p.see("Approve", "Expired")).toContain("This order has expired Nothing was sent.");
 
     await p.open(await place({ price: 35 }));
-    await p.follow("Buy");
+    await p.press("Buy");
     await saveLogin(env);
     await p.press("Buy", { pin: PIN });
     expect(p.status).toBe(404);
@@ -808,7 +883,7 @@ describe("approving an order", () => {
   it("sends the order that was shown, not a later one", async () => {
     const { p, place, esun } = await desk();
     await p.open(await place());
-    await p.follow("Buy");
+    await p.press("Buy");
     await place({ shares: 9000, price: 30 });
     await p.press("Buy", { pin: PIN });
     expect(esun.client.placed).toMatchObject([{ odPrice: 36, orgQtyShare: 3000 }]);
@@ -828,7 +903,7 @@ describe("approving an order", () => {
     await p.press("Keep 36.00");
     expect(p.text).toContain("the price stays 36.00");
     await p.open(await change(no, 36.5));
-    await p.follow("Change it");
+    await p.press("Change it");
     expect(await p.see("Approve", "2 PIN to change")).toContain("To change the price from 36.00 to 36.50, for 3,000 shares of E.SUN FHC.");
     await p.press("Change it", { pin: PIN });
     expect(await p.see("Approve", "3 Sent, practice")).toContain("Practice, no real money Sent to E.SUN");
@@ -836,7 +911,7 @@ describe("approving an order", () => {
 
     await p.open(await cancel(no, 1000));
     expect(await p.see("Approve", "1 Cancel a part")).toContain("Cancel part of your order? 1,000 of 3,000 shares They're waiting to be bought at 36.50 each, stock 2884.");
-    await p.follow("Cancel that part");
+    await p.press("Cancel that part");
     expect(p.text).toContain("To cancel 1,000 of 3,000 shares in your order to buy stock 2884.");
     await p.press("Cancel that part", { pin: PIN });
     expect(esun.client.placed[0]!.celQtyShare).toBe(1000);
@@ -845,7 +920,7 @@ describe("approving an order", () => {
     await p.press("Keep it");
     expect(p.text).toContain("your order stays");
     await p.open(await cancel(no));
-    await p.follow("Cancel the order");
+    await p.press("Cancel the order");
     await p.press("Cancel the order", { pin: PIN });
     expect(esun.client.placed[0]!.celQtyShare).toBe(3000);
   });
@@ -866,7 +941,7 @@ describe("approving an order", () => {
     await p.open(await place(order));
     expect(await p.see("Unusual orders", note)).toContain(note);
     expect(p.html).toContain('class="warn"');
-    await p.follow(order.side === "sell" ? "Sell" : "Buy");
+    await p.press(order.side === "sell" ? "Sell" : "Buy");
     expect(await p.see("Unusual orders", `PIN: ${note}`)).toContain(note);
   });
 
@@ -884,7 +959,7 @@ describe("approving an order", () => {
     const { p, place, esun, owner, sent } = await desk();
     const answer = async (at: string) => {
       await p.open(at);
-      await p.follow("Buy");
+      await p.press("Buy");
       return p.press("Buy", { pin: PIN });
     };
     esun.client.placeOrder = async () => {
@@ -924,7 +999,7 @@ describe("approving an order", () => {
   it("locks out after wrong PINs, with the order still waiting", async () => {
     const { p, place, sent } = await desk();
     await p.open(await place());
-    await p.follow("Buy");
+    await p.press("Buy");
     for (let i = 0; i < 6; i++) await p.press("Buy", { pin: "111111" });
     expect(await p.see("Approve", "2 Too many wrong PINs")).toContain("Too many wrong PINs");
     await p.press("Buy", { pin: PIN });
@@ -935,7 +1010,7 @@ describe("approving an order", () => {
     const { p, place, sent } = await desk("simulation", { ESUN_DEMO: "1" });
     await p.open(await place());
     expect(await p.see("Approve", "1 Demo")).toContain("Demo, no real money");
-    await p.follow("Buy");
+    await p.press("Buy");
     await p.press("Buy", { pin: PIN });
     expect(p.text).toContain("Demo, no real money");
     expect(sent()).toBe(0);

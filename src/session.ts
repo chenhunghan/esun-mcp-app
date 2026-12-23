@@ -59,6 +59,9 @@ interface Refusal {
 const REFUSED = "login-refused";
 type Refused = Refusal & { version: number };
 
+/** How long the same press may come again: a page of the settings can be used no longer */
+const PRESS_MS = 15 * 60_000;
+
 class LoginRefused extends EsunError {
   constructor(readonly said: Refusal) {
     super(`E.SUN refused this server's login: ${said.message} (${said.code}). It isn't tried again by itself, since wrong tries could lock the account.`, LOGIN_REFUSED);
@@ -155,8 +158,8 @@ export class EsunSession extends DurableObject<Env> {
   private resets = 0;
   /** Counts removals of the key, so a call that read it before doesn't bring it back */
   private forgets = 0;
-  /** The owner's last press of a button that logs in, and what came of it */
-  private pressed: { press: string; answer: Promise<LoginFailure | null> } | null = null;
+  /** The owner's presses of buttons that log in, until they're answered */
+  private pressing = new Map<string, Promise<LoginFailure | null>>();
 
   private sealer() {
     return new Sealer(() => encryptionKey(this.env));
@@ -367,11 +370,29 @@ export class EsunSession extends DurableObject<Env> {
 
   /**
    * A second click on the same button gets the first one's answer, also when
-   * it comes late: trying a wrong password twice could lock the account.
+   * it comes after others or after a restart: trying a wrong password twice
+   * could lock the account.
    */
   private once(press: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
-    if (this.pressed?.press !== press) this.pressed = { press, answer: logIn().then(() => null, loginFailure) };
-    return this.pressed.answer;
+    let answer = this.pressing.get(press);
+    if (!answer) {
+      answer = this.firstTime(press, logIn).finally(() => this.pressing.delete(press));
+      this.pressing.set(press, answer);
+    }
+    return answer;
+  }
+
+  private async firstTime(press: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    const { storage } = this.ctx;
+    const at = Date.now();
+    for (const [key, p] of await storage.list<{ at: number }>({ prefix: "press:" })) if (at - p.at >= PRESS_MS) await storage.delete(key);
+    const before = await storage.get<{ failure: LoginFailure | null }>(`press:${press}`);
+    if (before) return before.failure;
+    // Written before E.SUN is asked: this object may stop before the answer comes
+    await storage.put(`press:${press}`, { at, failure: { message: "E.SUN's answer didn't arrive" } });
+    const failure = await logIn().then(() => null, loginFailure);
+    await storage.put(`press:${press}`, { at, failure });
+    return failure;
   }
 
   async forget(): Promise<void> {

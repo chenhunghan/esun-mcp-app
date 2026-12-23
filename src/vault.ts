@@ -143,9 +143,18 @@ export class Vault {
     return { ...DEFAULT_SETTINGS, ...(await this.storage.get<Partial<OrderSettings>>("settings")) };
   }
 
-  /** Changes only what's given: another change, or a login that puts them all back, may have come first. */
-  async saveSettings(change: Partial<OrderSettings>): Promise<void> {
-    await this.storage.put("settings", { ...(await this.settings()), ...change });
+  /**
+   * Changes only what's given: another change, or a login that puts them all
+   * back, may have come first. More for one order than for the day would mean
+   * nothing, so less for the day lowers both. With the `version` of the login
+   * it was meant for (0 for none), null and no change when that has changed.
+   */
+  async saveSettings(change: Partial<OrderSettings>, version?: number): Promise<OrderSettings | null> {
+    if (version !== undefined && version !== ((await this.credentials())?.version ?? 0)) return null;
+    const next = { ...(await this.settings()), ...change };
+    next.perOrderLimitTwd = Math.min(next.perOrderLimitTwd, next.dailyLimitTwd);
+    await this.storage.put("settings", next);
+    return next;
   }
 
   // ---- The owner's files and password between the setup steps ----

@@ -202,8 +202,8 @@ export type Computer = Awaited<ReturnType<typeof startComputer>>;
 
 /** Turns orders on with these limits. */
 export async function allowOrders(owner: Browser, day = "500000", order = "200000"): Promise<void> {
-  await owner.submit("/setup", { action: "day", amount: day });
-  await owner.submit("/setup", { action: "order", amount: order });
+  await owner.answer("/setup?at=day", { amount: day });
+  await owner.answer("/setup?at=order", { amount: order });
 }
 /** What the approval page takes there */
 export const PASSWORD = { "certificate-password": CERTIFICATE_PASSWORD };

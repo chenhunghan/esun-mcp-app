@@ -257,7 +257,7 @@ describe("approving on the owner's own computer", () => {
     const { p, sent } = await desk();
     await p.see("Own computer: approve", "1 Buy");
     expect(p.html).not.toMatch(/type="password"/);
-    await p.follow("Buy");
+    await p.press("Buy");
     const asked = await p.see("Own computer: approve", "2 Certificate's password");
     expect(asked).toContain("Practice, no real money Your certificate's password To buy 3,000 shares of E.SUN FHC for 108,000 TWD.");
     // A password manager offers what it saved under this name, so not the PIN
@@ -277,12 +277,15 @@ describe("approving on the owner's own computer", () => {
   it("sends nothing for the PIN, whatever is posted, or after too many tries", async () => {
     const { p, sent, person } = await desk();
     const at = p.address;
+    const post = (path: string, body: Record<string, string>) => person().go(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": "203.0.113.7" }, body: new URLSearchParams(body) }));
+    expect((await post(at, { answer: "yes", "certificate-password": CERTIFICATE })).text).toContain("Your certificate's password");
+    expect(sent()).toBe(0);
     for (const path of [at, `${at}?step=2`]) {
       for (const body of [{}, { pin: PIN }, { username: CERTIFICATE }, { answer: "yes", pin: PIN }] as Record<string, string>[]) {
-        await person().go(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": "203.0.113.7" }, body: new URLSearchParams(body) }));
+        await post(path, body);
       }
     }
-    await p.follow("Buy");
+    await p.press("Buy");
     await p.press("Buy", { "certificate-password": CERTIFICATE });
     expect(await p.see("Own computer: approve", "2 Too many wrong passwords")).toContain("Too many wrong passwords. Nothing was sent.");
     expect(sent()).toBe(0);
@@ -293,7 +296,7 @@ describe("approving on the owner's own computer", () => {
 
   it("asks for the PIN in demo mode, which has no certificate", async () => {
     const { p } = await desk({ ESUN_DEMO: "1" });
-    await p.follow("Buy");
+    await p.press("Buy");
     expect(await p.see("Own computer: approve", "2 In demo mode")).toContain("Demo, no real money Enter your PIN");
     await p.press("Buy", { pin: PIN });
     expect(p.text).toContain("Sent to E.SUN");

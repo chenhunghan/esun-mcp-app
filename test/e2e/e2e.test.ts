@@ -59,8 +59,8 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
   it("sends an order only after it's approved with the PIN", async () => {
     const off = await app.callTool({ name: "esun_place_order", arguments: BUY });
     expect(off.isError).toBe(true);
-    await owner.submit("/setup", { action: "day", amount: "500,000" });
-    await owner.submit("/setup", { action: "order", amount: "200,000" });
+    await owner.answer("/setup?at=day", { amount: "500,000" });
+    await owner.answer("/setup?at=order", { amount: "200,000" });
 
     const { data } = await call("esun_place_order", BUY);
     expect(data).toMatchObject({ status: "awaiting_confirmation" });

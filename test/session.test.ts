@@ -179,6 +179,52 @@ describe("the E.SUN session", () => {
     expect(esun.logins()).toBe(3);
   });
 
+  it("knows a press again after others, and after a restart", async () => {
+    const t = await setup();
+    const refused = { message: "login error", code: "AGA0000" };
+    esun.overrides.set("/User/Login", () => Response.json({ error: refused }, { status: 400 }));
+    const restarted = () => new EsunSession({ storage: t.storage } as unknown as DurableObjectState, t.env);
+    for (const press of ["one", "two"]) expect(await t.session.check(press, true)).toEqual(refused);
+    expect(esun.logins()).toBe(2);
+    for (const session of [t.session, restarted()]) {
+      for (const press of ["one", "two"]) expect(await session.check(press, true)).toEqual(refused);
+      expect(await session.reconfigure("one")).toEqual(refused);
+    }
+    expect(esun.logins()).toBe(2);
+
+    // The server stops while E.SUN is asked: that press isn't a second login either
+    let asked = () => {};
+    const waiting = new Promise<void>((r) => (asked = r));
+    esun.overrides.set("/User/Login", () => (asked(), new Promise<Response>(() => {})));
+    void t.session.check("three", true);
+    await waiting;
+    expect(await restarted().check("three", true)).toEqual({ message: "E.SUN's answer didn't arrive" });
+    expect(esun.logins()).toBe(3);
+  });
+
+  it("gives a second click the first one's answer when it comes while E.SUN is asked", async () => {
+    const { session } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const refused = { message: "login error", code: "AGA0000" };
+    esun.overrides.set("/User/Login", async () => (await held, Response.json({ error: refused }, { status: 400 })));
+    const first = session.check("one", true);
+    await until(() => esun.logins() === 1);
+    const second = session.check("one", true);
+    release();
+    expect(await Promise.all([first, second])).toEqual([refused, refused]);
+    expect(esun.logins()).toBe(1);
+  });
+
+  it("forgets a press once its page can't be used any more", async () => {
+    const { session, storage } = await setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await session.check("one");
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    await session.check("two");
+    expect([...(await storage.list({ prefix: "press:" })).keys()]).toEqual(["press:two"]);
+  });
+
   it("gives E.SUN's code for a refused login only when E.SUN refused it", async () => {
     const { session } = await setup();
     const refusal = { error: { code: "AGA0000", message: "login error" } };

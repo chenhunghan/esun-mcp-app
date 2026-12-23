@@ -51,7 +51,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     const { approveUrl, ticket } = await prepare();
     const page = await owner.open(approveUrl);
     expect(page.html).toContain("Practice, no real money");
-    expect((await owner.open(`${approveUrl}?step=2`)).html).toContain('name="certificate-password"');
+    expect((await owner.submit(new URL(approveUrl).pathname, { answer: "yes" })).html).toContain('name="certificate-password"');
     for (const wrong of [["pin", PIN], ["certificate-password", PIN], ["certificate-password", FAKE_ACCOUNT.password]] as const) {
       expect((await owner.approve(approveUrl, { [wrong[0]]: wrong[1] })).html).toContain("Nothing was sent");
     }

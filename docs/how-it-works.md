@@ -127,7 +127,7 @@ sequenceDiagram
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password.
 - They're deleted in the same call that saves the login, on **Cancel** and **Close settings**, and by an alarm 15 minutes after the last step taken.
 - The certificate's password is used once and kept nowhere.
-- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, since trying a wrong password twice could lock the account.
+- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account.
 
 **Practice or real money** comes from the address in the key file, which is where the orders go, whatever the file's `Environment` says.
 
@@ -138,6 +138,8 @@ sequenceDiagram
 **Replacing or removing the key** cancels every order still waiting for confirmation, since it was prepared for the old key's account. Removing it also deletes the stored login and market-data token, and a request still running can't store them again.
 
 **From practice to real money,** or to another account's real money, the order settings start over: orders are off until the owner turns them on for that account, and a choice to confirm in the chat is gone. It happens in the same call that saves the login. A new password for the same account changes nothing.
+
+**A page that was open while another window changed the login** saves nothing and says so: a password is saved only for the account it was typed for, and orders are turned on only for the login the page was made for.
 
 ## 3. Reading the account (`EsunSession`)
 
@@ -256,7 +258,7 @@ sequenceDiagram
   end
 ```
 
-- **Two pages, because a password manager may press a form's only button by itself** once it has filled in the PIN. The first page has no field and can't send anything; the second has the PIN and one button. Both are about the same ticket, which never changes, so what was shown is what's sent.
+- **Two pages, because a password manager may press a form's only button by itself** once it has filled in the PIN. The first page has no field and can't send anything; the second has the PIN and one button. It's only the answer to "Buy" and has no address, so no link from an assistant can skip the first page. Both are about the same ticket, which never changes, so what was shown is what's sent.
 - **"Don't buy" needs no PIN:** it can only stop an order. `esun_order_result` then says that you said no.
 - **An order goes only to the account it was prepared for.** If the key is replaced after you confirm but before the order leaves, it's refused and the amount is released.
 - **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".

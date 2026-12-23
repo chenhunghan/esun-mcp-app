@@ -163,6 +163,20 @@ describe("the setup steps", () => {
     }
   });
 
+  it("never allows more in one order than in one day, and changes nothing for a login that's gone", async () => {
+    const info = { account: "1", environment: "simulation" as const, entry: "https://x" };
+    await vault.saveSettings({ dailyLimitTwd: 300_000, perOrderLimitTwd: 200_000 });
+    expect(await vault.saveSettings({ dailyLimitTwd: 100_000 })).toMatchObject({ dailyLimitTwd: 100_000, perOrderLimitTwd: 100_000 });
+    expect(await vault.saveSettings({ perOrderLimitTwd: 200_000 })).toMatchObject({ perOrderLimitTwd: 100_000 });
+    expect(await vault.saveSettings({ actionsPerHour: 3 }, 0)).toMatchObject({ actionsPerHour: 3 });
+    const version = await vault.saveCredentials("login", info);
+    expect(await vault.saveSettings({ orders: "on" }, 0)).toBeNull();
+    expect(await vault.saveSettings({ orders: "on" }, version)).toMatchObject({ orders: "on" });
+    await vault.clearCredentials();
+    expect(await vault.saveSettings({ confirm: "chat" }, version)).toBeNull();
+    expect(await vault.settings()).toMatchObject({ orders: "on", confirm: "page", actionsPerHour: 3 });
+  });
+
   it("takes the permission back once, not again on a late second press", async () => {
     await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
     const info = { account: "1", environment: "production" as const, entry: "x" };

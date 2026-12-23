@@ -17,6 +17,7 @@ import { FAKE_ACCOUNT } from "./emulator/serve.js";
 import { ORIGIN, post, testEnv } from "./support/env.js";
 import { pemToDer } from "./support/esun-vectors.js";
 import { MemoryStorage } from "./support/memory-storage.js";
+import { hiddenIn } from "./e2e/browser.js";
 
 const RESET = "npx -y esun-mcp-app reset";
 const BUY = { symbol: "2884", side: "buy", shares: 1000, price: 36, session: "regular", timeInForce: "ROD", trade: "cash" } as const;
@@ -59,6 +60,8 @@ function computer(extra: Partial<Env> = {}) {
     vault,
     send,
     open: async (path: string) => (await get(path)).text(),
+    /** Fills in the page at `path`, which has one form. */
+    answer: async (path: string, fields: Record<string, string>) => send(path, { ...hiddenIn(await (await get(path)).text()), ...fields }),
     signIn: () => send("/setup", { action: "pin", pin: PIN }),
     saveKey: async ({ certPassword = CERTIFICATE, password = FAKE_ACCOUNT.password, apiSecret = FAKE_ACCOUNT.apiSecret } = {}) => {
       const ini = `[Core]\nEntry = https://esuntradingapi-simulation.esunsec.com.tw/api/v1\nEnvironment = SIMULATION\n[Api]\nKey = ${FAKE_ACCOUNT.apiKey}\nSecret = ${apiSecret}\n[User]\nAccount = ${FAKE_ACCOUNT.account}\n`;
@@ -131,7 +134,7 @@ describe("setup on the owner's own computer", () => {
   it("takes no new login password that opens the signing key, and limits such guesses", async () => {
     const c = await computer().ready();
     const { version } = (await c.vault.credentials())!;
-    const type = (password: string) => c.send("/setup", { action: "new-password", password });
+    const type = (password: string) => c.answer("/setup?at=new-password", { password });
     expect((await type(CERTIFICATE)).html).toContain("Not saved: it&#39;s also your certificate&#39;s password");
     expect((await c.vault.credentials())!.version).toBe(version);
     // A login password that E.SUN refuses is saved, as on Cloudflare, but counts as a guess
@@ -156,9 +159,10 @@ describe("setup on the owner's own computer", () => {
     const last = { action: "certificate", steps: "the-steps-number-1", "certificate-password": CERTIFICATE };
     expect((await c.send("/setup", last)).html).toContain("didn&#39;t accept that password");
     expect(logins()).toBe(1);
-    for (let i = 0; i < 2; i++) expect((await c.send("/setup", { action: "new-password", press: "one", password: "wrong too" })).html).toContain("didn&#39;t accept that password");
+    const typed = { ...hiddenIn(await c.open("/setup?at=new-password")), password: "wrong too" };
+    for (let i = 0; i < 2; i++) expect((await c.send("/setup", typed)).html).toContain("didn&#39;t accept that password");
     expect(logins()).toBe(2);
-    for (let i = 0; i < 2; i++) await c.send("/setup", { action: "test", press: "two" });
+    for (let i = 0; i < 2; i++) await c.send("/setup", { action: "test", press: "the-number-of-this-page" });
     expect(logins()).toBe(3);
   });
 
@@ -169,7 +173,7 @@ describe("setup on the owner's own computer", () => {
     const risk = await c.open("/setup?at=orders");
     expect(risk).toContain("You approve each order with your certificate's password.");
     expect(risk).toContain("a harmful program running as you could change this server or watch you type");
-    expect((await c.send("/setup", { action: "day", amount: "100,000" })).html).toContain("You approve each order with your certificate's password.");
+    expect((await c.answer("/setup?at=day", { amount: "100,000" })).html).toContain("You approve each order with your certificate's password.");
     const orders = await c.open("/setup?at=orders");
     expect(orders).toContain("Turn orders off");
     expect(orders).not.toContain("How you approve");
@@ -189,7 +193,7 @@ describe("setup on the owner's own computer", () => {
     expect(await name({ ESUN_DEMO: "1" })).not.toBe(await name({}));
     const demo = await computer({ ESUN_DEMO: "1" });
     await demo.signIn();
-    expect((await demo.send("/setup", { action: "day", amount: "20000" })).html).toContain("Done. Your assistants can prepare orders.");
+    expect((await demo.answer("/setup?at=day", { amount: "20000" })).html).toContain("Done. Your assistants can prepare orders.");
     expect((await demo.send("/setup", { action: "finish" })).cookie).toMatch(/^esun_setup_demo=;/);
   });
 
@@ -229,7 +233,8 @@ describe("approving on the owner's own computer", () => {
     const c = await computer().ready();
     const { id } = await c.prepare();
     expect(await c.open(`/approve/${id}`)).not.toContain('type="password"');
-    const page = await c.open(`/approve/${id}?step=2`);
+    expect(await c.open(`/approve/${id}?step=2`)).not.toContain('type="password"');
+    const page = (await c.send(`/approve/${id}`, { answer: "yes" })).html;
     expect(page).toContain('name="certificate-password"');
     expect(page).not.toContain('name="pin"');
     expect((await c.send(`/approve/${id}`, { pin: PIN })).status).toBe(400);

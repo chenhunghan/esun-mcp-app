@@ -50,13 +50,23 @@ export class Browser {
     return both ? page : this.submit("/setup?at=certificate-password", { action: "certificate-password", steps, ...secret });
   }
 
+  /** Fills in the page at `path`, which has one form. */
+  async answer(path: string, fields: Record<string, string>) {
+    return this.submit(path, { ...hiddenIn((await this.open(path)).html), ...fields });
+  }
+
   /** "Buy" on the order's page, then the PIN on the next one, or on the owner's own computer the certificate's password. */
   async approve(url: string, secret: Record<string, string> = { pin: PIN }) {
     const { pathname } = new URL(url);
-    await this.open(`${pathname}?step=2`);
-    return this.submit(`${pathname}?step=2`, secret);
+    await this.open(pathname);
+    const next = await this.submit(pathname, { answer: "yes" });
+    return next.html.includes('type="password"') ? this.submit(pathname, secret) : next;
   }
 }
+
+/** What a page's form sends along without showing it */
+export const hiddenIn = (html: string): Record<string, string> =>
+  Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map(([, name, value]) => [name, value]));
 
 const unescape = (s: string) => s.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
 

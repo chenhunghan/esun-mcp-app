@@ -125,7 +125,8 @@ describe("the emulator's ledger", () => {
     for (const b of Object.values(BEHAVIOURS)) expect(known).toContain(b.from);
   });
 
-  it.each(Object.keys(TRIGGERS) as ServerErrorCode[])("answers %s", async (code) => {
+  // One of them sends 2,000 signed orders first
+  it.each(Object.keys(TRIGGERS) as ServerErrorCode[])("answers %s", { timeout: 30_000 }, async (code) => {
     const s = setup();
     await TRIGGERS[code](s).catch((e: { code?: string }) => expect(e.code).toBe(code));
     expect([...s.emulator.refused]).toContain(code);

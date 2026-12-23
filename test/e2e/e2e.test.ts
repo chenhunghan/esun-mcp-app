@@ -103,6 +103,7 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
     const cancel = (await call("esun_cancel_order", { orderNo })).data;
     expect((await owner.approve(cancel.approveUrl)).html).toContain("E.SUN accepted the cancel");
     expect(worker.emulator.orders[0]).toMatchObject({ filled: 1, cancelled: 2 });
+    expect((await call("esun_holdings")).data.holdings).toMatchObject([{ symbol: "2884", shares: 1000, sharesYesterday: 0, boughtToday: 1000 }]);
   });
 
   it("reads quotes with the market-data token E.SUN grants", async () => {

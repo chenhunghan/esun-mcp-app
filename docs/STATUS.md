@@ -99,7 +99,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 ## Known gaps
 
-- **Holdings leave out today's trades:** `esun_holdings` takes `shares` from `qtyL`, which [Fugle's docs](https://developer.fugle.tw/docs/trading/reference/nodejs/) define as yesterday's balance (昨餘額股數). Today's filled buys (`qtyBm`) and sells (`qtySm`) are missing, so shares sold today still show. The simulation agrees for buys. Which number to show instead isn't decided.
+- **Holdings' share count isn't confirmed:** `esun_holdings` adds today's filled buys and sells and the adjustments to yesterday's balance (`qtyL + qtyBm - qtySm + qtyC`), from [Fugle's field definitions](https://developer.fugle.tw/docs/trading/reference/nodejs/). No doc gives that sum, and the simulation doesn't carry shares over to the next day, so compare it with E.SUN's app on a day with trades. Short positions get no total. Whether the market value and profit count today's trades isn't known either.
 - **A fill's order number doesn't match the order's:** `esun_fills` passes on E.SUN's 14-character `orderNo`, while an order's number has 5 characters.
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.

@@ -44,6 +44,10 @@ class Counter {
     o.secret = "changed";
     return this.ctx.storage.get("kept");
   }
+  private inMemory = { secret: "its own" };
+  async memory() {
+    return this.inMemory;
+  }
   async keep(o: { secret: unknown }) {
     await this.ctx.storage.put("kept", o);
     o.secret = "changed";
@@ -148,6 +152,8 @@ describe("the classes that run on Cloudflare too", () => {
     await counter["keep"]!(mine);
     expect(await counter["take"]!(mine)).toEqual({ secret: "mine" });
     expect(mine).toEqual({ secret: "mine" });
+    (await counter["memory"]!()).secret = "changed";
+    expect(await counter["memory"]!()).toEqual({ secret: "its own" });
   });
 
   it("list as Cloudflare does, or say they can't", async () => {

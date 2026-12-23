@@ -397,12 +397,12 @@ export class EsunSession extends DurableObject<Env> {
     return failure;
   }
 
+  /** A refused login stays on record: it says which one, and another may be saved and refused by now. */
   async forget(): Promise<void> {
     this.forgets += 1;
     this.loaded = null;
     await this.drop();
     await this.ctx.storage.delete("market-token");
-    await this.ctx.storage.delete(REFUSED);
   }
 
   private async run(method: Method, args: unknown[]): Promise<unknown> {

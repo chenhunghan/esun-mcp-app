@@ -430,6 +430,16 @@ describe("a login E.SUN refused", () => {
     expect(esun.logins()).toBe(3);
   });
 
+  it("stays refused when the one before is removed late", async () => {
+    const { env, session } = await setup();
+    says("AGA0000");
+    await saveCredentials(env, { ...CREDS, password: "wrong" });
+    await session.reconfigure("saved", 2);
+    await session.forget();
+    expect(await session.call("balance", [])).toMatchObject({ ok: false, code: "LOGIN_REFUSED" });
+    expect(esun.logins()).toBe(1);
+  });
+
   it("doesn't count as refused when a 401 breaks off", async () => {
     const { session } = await setup();
     esun.overrides.set("/User/Login", () => new Response(new ReadableStream({ start: (c) => c.error(new Error("connection lost")) }), { status: 401 }));

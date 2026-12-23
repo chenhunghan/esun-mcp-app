@@ -169,6 +169,17 @@ describe("the setup steps", () => {
     }
   });
 
+  it("keeps the steps when the login is removed a second time", async () => {
+    const version = await vault.saveCredentials("login", INFO);
+    expect(await vault.clearCredentials(version)).toBe(true);
+    await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+    expect(await vault.clearCredentials(version)).toBe(true);
+    expect(await vault.setupParts("a")).toEqual({ key: "k" });
+    await finish("a", "login 2", INFO);
+    expect(await vault.clearCredentials(version)).toBe(false);
+    expect(await vault.credentials()).toMatchObject({ sealed: "login 2" });
+  });
+
   it("never starts over with steps that were used, also after others, until no page of theirs is left", async () => {
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
     await vault.keepSetupPart("a", "key", "k", 15 * MIN);

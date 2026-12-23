@@ -123,10 +123,10 @@ export class Vault {
     return version;
   }
 
-  /** With a `version`, only that login: false, and nothing is deleted, when another was saved since. */
+  /** With a `version`, only that login: nothing is deleted when it's gone already, nor when another was saved since, which is false. */
   async clearCredentials(version?: number): Promise<boolean> {
     const saved = await this.credentials();
-    if (saved && version !== undefined && version !== saved.version) return false;
+    if (version !== undefined && version !== saved?.version) return !saved;
     await this.storage.delete("credentials");
     await this.dropForOldKey();
     return true;

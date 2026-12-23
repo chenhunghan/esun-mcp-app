@@ -37,7 +37,7 @@ it("gives Muse this server's own addresses, each for its field, to anyone who as
     `MCP endpoint and resource: \`${ORIGIN}/mcp\``,
     `\`authorization_url\`: \`${ORIGIN}/authorize\``,
     `\`registration_url\`: \`${ORIGIN}/register\`, never \`/token\``,
-    `Token: \`${ORIGIN}/token\``,
+    `Token: \`${ORIGIN}/token\`, for exchanging the code after sign-in and for refreshing access`,
     `API host: \`${new URL(ORIGIN).host}\``,
   ]) expect(text).toContain(line);
   expect(new Set(text.match(/https?:\/\/[^/`\s]+/g))).toEqual(new Set([ORIGIN]));

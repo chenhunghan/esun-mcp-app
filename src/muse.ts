@@ -14,7 +14,7 @@ Use the custom-connector setup. Save it as \`custom.esun\`. Copy each address ex
 - MCP endpoint and resource: \`${origin}/mcp\` (Streamable HTTP)
 - \`authorization_url\`: \`${origin}/authorize\`
 - \`registration_url\`: \`${origin}/register\`, never \`/token\`
-- Token: \`${origin}/token\`, only for exchanging the code after sign-in
+- Token: \`${origin}/token\`, for exchanging the code after sign-in and for refreshing access later, never for registering
 - \`redirect_uri\`: Muse's own callback
 - \`issuer_domain\`, \`domains\` and API host: \`${new URL(origin).host}\`
 - Auth: OAuth 2.0 authorization code + PKCE, dynamic client registration

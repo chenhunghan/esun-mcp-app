@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Account } from "../src/account.js";
+import { Account, POLICIES } from "../src/account.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
@@ -151,6 +151,19 @@ describe("an order ticket", () => {
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31 })).rejects.toThrow(/outside today's limit band for 2884 \(24\.95–30\.45 TWD\)/);
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String) });
+  });
+});
+
+describe("an order to change or cancel", () => {
+  it("isn't taken from an older copy when E.SUN's read limit is reached", async () => {
+    const { env, client, account } = await setup();
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    await account.orders();
+    // Order history counts against the same limit, and leaves the copy of today's orders as it was
+    for (let i = 1; i < POLICIES.orders.limit; i++) await account.orderHistory(`2026-11-${10 + i}`, "2026-12-21");
+    client.placed[0]!.matQtyShare = 1000;
+    await expect(prepareCancel(env, ORIGIN, account, placed.orderNo!, 1000)).rejects.toThrow(/can't be checked right now.*Try again in a minute/);
+    await expect(prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 26)).rejects.toThrow(/can't be checked right now.*Try again in a minute/);
   });
 });
 

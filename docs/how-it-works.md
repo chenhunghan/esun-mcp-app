@@ -191,6 +191,7 @@ sequenceDiagram
 
 - **The question names the environment**: the simulation, or production with real money.
 - **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing.
+- **A price change or cancel** is prepared from today's orders as E.SUN lists them at that moment. If the read limit is reached, it's refused rather than prepared from the cached copy.
 
 ### 4b. Confirming on the approval page (the default, works in every app)
 

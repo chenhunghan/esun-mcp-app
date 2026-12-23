@@ -80,7 +80,10 @@ export async function preparePlace(env: Env, origin: string, account: Account, r
 }
 
 async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
-  const o = (await account.orders(true)).data.find((r) => orderNumber(r) === orderNo);
+  const { data, stale } = await account.orders(true);
+  // An older copy may miss a fill or a new price, and the person would confirm what it says
+  if (stale) throw new EsunError(`Today's orders can be read only so often, so order ${orderNo} can't be checked right now. Nothing was sent. Try again in a minute.`);
+  const o = data.find((r) => orderNumber(r) === orderNo);
   if (!o) throw new EsunError(`No order ${orderNo} today.`);
   return o;
 }

@@ -78,9 +78,6 @@
       },
       "OWNER_PIN": {
         "description": "The only thing you need to enter. Choose a PIN only you know, at least 6 characters. You enter it to connect an AI assistant, to open the setup page where you add your E.SUN key, and to approve each order."
-      },
-      "UPDATES_OFF": {
-        "description": "Leave empty: the build sets it while your copy has no update workflow."
       }
     }
   }

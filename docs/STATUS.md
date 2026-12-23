@@ -117,7 +117,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
-- **Deploy button:** never tried yet.
+- **Deploy button:** nothing deployed with it yet. The form, first opened on 2026-12-23, couldn't be sent: it asked for `UPDATES_OFF` and refused it empty. That field is gone, but the form hasn't been tried again.
 - **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message hasn't been tried.
 - **Docs:** a developer guide is still to write.
 - **Not needed for now:** an in-chat order ticket (MCP Apps).

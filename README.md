@@ -4,9 +4,9 @@ An MCP server for your E.SUN Securities (玉山證券) account, for Claude, Chat
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
-> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet. The version for your own computer has only been tried against an imitation of E.SUN.
+> Work in progress: it works with E.SUN's simulation system, also deployed on Cloudflare, where Muse read the account and a quote on 2026-12-23. No order has been tried on a deployed copy yet, and nothing with a production key. The version for your own computer has only been tried against an imitation of E.SUN.
 
-**中文：** 用 Claude、ChatGPT 等 AI 助理查詢你的玉山證券帳戶：庫存、今日委託、成交、交割款和銀行餘額，也能請它準備台股限價單，由你確認後才送出。伺服器由你自己架設，在 Cloudflare 或自己的電腦上執行。非官方專案，與玉山證券、富果無關；交易有風險，每筆委託都由你自己負責。仍在開發中：能在玉山的模擬環境運作，但還沒有實際部署過，也沒有用正式金鑰試過；自己電腦上的版本只用模仿玉山的程式測試過。說明文件是英文。
+**中文：** 用 Claude、ChatGPT 等 AI 助理查詢你的玉山證券帳戶：庫存、今日委託、成交、交割款和銀行餘額，也能請它準備台股限價單，由你確認後才送出。伺服器由你自己架設，在 Cloudflare 或自己的電腦上執行。非官方專案，與玉山證券、富果無關；交易有風險，每筆委託都由你自己負責。仍在開發中：能在玉山的模擬環境運作，部署在 Cloudflare 上也可以（2026-12-23 已用 Muse 讀到帳戶和報價），但還沒有在部署的伺服器上試過下單，也沒有用正式金鑰試過；自己電腦上的版本只用模仿玉山的程式測試過。說明文件是英文。
 
 ## How it works
 
@@ -34,7 +34,7 @@ You need a Cloudflare account (the free plan should do; see below), a GitHub acc
 1. Click **Deploy to Cloudflare**, sign in, and connect GitHub when asked: Cloudflare copies this repository into your GitHub account and deploys that copy.
 2. Tick **Create private Git repository**. Leave the project name, the KV namespace and the build and deploy commands as they are.
 3. Enter `OWNER_PIN`, the only field you fill in: a PIN only you know, at least 6 characters. Then click **Deploy**.
-4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`. Choose your assistant, copy the address it shows, and add it there.
+4. When it finishes, open your Worker's address, `https://esun-mcp-app.<you>.workers.dev`. Choose your assistant, copy the address it shows, and add it there. For Muse it's a message to send: Muse does the rest with your server's own `/muse.md`.
 5. Your assistant opens your server. Enter your PIN, then follow the steps, one question each: your key file (`config…`) from E.SUN's API key page, your E.SUN password, your certificate (`.p12`), and the certificate's password.
 
 The same address with `/setup` at the end has the settings: your E.SUN login, orders, and the assistants you've connected.

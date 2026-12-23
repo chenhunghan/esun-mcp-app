@@ -61,6 +61,7 @@ sequenceDiagram
 
 - **Registering:** dynamic client registration is limited to 5 an hour per address and 10 an hour overall.
 - **The app's name** comes from where the app will return to: Claude, ChatGPT and Muse by their own addresses, any other by its host, with a warning. What an app calls itself is shown only for an app on your own computer, and as that.
+- **Muse** is set up by a message with the server's address. How to connect, which tools only read and how orders are approved is in `/muse.md`, which the server writes with its own address. Anyone can read it: it says nothing about the account.
 - **Connecting before there's an E.SUN login:** the page after the PIN is the first setup step. The request waits in the visit's cookie (below), and the app is let in once E.SUN accepts the login. **Cancel** connects nothing, also while E.SUN is still answering. If the app was let in just before, the page says that it was too late.
 - **Before the PIN:** nothing is stored before the PIN is right. The pending request travels sealed in the form.
 - **The PIN:**

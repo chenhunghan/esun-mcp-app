@@ -7,6 +7,7 @@ import { demoMode } from "./backend.js";
 import { keyBytes } from "./crypto.js";
 import type { Env } from "./env.js";
 import { ask, copyScript, escapeHtml, page, pick } from "./html.js";
+import { musePrompt } from "./muse.js";
 import { pinConfigured, PIN_MIN_LENGTH } from "./pin.js";
 
 /** Each assistant's own page and buttons, as its help pages had them on 2026-12-23 */
@@ -76,7 +77,7 @@ export async function landing(request: Request, env: Env, version: string): Prom
   const waiting = await notReady(env);
   if (waiting) return waiting;
   if (!Object.hasOwn(ASSISTANTS, chosen)) return first(env, version);
-  return copied ? add(chosen as Assistant) : copy(chosen as Assistant, `${url.origin}/mcp`);
+  return copied ? add(chosen as Assistant) : copy(chosen as Assistant, url.origin);
 }
 
 async function copyHere(assistant: OnThisComputer): Promise<Response> {
@@ -113,10 +114,10 @@ function first(env: Env, version: string): Response {
   });
 }
 
-async function copy(assistant: Assistant, address: string): Promise<Response> {
+async function copy(assistant: Assistant, origin: string): Promise<Response> {
   const { name } = ASSISTANTS[assistant];
   const muse = assistant === "muse";
-  const text = muse ? `Add my E.SUN account as a custom connector. Its address is ${address} and it signs in with OAuth. Then send me the sign-in link.` : address;
+  const text = muse ? musePrompt(origin) : `${origin}/mcp`;
   return page({
     title: muse ? "Copy this message" : "Copy your address",
     body: `<p>${assistant === "other" ? "Your assistant" : name} ${muse ? "sets it up for you" : "asks for it next"}.</p>

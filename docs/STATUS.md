@@ -8,6 +8,17 @@ E.SUN issues a production key only after it has accepted a simulated order. The 
 
 Our own client's orders and cancels work: the survey placed 27 simulated orders signed by our code on 2026-12-22, and E.SUN accepted them. An earlier one was refused with `AW00001: Parameter error`, because the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it.
 
+## The first deployed copy
+
+Seen on 2026-12-23, with a simulation key:
+
+- **The Deploy button works:** Cloudflare made the copy, built it and deployed it, and the update workflow is in it. The form had first asked for `UPDATES_OFF` and refused it empty; that field is gone.
+- **Muse connected** by itself from the OAuth metadata, looked for `/muse.md` (there was none yet), and read the holdings (none) and a quote for 2330.
+- **E.SUN lets Cloudflare's addresses in** with `0.0.0.0/0` on the simulation key's allowlist.
+- **The free plan's CPU limit** was enough for those two calls.
+
+Not seen there yet: an order, the order stream, and anything with a production key.
+
 ## The version for your own computer
 
 It runs the same code (`src/local/`, [how it works](how-it-works.md#7-on-your-own-computer)). The built command is tested against the emulator on Node 24.0.0 and the current Node, and every answer is compared with the deployed server's. Still open:
@@ -79,11 +90,11 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 ## Decisions still open
 
 - **E.SUN's IP allowlist versus Cloudflare's changing egress IPs.** Options:
-  - keep `0.0.0.0/0`, which the setup page asks for. Untried for a real-money key: whether E.SUN takes it there is a question for the owner's first deployment;
-  - The two Durable Objects that talk to E.SUN ask to be created in Northeast Asia (`locationHint` in `src/env.ts`), as a preference Cloudflare may not follow. They never move once created: another place needs a new object name. `placement` in `wrangler.jsonc` doesn't apply to Durable Objects. E.SUN's API answered from a home address in Europe; Cloudflare's addresses aren't tried yet;
+  - keep `0.0.0.0/0`, which the setup page asks for. It works for a simulation key. Whether E.SUN takes it for a real-money key isn't known;
+  - The two Durable Objects that talk to E.SUN ask to be created in Northeast Asia (`locationHint` in `src/env.ts`), as a preference Cloudflare may not follow. They never move once created: another place needs a new object name. `placement` in `wrangler.jsonc` doesn't apply to Durable Objects. E.SUN's API answered from a home address in Europe and from the deployed copy;
   - build a fixed-IP route: a CONNECT proxy through `cloudflare:sockets` plus `startTls`.
 
-  Decide after the probe and a deployed test.
+  Decide once a production key has been tried.
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
 - **Releasing:** release PR [#1](https://github.com/chenhunghan/esun-mcp-app/pull/1) (0.1.0) is open. Merge it only when a deployable version is wanted: deployed copies update from its tags.
 - **Updater scripts in TypeScript?** `scripts/update-*.mjs` and `merge-wrangler.mjs` are still JavaScript (copied plumbing). Not decided whether to convert them.
@@ -117,7 +128,6 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
-- **Deploy button:** nothing deployed with it yet. The form, first opened on 2026-12-23, couldn't be sent: it asked for `UPDATES_OFF` and refused it empty. That field is gone, but the form hasn't been tried again.
-- **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message hasn't been tried.
+- **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message and the `/muse.md` it points to haven't been tried: Muse connected before the server had them.
 - **Docs:** a developer guide is still to write.
 - **Not needed for now:** an in-chat order ticket (MCP Apps).

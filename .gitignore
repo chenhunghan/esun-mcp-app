@@ -9,3 +9,4 @@ dist/
 config*.ini
 !config*.ini.example
 probe-report.json
+survey-report*.json

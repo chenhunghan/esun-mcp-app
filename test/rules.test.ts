@@ -16,7 +16,7 @@ describe("toOrderObject", () => {
     expect(toOrderObject(base, 1000)).toEqual({
       stockNo: "2884",
       buySell: "B",
-      price: "25.00",
+      price: "25",
       quantity: "2",
       apCode: "1",
       priceFlag: "0",
@@ -61,7 +61,7 @@ describe("toOrderObject", () => {
     expect(() => toOrderObject({ ...base, price: 25.01 }, 1000)).toThrow(/tick/);
     expect(toOrderObject({ ...base, price: 25.05 }, 1000).price).toBe("25.05");
     expect(() => toOrderObject({ ...base, symbol: "2330", price: 1001 }, 1000)).toThrow(/tick/);
-    expect(toOrderObject({ ...base, symbol: "2330", price: 1005 }, 1000).price).toBe("1005.00");
+    expect(toOrderObject({ ...base, symbol: "2330", price: 1005 }, 1000).price).toBe("1005");
     // ETFs: 0.01 below 50
     expect(toOrderObject({ ...base, symbol: "0050", price: 45.67 }, 1000).price).toBe("45.67");
   });

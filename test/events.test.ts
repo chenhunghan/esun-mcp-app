@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "../src/account.js";
+import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { toOrderObject } from "../src/esun/rules.js";
 import type { OrderResult } from "../src/esun/types.js";
@@ -12,7 +13,51 @@ function seeing(order: OrderResult, filled: number): Account {
   return { orders: async () => ({ data, asOf: Date.now(), stale: false }) } as unknown as Account;
 }
 
+const listing = (data: OrderResult[]): Account => ({ orders: async () => ({ data, asOf: Date.now(), stale: false }) }) as unknown as Account;
+
+async function anOrder(): Promise<OrderResult> {
+  const esun = new FakeEsun();
+  await esun.placeOrder(toOrderObject({ symbol: "2884", side: "buy", shares: 2000, price: 25, session: "regular", timeInForce: "ROD", trade: "cash" }, 1000));
+  return esun.placed[0]!;
+}
+
 describe("order events", () => {
+  it("are recorded for an order with the number of an earlier day's", async () => {
+    const env = testEnv();
+    const o = { ...(await anOrder()), ordNo: "A0001" };
+    await recordOrderChanges(env, listing([o]));
+    await recordOrderChanges(env, listing([{ ...o, ordDate: "20261222", workDate: "20261222", stockNo: "0050" }]));
+    const accepted = (await readEvents(env, 0, 100)).filter((e) => e.data.kind === "accepted");
+    expect(accepted.map((e) => e.data.symbol)).toEqual(["2884", "0050"]);
+  });
+
+  it("count each filled share once when today's list mixes order dates", async () => {
+    const env = testEnv();
+    const o = await anOrder();
+    const lastEvening = (filled: number) => ({ ...o, ordNo: "A0001", ordDate: "20261221", workDate: "20261222", matQtyShare: filled, matQty: filled / 1000 });
+    await recordOrderChanges(env, listing([lastEvening(1000)]));
+    await recordOrderChanges(env, listing([{ ...o, ordNo: "A0002", ordDate: "20261222", workDate: "20261222" }, lastEvening(2000)]));
+    const fills = (await readEvents(env, 0, 100)).filter((e) => e.data.kind === "filled");
+    expect(fills.map((e) => e.data.shares)).toEqual([1000, 1000]);
+  });
+
+  it("don't come from an answer for a key that was replaced meanwhile", async () => {
+    const env = testEnv();
+    const key = (account: string, environment: Credentials["environment"]) => saveCredentials(env, { account, environment, entry: "https://x" } as Credentials);
+    await key("1", "simulation");
+    const o = { ...(await anOrder()), ordNo: "A0001" };
+    const slow = {
+      orders: async () => {
+        await key("2", "production");
+        return { data: [o], asOf: Date.now(), stale: false };
+      },
+    } as unknown as Account;
+    await recordOrderChanges(env, slow);
+    expect(await readEvents(env, 0, 100)).toEqual([]);
+    await recordOrderChanges(env, listing([{ ...o, stockNo: "0050" }]));
+    expect((await readEvents(env, 0, 100)).map((e) => [e.eventId, e.data.symbol])).toEqual([["production:2026-12-21:A0001:accepted", "0050"]]);
+  });
+
   it("count each filled share once when two checks race", async () => {
     const env = testEnv();
     const esun = new FakeEsun();

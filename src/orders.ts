@@ -4,10 +4,11 @@
  * and is never retried.
  */
 import { Account } from "./account.js";
+import { demoMode } from "./backend.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError, NotConfiguredError } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { EsunError, KEY_CHANGED, NotConfiguredError } from "./esun/client.js";
+import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
@@ -15,10 +16,15 @@ import { wakeStream } from "./stream.js";
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
 
-export type Ticket =
+/** ordStatus of an order placed outside trading hours, waiting for the next session */
+const PRE_ORDER = "1";
+
+/** `key`: the version of the saved key it was prepared with, the only one it may be sent with */
+export type Ticket = { key: number } & (
   | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string }
   | { kind: "change_price"; ref: OrderRef; price: number; amountTwd: number; orderValueTwd: number; description: string }
-  | { kind: "cancel"; ref: OrderRef; quantity: number; description: string };
+  | { kind: "cancel"; ref: OrderRef; quantity: number; description: string }
+);
 
 export interface Prepared {
   id: string;
@@ -34,11 +40,23 @@ export interface Outcome {
   orderNo?: string;
 }
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 function sealer(env: Env): Sealer {
   return new Sealer(() => encryptionKey(env));
 }
 
-async function saveTicket(env: Env, origin: string, ticket: Ticket): Promise<Prepared> {
+/** The key an order is being prepared with, read before anything else is asked with it. */
+async function keyInUse(env: Env): Promise<{ key: number; where: string }> {
+  // 0 is no saved key's version: a made-up order never reaches E.SUN, even if demo mode is turned off meanwhile
+  if (demoMode(env)) return { key: 0, where: "demo: made-up account" };
+  const saved = await vaultOf(env).credentials();
+  if (!saved) return { key: 0, where: "no E.SUN key" };
+  return { key: saved.version, where: saved.info.environment === "simulation" ? "simulation (practice) environment" : "production: real money" };
+}
+
+async function saveTicket(env: Env, origin: string, { key, where }: Awaited<ReturnType<typeof keyInUse>>, prepared: DistributiveOmit<Ticket, "key">): Promise<Prepared> {
+  const ticket: Ticket = { ...prepared, key, description: `${prepared.description} · ${where}` };
   const id = randomId();
   await vaultOf(env).createTicket(id, await sealer(env).seal(`ticket:${id}`, ticket), TICKET_TTL_MS);
   return { id, description: ticket.description, approveUrl: `${origin}/approve/${id}`, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() };
@@ -53,41 +71,48 @@ async function checkLimitBand(env: Env, symbol: string, price: number): Promise<
 }
 
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
+  const using = await keyInUse(env);
   const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
   const order = toOrderObject(request, unit);
   await checkLimitBand(env, order.stockNo, request.price);
   const description = describeOrder(request, unit);
-  return saveTicket(env, origin, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50) });
+  return saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50) });
 }
 
 async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
-  const o = (await account.orders(true)).data.find((r) => r.ordNo === orderNo);
+  const o = (await account.orders(true)).data.find((r) => orderNumber(r) === orderNo);
   if (!o) throw new EsunError(`No order ${orderNo} today.`);
   return o;
 }
 
 export async function prepareChangePrice(env: Env, origin: string, account: Account, orderNo: string, price: number): Promise<Prepared> {
+  const using = await keyInUse(env);
   const o = await findOrder(account, orderNo);
   const unit = await account.volumePerUnit(o.stockNo);
   if (o.celable !== "1" || openShares(o) === 0) throw new EsunError(`Order ${orderNo} can't be changed any more.`);
+  if (o.ordStatus === PRE_ORDER) throw new EsunError(`Order ${orderNo} is a pre-order, and E.SUN doesn't change those. Cancel it and place a new one.`, "AG00006");
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
   await checkLimitBand(env, o.stockNo, price);
   const { amountTwd, orderValueTwd } = priceChangeBooking(o, price);
   const booked = amountTwd > 0 ? `; books ${amountTwd.toLocaleString("en-US")} TWD more against today's order limit` : "";
   const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD${booked}`;
-  return saveTicket(env, origin, { kind: "change_price", ref: toOrderRef(o), price, amountTwd, orderValueTwd, description });
+  return saveTicket(env, origin, using, { kind: "change_price", ref: toOrderRef(o), price, amountTwd, orderValueTwd, description });
 }
 
 export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {
+  const using = await keyInUse(env);
   const o = await findOrder(account, orderNo);
   const unit = await account.volumePerUnit(o.stockNo);
   const open = openShares(o);
   if (o.celable !== "1" || open === 0) throw new EsunError(`Order ${orderNo} has nothing left to cancel.`);
   if (shares !== "all" && shares > open) throw new EsunError(`Order ${orderNo} has ${open} shares open; can't cancel ${shares}.`);
-  const quantity = cancelQuantity(o, shares, unit);
-  const what = shares === "all" ? `all ${open} open shares` : `${shares} of ${open} open shares`;
-  return saveTicket(env, origin, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
+  const preOrder = o.ordStatus === PRE_ORDER;
+  if (preOrder && shares !== "all" && shares !== open) throw new EsunError(`Order ${orderNo} is a pre-order, and E.SUN cancels those whole. Cancel all of it and place a new one.`, "AG00006");
+  const all = shares === "all" || preOrder;
+  const quantity = cancelQuantity(o, all ? "all" : shares, unit);
+  const what = all ? `all ${open} open shares` : `${shares} of ${open} open shares`;
+  return saveTicket(env, origin, using, { kind: "cancel", ref: toOrderRef(o), quantity, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
 }
 
 /** A write's error as E.SUN's: anything else came between us and E.SUN, so the order may exist. */
@@ -122,13 +147,13 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
   let outcome: Outcome;
   try {
     if (ticket.kind === "place") {
-      const r = await account.client.placeOrder(ticket.order, ticket.memo);
-      outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. Order number ${r.ordNo}.`, orderNo: r.ordNo };
+      const r = await account.client.placeOrder(ticket.order, ticket.memo, ticket.key);
+      outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. ${r.ordNo ? `Order number ${r.ordNo}.` : "Its number is in today's orders."}`, ...(r.ordNo && { orderNo: r.ordNo }) };
     } else if (ticket.kind === "change_price") {
-      await account.client.modifyPrice(ticket.ref, { price: ticket.price });
+      await account.client.modifyPrice(ticket.ref, { price: ticket.price }, ticket.key);
       outcome = { status: "sent", message: `E.SUN accepted the change: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
     } else {
-      await account.client.cancelQuantity(ticket.ref, ticket.quantity);
+      await account.client.cancelQuantity(ticket.ref, ticket.quantity, ticket.key);
       outcome = { status: "sent", message: `E.SUN accepted the cancel: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
     }
   } catch (err) {
@@ -142,13 +167,14 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
     } else {
       // Kept booked if this fails: the budget errs on the side of less
       if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
-      outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
+      if (e.code === KEY_CHANGED) outcome = { status: "refused", message: "The E.SUN key was changed after this was prepared, so it wasn't carried out. Nothing was changed at E.SUN. Prepare it again if you still want it." };
+      else outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
     }
   }
   // From here nothing may throw: the caller would say nothing was sent. A
   // ticket left unsettled reads as "may have gone through".
   await vault.settleTicket(id, JSON.stringify(outcome)).catch(() => undefined);
-  if (outcome.status !== "failed") wakeStream(env).catch(() => undefined);
+  if (outcome.status === "sent" || outcome.status === "unconfirmed") wakeStream(env).catch(() => undefined);
   await account.changed().catch(() => undefined);
   return outcome;
 }
@@ -160,7 +186,7 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
 async function untaken(env: Env, id: string): Promise<Outcome> {
   const t = await ticketOutcome(env, id).catch(() => null);
   if (t?.state === "done" && t.outcome) return t.outcome;
-  if (t?.state === "expired" || t?.state === "unknown") return { status: "refused", message: "This order expired before it was confirmed. Nothing was sent to E.SUN." };
+  if (t?.state === "expired" || t?.state === "unknown") return { status: "refused", message: "This order expired before it was confirmed, or was cancelled because the E.SUN key changed. Nothing was sent to E.SUN." };
   return {
     status: "unconfirmed",
     message: "This order was already confirmed and may be on its way to E.SUN. Don't confirm it again: check today's orders in a moment.",

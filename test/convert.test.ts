@@ -273,6 +273,10 @@ describe("stream messages (convertWsObject)", () => {
     expect(convert.wsMessage(frame({ ...ackValue, OrdType: "1", OrdNo: "" }))).toMatchObject({ ordNo: "", preOrdNo: "" });
   });
 
+  it("reads the nulls E.SUN sends for an empty error text, error code and time in force", () => {
+    expect(convert.wsMessage(frame({ ...ackValue, ErrMsg: null, ErrCode: null, BsFlag: null }))).toMatchObject({ kind: "ACK", errMsg: "", errCode: "", bsFlag: "" });
+  });
+
   it("ignores extra fields and surrounding whitespace", () => {
     expect(convert.wsMessage(frame({ ...ackValue, Extra: 1 })).kind).toBe("ACK");
     expect(convert.wsMessage(frame(` ${JSON.stringify(matValue)} `, { extra: 1 })).kind).toBe("MAT");
@@ -282,7 +286,8 @@ describe("stream messages (convertWsObject)", () => {
     ["no ACK or MAT anywhere", frame({ ...ackValue, Kind: "FOO" }), "W00001"],
     ["lower-case kind", frame({ ...matValue, Kind: "ack" }), "W00001"],
     ["a number field", frame({ ...ackValue, OrgQty: 2 }), "A00004"],
-    ["a null field", frame({ ...ackValue, ErrMsg: null }), "A00004"],
+    ["a null field", frame({ ...ackValue, OrdNo: null }), "A00004"],
+    ["no ErrMsg", frame({ ...ackValue, ErrMsg: undefined }), "A00004"],
     ["no $type", JSON.stringify({ data: { $value: JSON.stringify(matValue) } }), "A00004"],
     ["a numeric $type", frame(matValue, { $type: 1 }), "A00004"],
     ["$value as an object", JSON.stringify({ data: { $type: "x", $value: matValue } }), "A00004"],

@@ -6,11 +6,11 @@
  * survive RPC.
  */
 import { DurableObject } from "cloudflare:workers";
-import { loadCredentials, type Credentials } from "./credentials.js";
+import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { EsunError, NotConfiguredError, type EsunClient } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, NotConfiguredError, type EsunClient } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -32,6 +32,20 @@ const MARKETS = new Set(["0", "1", "2", "3"]);
 interface Session extends LoginResult {
   version: number;
   at: number;
+}
+
+/** One saved key, ready to use */
+interface Loaded {
+  version: number;
+  creds: Credentials;
+  api: EsunApi;
+  key: Promise<CryptoKey>;
+}
+
+/** A login and the key it was made with. A request signs with one and carries the other's token, so they travel together. */
+interface Live {
+  loaded: Loaded;
+  session: Session;
 }
 
 export type CallResult = { ok: true; result: unknown } | { ok: false; error: string; code?: string; maybeSent?: boolean; notConfigured?: boolean };
@@ -61,47 +75,65 @@ function failure(err: unknown, write: boolean): CallResult & { ok: false } {
   return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: write };
 }
 
+/** E.SUN's 401s for a missing header, a malformed nonce and a clock that's off: a new login fixes none of them. */
+const REQUEST_FAULTS = new Set(["AWA0001", "AWA0004", "AWA0005"]);
+
+function tokenRefused(err: unknown, statuses = [401, 403]): boolean {
+  return err instanceof EsunError && statuses.includes(err.status ?? 0) && !REQUEST_FAULTS.has(err.code ?? "");
+}
+
 function checkDate(d: unknown): string {
   if (typeof d !== "string" || !DATE.test(d)) throw new EsunError("Dates must be YYYY-MM-DD", "A00006");
   return d;
 }
 
 export class EsunSession extends DurableObject<Env> {
-  private loaded: { version: number; creds: Credentials; api: EsunApi; key: Promise<CryptoKey> } | null = null;
+  private loaded: Loaded | null = null;
   private session: Session | null = null;
   /** The login in flight, and the key version it logs in with */
   private loggingIn: { version: number; done: Promise<Session> } | null = null;
   /** Counts each time the session is let go, so a restore that started before doesn't bring it back */
   private resets = 0;
+  /** Counts removals of the key, so a call that read it before doesn't bring it back */
+  private forgets = 0;
 
   private sealer() {
     return new Sealer(() => encryptionKey(this.env));
   }
 
-  private async credentials() {
+  private async credentials(): Promise<Loaded> {
+    const forgets = this.forgets;
     const stored = await vaultOf(this.env).credentials();
     if (!stored) {
       this.loaded = null;
       throw new NotConfiguredError();
     }
-    if (this.loaded?.version !== stored.version) {
-      const creds = await loadCredentials(this.env);
-      const key = importSigningKey(fromBase64(creds.keyPkcs8));
-      // Settled here so a bad key surfaces when an order is signed, not as an unhandled rejection
-      key.catch(() => undefined);
-      this.loaded = { version: stored.version, creds, api: new EsunApi({ entry: creds.entry, apiKey: creds.apiKey, apiSecret: creds.apiSecret }), key };
+    const { version } = stored;
+    if (this.loaded?.version === version) return this.loaded;
+    const creds = await openCredentials(this.env, stored.sealed);
+    const key = importSigningKey(fromBase64(creds.keyPkcs8));
+    // Settled here so a bad key surfaces when an order is signed, not as an unhandled rejection
+    key.catch(() => undefined);
+    const loaded: Loaded = { version, creds, api: new EsunApi({ entry: creds.entry, apiKey: creds.apiKey, apiSecret: creds.apiSecret }), key };
+    // A key removed or replaced since this call read it serves only this call
+    if (this.forgets === forgets && (this.loaded?.version ?? 0) < version) {
+      this.loaded = loaded;
       this.session = null;
       this.resets += 1;
     }
-    return this.loaded;
+    return loaded;
   }
 
-  private async login(fresh = false): Promise<Session> {
-    const { version, creds, api } = await this.credentials();
+  private async login(fresh = false): Promise<Live> {
+    const loaded = await this.credentials();
     if (!fresh) {
-      const s = await this.current(version);
-      if (s && s.version === version && Date.now() - s.at < SESSION_MAX_AGE_MS) return s;
+      const s = await this.current(loaded.version);
+      if (s && s.version === loaded.version && Date.now() - s.at < SESSION_MAX_AGE_MS) return { loaded, session: s };
     }
+    return { loaded, session: await this.newSession(loaded) };
+  }
+
+  private newSession({ version, creds, api }: Loaded): Promise<Session> {
     // A login with an older key can't stand in for this one: it would test or use the wrong key
     if (this.loggingIn?.version === version) return this.loggingIn.done;
     const done: Promise<Session> = (async () => {
@@ -114,7 +146,9 @@ export class EsunSession extends DurableObject<Env> {
       const session: Session = { ...result, version, at: Date.now() };
       if (this.loaded?.version === version) {
         this.session = session;
-        await this.ctx.storage.put("session", await this.sealer().seal("esun-session", session));
+        const sealed = await this.sealer().seal("esun-session", session);
+        // Let go while it was being sealed: storing it would bring it back
+        if (this.session === session) await this.ctx.storage.put("session", sealed);
       }
       return session;
     })().finally(() => {
@@ -129,11 +163,12 @@ export class EsunSession extends DurableObject<Env> {
    * the same token share one fresh login; a call refused after that login
    * already happened uses it instead of dropping it.
    */
-  private async relogin(refused: Session): Promise<Session> {
-    const { version } = await this.credentials();
+  private async relogin(refused: Session): Promise<Live> {
+    const loaded = await this.credentials();
+    const { version } = loaded;
     const s = await this.current(version);
-    if (s && s !== refused && s.version === version) return s;
-    if (this.loggingIn?.version === version) return this.loggingIn.done;
+    if (s && s !== refused && s.version === version) return { loaded, session: s };
+    if (this.loggingIn?.version === version) return { loaded, session: await this.loggingIn.done };
     await this.drop();
     return this.login(true);
   }
@@ -189,21 +224,13 @@ export class EsunSession extends DurableObject<Env> {
   }
 
   private async marketToken(fresh: boolean): Promise<string> {
-    const { version, api } = await this.credentials();
     if (!fresh) {
+      const { version } = await this.credentials();
       const sealed = await this.ctx.storage.get<string>("market-token");
       const kept = sealed ? await this.sealer().open<{ token: string; at: number; version: number }>("market-token", sealed).catch(() => null) : null;
       if (kept && kept.version === version && Date.now() - kept.at < MARKET_TOKEN_MAX_AGE_MS) return kept.token;
     }
-    const request = async (s: Session) => api.post(s.token, "/RealtimeUsage/SdkToken", {}, "marketdata");
-    let grant: unknown;
-    const s = await this.login();
-    try {
-      grant = await request(s);
-    } catch (err) {
-      if (!(err instanceof EsunError) || (err.status !== 401 && err.status !== 403)) throw err;
-      grant = await request(await this.relogin(s));
-    }
+    const { answer: grant, live } = await this.withLogin((l) => l.loaded.api.post(l.session.token, "/RealtimeUsage/SdkToken", {}, "marketdata"));
     // Not wrapped in "data", unlike E.SUN's other answers
     const g = grant as { provider?: unknown; payload?: unknown } | null;
     if (typeof g?.provider !== "string" || typeof g.payload !== "string") throw new EsunError("E.SUN's market-data grant wasn't understood", "A00007");
@@ -220,8 +247,22 @@ export class EsunSession extends DurableObject<Env> {
     }
     const answer = (await res.json().catch(() => null)) as { token?: unknown } | null;
     if (!res.ok || typeof answer?.token !== "string" || !answer.token) throw new EsunError(`Fugle refused the market-data token (HTTP ${res.status})`, "A00007");
-    await this.ctx.storage.put("market-token", await this.sealer().seal("market-token", { token: answer.token, at: Date.now(), version }));
+    const { version } = live.loaded;
+    const sealed = await this.sealer().seal("market-token", { token: answer.token, at: Date.now(), version });
+    if (this.loaded?.version === version) await this.ctx.storage.put("market-token", sealed);
     return answer.token;
+  }
+
+  /** Sends a request with the current login, and once more with a new one when E.SUN refuses the token. */
+  private async withLogin<T>(send: (l: Live) => Promise<T>, refusals?: number[]): Promise<{ answer: T; live: Live }> {
+    const live = await this.login();
+    try {
+      return { answer: await send(live), live };
+    } catch (err) {
+      if (!tokenRefused(err, refusals)) throw err;
+      const again = await this.relogin(live.session);
+      return { answer: await send(again), live: again };
+    }
   }
 
   /** Logs in with the saved key now: null, or why it failed. */
@@ -236,23 +277,15 @@ export class EsunSession extends DurableObject<Env> {
   }
 
   async forget(): Promise<void> {
+    this.forgets += 1;
     this.loaded = null;
     await this.drop();
     await this.ctx.storage.delete("market-token");
   }
 
   private async run(method: Method, args: unknown[]): Promise<unknown> {
-    const { api } = await this.credentials();
-    // Reads go again once after a fresh login when E.SUN refuses the token
-    const read = async (path: string) => {
-      const s = await this.login();
-      try {
-        return await api.get(s.token, path);
-      } catch (err) {
-        if (!(err instanceof EsunError) || (err.status !== 401 && err.status !== 403)) throw err;
-        return api.get((await this.relogin(s)).token, path);
-      }
-    };
+    const ask = (path: string) => this.withLogin((l) => l.loaded.api.get(l.session.token, path));
+    const read = async (path: string) => (await ask(path)).answer;
     const data = (j: unknown) => (j as { data?: unknown } | null)?.data;
     const unitOf = (units: Record<string, number>) => (symbol: string) => units[symbol] ?? 1000;
 
@@ -260,14 +293,14 @@ export class EsunSession extends DurableObject<Env> {
       case "inventories":
         return convert.inventories(data(await read("/inventory/inventories")));
       case "orders": {
-        const raw = await read("/trade/orderResult");
-        return convert.orderResults(data(raw), unitOf((await this.login()).units));
+        const { answer, live } = await ask("/trade/orderResult");
+        return convert.orderResults(data(answer), unitOf(live.session.units));
       }
       case "orderHistory": {
         const [start, end, market = "0"] = args;
         if (!MARKETS.has(String(market))) throw new EsunError("Unknown market", "A00005");
-        const raw = await read(`/trade/orderResultHistory?market=${market}&queryStarted=${checkDate(start)}&queryEnded=${checkDate(end)}`);
-        return convert.orderResultHistory(data(raw), unitOf((await this.login()).units));
+        const { answer, live } = await ask(`/trade/orderResultHistory?market=${market}&queryStarted=${checkDate(start)}&queryEnded=${checkDate(end)}`);
+        return convert.orderResultHistory(data(answer), unitOf(live.session.units));
       }
       case "transactions":
         return convert.transactions(data(await read(`/inventory/transactions?${convert.transactionsQuery(args[0] as TransactionRange, Date.now())}`)));
@@ -282,25 +315,25 @@ export class EsunSession extends DurableObject<Env> {
       case "marketStatus":
         return convert.marketStatus(data(await read("/util/MarketTime")));
       case "volumePerUnit":
-        return unitOf((await this.login()).units)(String(args[0]));
+        return unitOf((await this.login()).session.units)(String(args[0]));
       case "streamUrl": {
         // fresh: E.SUN refused the stream's token, so log in again (within the login limits)
         if (args[0] === true) await this.drop();
-        const s = await this.login(args[0] === true);
-        return `${this.loaded!.creds.entry.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(s.token)}`;
+        const { loaded, session } = await this.login(args[0] === true);
+        return `${loaded.creds.entry.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(session.token)}`;
       }
       case "placeOrder": {
-        const [order, memo] = args as [OrderObject, string];
-        return convert.placeOrderResponse(data(await this.write("/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s.ip), { memo: memo ?? "" })));
+        const [order, memo, key] = args as [OrderObject, string, number];
+        return convert.placeOrderResponse(data(await this.write(key, "/trade/order", (s) => newOrderPlaintext(order, orderTime(Date.now()), s), { memo: memo ?? "" })));
       }
       case "modifyPrice": {
-        const [ref, change] = args as [OrderRef, { price: number } | { priceFlag: PriceFlag }];
-        return convert.replaceOrderResponse(data(await this.write("/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s.ip))));
+        const [ref, change, key] = args as [OrderRef, { price: number } | { priceFlag: PriceFlag }, number];
+        return convert.replaceOrderResponse(data(await this.write(key, "/trade/modifyPrice", (s) => changePricePlaintext(ref, change, orderTime(Date.now()), s))));
       }
       case "cancelQuantity": {
-        const [ref, quantity] = args as [OrderRef, number];
+        const [ref, quantity, key] = args as [OrderRef, number, number];
         if (!Number.isInteger(quantity) || quantity < 0) throw new EsunError("Cancel quantity must be a whole number", "O00006");
-        return convert.replaceOrderResponse(data(await this.write("/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s.ip))));
+        return convert.replaceOrderResponse(data(await this.write(key, "/trade/modifyVolume", (s) => cancelPlaintext(ref, quantity, orderTime(Date.now()), s))));
       }
       default:
         throw new EsunError("Unknown call");
@@ -308,12 +341,12 @@ export class EsunSession extends DurableObject<Env> {
   }
 
   /**
-   * Signs and sends one order request. Never sent twice, except after a 401:
-   * E.SUN refused the token before looking at the order.
+   * Signs and sends one order request with the key it was confirmed for. Never
+   * sent twice, except when E.SUN refused the token (401): it hadn't looked at the order.
    */
-  private async write(path: string, plaintextFor: (s: Session) => string, extra: Record<string, unknown> = {}): Promise<unknown> {
-    const { api, creds, key } = await this.credentials();
-    const send = async (s: Session) => {
+  private async write(keyVersion: number, path: string, plaintextFor: (s: Session) => string, extra: Record<string, unknown> = {}): Promise<unknown> {
+    const send = async ({ loaded: { version, api, creds, key }, session: s }: Live) => {
+      if (version !== keyVersion) throw new EsunError("The E.SUN key was changed after this was prepared", KEY_CHANGED);
       if (!creds.certificateCN.startsWith(s.nationalID)) {
         throw new EsunError("The saved certificate belongs to another ID than this E.SUN account. Upload the account's own certificate on the setup page.", "A00003");
       }
@@ -321,14 +354,7 @@ export class EsunSession extends DurableObject<Env> {
       const signature = await signPlaintext(plaintext, await key, fromBase64(creds.certificate));
       return api.post(s.token, path, { ...extra, plaintext, signature });
     };
-    let answer: unknown;
-    const s = await this.login();
-    try {
-      answer = await send(s);
-    } catch (err) {
-      if (!(err instanceof EsunError) || err.status !== 401) throw err;
-      answer = await send(await this.relogin(s));
-    }
+    const { answer } = await this.withLogin(send, [401]);
     const d = (answer as { data?: { retcode?: unknown; retCode?: unknown; retmsg?: unknown; retMsg?: unknown } } | null)?.data;
     const retCode = String(d?.retcode ?? d?.retCode ?? "");
     if (retCode && !/^0+$/.test(retCode)) {
@@ -399,14 +425,14 @@ export class SessionClient implements EsunClient {
   volumePerUnit(symbol: string) {
     return this.call<number>("volumePerUnit", symbol);
   }
-  placeOrder(order: OrderObject, memo: string) {
-    return this.call<Awaited<ReturnType<EsunClient["placeOrder"]>>>("placeOrder", order, memo);
+  placeOrder(order: OrderObject, memo: string, key: number) {
+    return this.call<Awaited<ReturnType<EsunClient["placeOrder"]>>>("placeOrder", order, memo, key);
   }
-  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }) {
-    return this.call<Awaited<ReturnType<EsunClient["modifyPrice"]>>>("modifyPrice", order, change);
+  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number) {
+    return this.call<Awaited<ReturnType<EsunClient["modifyPrice"]>>>("modifyPrice", order, change, key);
   }
-  cancelQuantity(order: OrderRef, quantity: number) {
-    return this.call<Awaited<ReturnType<EsunClient["cancelQuantity"]>>>("cancelQuantity", order, quantity);
+  cancelQuantity(order: OrderRef, quantity: number, key: number) {
+    return this.call<Awaited<ReturnType<EsunClient["cancelQuantity"]>>>("cancelQuantity", order, quantity, key);
   }
   streamUrl(fresh = false) {
     return this.call<string>("streamUrl", fresh);

@@ -34,15 +34,22 @@ export interface EsunClient {
   marketStatus(): Promise<MarketStatus>;
   /** Shares per lot for a symbol (1000 for nearly every stock) */
   volumePerUnit(symbol: string): Promise<number>;
-  placeOrder(order: OrderObject, memo: string): Promise<PlaceOrderResponse>;
+  /**
+   * `key` on this and the other writes: the version of the saved key the
+   * person confirmed it for. Refused with KEY_CHANGED when that's not the key in use.
+   */
+  placeOrder(order: OrderObject, memo: string, key: number): Promise<PlaceOrderResponse>;
   /** A new limit price, or a price flag (limit up/down, flat, market) */
-  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }): Promise<ReplaceOrderResponse>;
+  modifyPrice(order: OrderRef, change: { price: number } | { priceFlag: Exclude<PriceFlag, "0"> }, key: number): Promise<ReplaceOrderResponse>;
   /** Cancels this many lots (or shares, for odd lots); all remaining cancels the order */
-  cancelQuantity(order: OrderRef, quantity: number): Promise<ReplaceOrderResponse>;
+  cancelQuantity(order: OrderRef, quantity: number, key: number): Promise<ReplaceOrderResponse>;
   /** The order/fill stream's URL, valid for this login */
   /** fresh: log in again first, after E.SUN refused the last token */
   streamUrl(fresh?: boolean): Promise<string>;
 }
+
+/** This server's own code: the saved E.SUN key isn't the one an order was prepared for */
+export const KEY_CHANGED = "KEY_CHANGED";
 
 /** An E.SUN call failed. `code` is E.SUN's own (A00001…, O00001…) when known. */
 export class EsunError extends Error {

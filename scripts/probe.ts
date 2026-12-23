@@ -16,7 +16,7 @@ import { EsunApi, type LoginResult } from "../src/esun/api.js";
 import { EsunError } from "../src/esun/client.js";
 import * as convert from "../src/esun/convert.js";
 import { decodePkcs12, Pkcs12Error, type DecodedCertificate } from "../src/esun/pkcs12.js";
-import { describeOrder, openShares, toOrderObject, toOrderRef, type OrderRequest } from "../src/esun/rules.js";
+import { describeOrder, openShares, orderNumber, toOrderObject, toOrderRef, type OrderRequest } from "../src/esun/rules.js";
 import { cancelPlaintext, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "../src/esun/sign.js";
 import type { OrderObject, OrderResult, TransactionRange } from "../src/esun/types.js";
 
@@ -33,7 +33,7 @@ export const USAGE = `Usage: npm run probe -- --ini <config.ini> --p12 <cert.p12
 
   --ini <file>              E.SUN's key file (config.ini)
   --p12 <file>              the account's certificate (.p12)
-  --order <symbol>@<price>  place one simulated order (buy 1 lot, ROD, cash, limit price), then cancel it
+  --order <symbol>@<price>  place one simulated order (buy 1 lot, ROD, cash, limit price), then cancel it, without asking again
   --stream <seconds>        listen to the order stream this long (0-${MAX_STREAM_SECONDS}, default 0 = skip)
   --out <file>              where to write the report (default probe-report.json)
   --production-reads-only   allow a production key, for reads only
@@ -456,14 +456,12 @@ interface StreamReport {
 
 interface OrderReport {
   validated: boolean;
-  confirmed?: boolean;
   error?: string;
   signedWithIp?: boolean;
   placed?: Step;
   retCodeZero?: boolean;
   lookup?: Step;
   found?: "by order number" | "by matching fields" | "no";
-  cancelConfirmed?: boolean;
   cancel?: Step;
   cancelRetCodeZero?: boolean;
   after?: Step;
@@ -497,7 +495,6 @@ export interface ProbeOptions {
   certPassword: string;
   /** Collects every secret as it becomes known, so any text can be scrubbed of them */
   secrets: string[];
-  prompter: Pick<Prompter, "ask">;
   log: (line: string) => void;
   /** E.SUN's API base and Fugle's market-data base; the test seam replaces both */
   entry: string;
@@ -691,7 +688,7 @@ async function probeSteps(o: ProbeOptions, report: Report): Promise<void> {
   report.login = loginStep.step;
   const loggedInAt = Date.now();
   if (login) {
-    secrets.push(login.token, login.ip, login.nationalID);
+    secrets.push(login.token, login.ip, login.nationalID, login.acct);
     report.login.unitsTableSize = Object.keys(login.units).length;
     report.login.ipPresent = login.ip !== "";
     if (cert) report.certificate.cnStartsWithNationalId = cert.subjectCN.startsWith(login.nationalID) ? "yes" : "no";
@@ -713,7 +710,7 @@ async function probeSteps(o: ProbeOptions, report: Report): Promise<void> {
     if (s.ok) s.converter = r.convert ? converterCheck(() => r.convert!(dataOf(value), unitOf)) : "none (no converter)";
     if (r.label === "machineTime" && s.ok) {
       const t = (dataOf(value) as { time?: unknown } | undefined)?.time;
-      const at = typeof t === "string" ? Date.parse(t) : NaN;
+      const at = typeof t === "string" ? Date.parse(`${t.replace(" ", "T")}+08:00`) : NaN;
       if (Number.isFinite(at)) report.clockSkewSeconds = Math.round((at - Date.now()) / 1000);
     }
     report.reads.push(s);
@@ -829,15 +826,9 @@ async function orderFlow(
     return { ...r, error: "A00003: certificate CN doesn't start with the account's national ID" };
   }
   log(`  ${describeOrder(req, unit)}`);
-  log("  This is E.SUN's simulation system: simulated orders never fill. It will be sent once, never retried.");
-  const yes = await o.prompter.ask("  Type yes to place it: ", false);
-  r.confirmed = yes?.trim() === "yes";
-  if (!r.confirmed) {
-    log("  Not placed.");
-    return r;
-  }
+  log("  This is E.SUN's simulation system: nothing is really bought. In trading hours it usually fills the order at once, and then there's nothing left to cancel. It will be sent once, never retried.");
   r.signedWithIp = login.ip !== "";
-  const plaintext = newOrderPlaintext(order, orderTime(Date.now()), login.ip);
+  const plaintext = newOrderPlaintext(order, orderTime(Date.now()), login);
   const signature = await signPlaintext(plaintext, key, cert.certificate);
   await pacer.wait("write");
   const placed = await step("place order", "POST /trade/order", () => api.post(login.token, "/trade/order", { memo: "", plaintext, signature }));
@@ -890,14 +881,8 @@ async function orderFlow(
     log(`  Can't build the cancel: ${err instanceof Error ? scrubText(err.message, secrets) : "unknown"}. Cancel it in E.SUN's app.`);
     return { ...r, error: "toOrderRef refused the order" };
   }
-  log("  Found it. Cancel it now (modifyVolume with 0, which cancels all that's left)?");
-  const yes2 = await o.prompter.ask("  Type yes to cancel it: ", false);
-  r.cancelConfirmed = yes2?.trim() === "yes";
-  if (!r.cancelConfirmed) {
-    log("  Not cancelled: it stays open in simulation until the end of the day.");
-    return r;
-  }
-  const cancelText = cancelPlaintext(ref, 0, orderTime(Date.now()), login.ip);
+  log("  Found it. Cancelling it (modifyVolume with 0, which cancels all that's left).");
+  const cancelText = cancelPlaintext(ref, 0, orderTime(Date.now()), login);
   const cancelSig = await signPlaintext(cancelText, key, cert.certificate);
   await pacer.wait("write");
   const cancel = await step("cancel order", "POST /trade/modifyVolume", () => api.post(login.token, "/trade/modifyVolume", { plaintext: cancelText, signature: cancelSig }));
@@ -913,7 +898,7 @@ async function orderFlow(
   const after = await readOrders("orderResult after cancel");
   r.after = after.step;
   const [again] = findOrder(after.list);
-  const same = again ?? after.list.find((x) => x.ordNo === found.ordNo);
+  const same = again ?? after.list.find((x) => orderNumber(x) === orderNumber(found));
   r.stillOpenAfterCancel = same ? openShares(same) > 0 : "unknown";
   return r;
 }
@@ -1066,12 +1051,10 @@ export function summary(r: Report): string {
   if (r.order) {
     const o = r.order;
     if (!o.validated) add("order", `not valid (${o.error})`);
-    else if (o.confirmed === false) add("order", "declined at the prompt");
     else if (o.error && !o.placed) add("order", `skipped (${o.error})`);
     else {
       if (o.placed) add("order placed", `${statusLine(o.placed)}${o.retCodeZero !== undefined ? `  retcode zero: ${o.retCodeZero}` : ""}`);
       if (o.found) add("order found in orderResult", o.found);
-      if (o.cancelConfirmed === false) add("cancel", "declined at the prompt");
       if (o.cancel) add("cancel", `${statusLine(o.cancel)}${o.cancelRetCodeZero !== undefined ? `  retcode zero: ${o.cancelRetCodeZero}` : ""}`);
       if (o.stillOpenAfterCancel !== undefined) add("still open after cancel", String(o.stillOpenAfterCancel));
     }
@@ -1137,7 +1120,7 @@ async function main(): Promise<number> {
     say("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
   }
   say(`Environment: ${env.environment} (${env.host})${env.readsOnly ? ", reads only" : ""}`);
-  if (args.order) say("A simulated order will be shown for confirmation before anything is sent.");
+  if (args.order) say("One simulated order will be placed and then cancelled.");
 
   const prompter = new Prompter();
   const password = await prompter.ask("E.SUN login password: ", true);
@@ -1161,7 +1144,6 @@ async function main(): Promise<number> {
     password,
     certPassword,
     secrets,
-    prompter,
     log: say,
     entry: testBase ? `${testBase}${entryPath}` : env.keyFile.entry.replace(/\/+$/, ""),
     fugleBase: testBase ? `${testBase}/marketdata` : FUGLE_BASE,

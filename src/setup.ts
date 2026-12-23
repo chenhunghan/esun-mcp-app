@@ -220,7 +220,7 @@ export async function handleSetup(request: Request, env: Env): Promise<Response>
     case "forget":
       await vaultOf(env).clearCredentials();
       if (!demoMode(env)) await new SessionClient(env).forget().catch(() => undefined);
-      return home(env, { ok: true, text: "Key removed from this server." });
+      return home(env, { ok: true, text: "Key removed from this server. Orders waiting for confirmation were cancelled." });
     case "logout": {
       const res = page({ title: "Setup", body: `<h1>Done</h1><p>You're signed out of setup.</p><p><a href="/">Back</a></p>` });
       res.headers.append("Set-Cookie", END_SESSION);

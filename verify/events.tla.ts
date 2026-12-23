@@ -67,8 +67,8 @@ export const commit = async (c: Caller) => {
   const prevRows = sealed ? (JSON.parse(sealed) as { rows: OrderRow[] }).rows : [];
   const now = [row(seen[c])];
   const events = diffOrders(prevRows, now).map(({ id, event }) => ({ eventId: id, name: "esun.order_updated", sealed: JSON.stringify(event), at: 0 }));
-  const copy = JSON.stringify({ day: DAY, rows: mergeOrders(prevRows, now) });
-  const ok = await vault.commitOrderChanges(version, events, copy, 86_400_000);
+  const copy = JSON.stringify({ rows: mergeOrders(prevRows, now) });
+  const ok = await vault.commitOrderChanges(version, events, copy, 86_400_000, 0);
   const tried = tries[c] + 1;
   tries = { ...tries, [c]: tried };
   if (!ok && tried < TRIES) {

@@ -322,7 +322,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         const t = await ticketOutcome(env, ticket).catch(() => null);
         if (!t) return fail("This ticket's state couldn't be read just now. Ask again in a moment. If the user confirmed it, check today's orders before preparing it again: it may have gone through.");
         if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
-        if (t.state === "unknown") return ok("No such ticket, or it expired before anyone confirmed it. Nothing was sent.", { state: "unknown" });
+        if (t.state === "unknown") return ok("No such ticket: it expired before anyone confirmed it, or was cancelled because the E.SUN key changed. Nothing was sent.", { state: "unknown" });
         if (t.state === "expired") return ok("This ticket expired before anyone confirmed it. Nothing was sent.", { state: "expired" });
         // For the description only: a ticket taken just before it expired is gone here but still running
         const d = await describeTicket(env, ticket).catch(() => null);

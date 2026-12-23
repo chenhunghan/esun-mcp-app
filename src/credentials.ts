@@ -7,7 +7,6 @@
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import type { CredentialInfo } from "./vault.js";
-import { NotConfiguredError } from "./esun/client.js";
 
 export interface Credentials {
   entry: string;
@@ -94,10 +93,8 @@ export async function saveCredentials(env: Env, c: Credentials, certExpires?: st
   await vaultOf(env).saveCredentials(sealed, info);
 }
 
-export async function loadCredentials(env: Env): Promise<Credentials> {
-  const stored = await vaultOf(env).credentials();
-  if (!stored) throw new NotConfiguredError();
-  return sealer(env).open<Credentials>("credentials", stored.sealed);
+export function openCredentials(env: Env, sealed: string): Promise<Credentials> {
+  return sealer(env).open<Credentials>("credentials", sealed);
 }
 
 /** "12345678" → "1234••78" */

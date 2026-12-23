@@ -103,6 +103,7 @@ sequenceDiagram
   W->>W: check: entry URL is one of E.SUN's two API hosts
   W->>W: decrypt the .p12 (legacy RC2/3DES) → RSA key + certificate<br/>refuse an expired certificate
   W->>V: store {entry, key, secret, account, password,<br/>private key, certificate, CN}, sealed with AES-GCM
+  V->>V: cancel the orders nobody confirmed yet
   Note over W: the certificate password and the .p12 are not kept
   W->>S: reconfigure (drop any old login)
   You->>W: "Test connection"
@@ -114,6 +115,8 @@ sequenceDiagram
 **What seals the data:** the `TOKEN_ENCRYPTION_KEY` secret. If that isn't set, the server uses a key it generated once and keeps in a separate `EsunVault` instance named `keyring`.
 
 The same page sets the order limits, turns orders on or off, chooses how orders are confirmed (page or chat), and removes the key.
+
+**Replacing or removing the key** cancels every order still waiting for confirmation, since it was prepared for the old key's account. Removing it also deletes the stored login and market-data token, and a request still running can't store them again.
 
 ## 3. Reading the account (`EsunSession`)
 
@@ -140,7 +143,7 @@ sequenceDiagram
       Note over S: login kept sealed in its own storage
     end
     S->>E: GET /inventory/inventories<br/>Bearer token + key, timestamp, nonce, signature
-    alt 401 or 403
+    alt 401 or 403 for the token
       S->>E: log in again, retry once
     end
     E-->>S: {"data": …}
@@ -153,6 +156,8 @@ sequenceDiagram
 - **Logins:**
   - Requests that arrive together share one login.
   - When E.SUN refuses a token, every request that held it waits for the same new login.
+  - A 401 for the request itself (a missing header `AWA0001`, a malformed nonce `AWA0004`, a clock that's off `AWA0005`) doesn't log in again: a new token wouldn't help, and logins are scarce.
+  - Each request is signed with the key its token belongs to, also when the owner replaces the key while it runs.
   - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
   - The server allows itself at most 8 logins a minute and 200 a day.
   - The login survives the object being evicted.
@@ -177,12 +182,14 @@ sequenceDiagram
   participant V as EsunVault
 
   A->>W: tools/call esun_place_order {symbol, side, price, shares}
+  W->>V: which key is in use? (its version goes on the ticket)
   W->>W: orders on? limit order? tick size, lots, session,<br/>today's limit band (from market data)
   W->>V: within per-order, daily and hourly limits?
   W->>V: store ticket (sealed, 10 minutes, runs once)
-  W-->>A: "Buy 1,000 2330 at 30.45 …" + /approve/TICKET link<br/>(or the in-chat question, 4c)
+  W-->>A: "Buy 1,000 2330 at 30.45 … · production: real money"<br/>+ /approve/TICKET link<br/>(or the in-chat question, 4c)
 ```
 
+- **The question names the environment**: the simulation, or production with real money.
 - **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing.
 
 ### 4b. Confirming on the approval page (the default, works in every app)
@@ -201,7 +208,8 @@ sequenceDiagram
   You->>W: PIN
   W->>V: PIN lockout check
   W->>V: take the ticket (gone after this) + book the amount
-  W->>S: call("placeOrder", order)
+  W->>S: call("placeOrder", order, key version)
+  S->>S: is that key still the one in use? if not, refuse
   S->>S: certificate CN starts with the national ID from login?
   S->>S: plaintext = FAJ_S__…_TAIPEI-TIME_LOGIN-IP (19 fields)
   S->>S: CMS SignedData over UTF-16LE text<br/>SHA-1 + RSA with your certificate's key
@@ -212,13 +220,14 @@ sequenceDiagram
   else E.SUN refused it (error body)
     E-->>S: error code
     S-->>You: "E.SUN refused it: …" and the amount is released
-  else 401 before E.SUN read the order
-    S->>E: log in again, send once more
+  else 401 for the token, before E.SUN read the order
+    S->>E: log in again with the same key, send once more
   else timeout, connection lost, 5xx, unreadable answer, or EsunSession's answer lost
     S-->>You: "Unconfirmed: check today's orders before trying again"<br/>the amount stays booked
   end
 ```
 
+- **An order goes only to the account it was prepared for.** If the key is replaced after you confirm but before the order leaves, it's refused and the amount is released.
 - **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
 - **`esun_order_result`** says "nothing was sent" only for a ticket nobody confirmed. A confirmed ticket with no result yet is "being sent": if it stays that way, check today's orders before preparing it again. The same holds when the ticket can't be read.
 - **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending.
@@ -298,8 +307,12 @@ sequenceDiagram
 ```
 
 - **Orders are live when:** an order was sent in the last 15 minutes, or today's orders still have open shares in a session that is trading.
+- **Without a socket** (E.SUN closed it, or it can't connect), today's orders are still read at least every 5 minutes or so while they're live.
+- **At the close** the orders are read once more before it sleeps, so a last fill isn't missed. If E.SUN can't be read, it tries each minute for a quarter of an hour.
 - **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
-- **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first.
+- **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first. They ask E.SUN itself, not the few seconds old cached copy.
+- **Orders are told apart by environment, date and number,** since E.SUN's numbers start over. An event ID looks like `production:2026-12-21:A0001:filled:1000`.
+- **When the key is replaced,** orders read with the old one aren't recorded. The last copy stays only if the new key is for the same account and environment.
 - **Checks that race:** a check records only against the copy it compared with. If another check recorded first, it compares again. The copy never goes back, so an answer that arrives late can't report the same shares twice.
 
 ## Model-checked
@@ -309,15 +322,19 @@ sequenceDiagram
 - **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
 - **`verify/session.tla.ts`:** one new login per refused token per key, and a new key is tested with its own login. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
+- **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
+- **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
+- **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown.
+- **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
+- **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
 - **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
 
 ## What's not verified yet
 
-Everything above is tested against a fake E.SUN built from captured SDK traffic, not the real service. `docs/STATUS.md` lists what the first simulation run (`npm run probe`) will confirm, including:
-- how long a login token lasts;
-- what rejections look like;
-- whether E.SUN checks the IP inside signed orders;
-- the real format of the stream's messages.
+Everything above is tested against an emulator of E.SUN's simulation server (`test/emulator/`), checked against recorded answers of the real one, and the whole server runs against it in Cloudflare's local runtime (`test/e2e/`). Not known yet:
+- how long a login token lasts, and how an expired one is refused;
+- how orders behave in trading hours: price changes, partial cancels and fills;
+- where production differs from the simulation. The simulation doesn't check the IP inside signed orders, for example.
 
 The wire protocol itself is in `research/protocol.md`.

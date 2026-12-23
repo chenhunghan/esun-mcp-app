@@ -106,6 +106,7 @@ Response (status 2xx) parsed as untyped JSON **[observed]**:
 - `data.token` (string, required; missing → panic, process abort) → bearer token for all later calls and the WebSocket URL.
 - `data.nationalID` (string, required) → the cert's subject CN must **start with** it (`A123456789-00-00` and `A123456789X` pass; `XYZA123456789`, `A12345678`, `" A123456789"`, a CN-less cert with `serialNumber=A123456789` fail) → otherwise `A00003: Cert and User ID not match`. Case-sensitive. **[observed]**
 - `data.ip` (string, optional; default `""`) → copied into every order plaintext (field 18). Presumably the client's public IP as the server sees it. **[observed]**
+- `data.acct` (string, optional; default `""`) → field 2 of every order plaintext. The real server sends the 11-digit account and refuses an order without it: HTTP 400 `AW00001: Parameter error`. An order with another number gets the same answer. The captures in `vectors/` predate this and leave it empty. **[verified against simulation, 2026-12-22]**
 - `data.volumeUnitNot1000Mapping` (optional object of stockNo → integer) → per-stock shares-per-lot table used by `getVolumePerUnit` and quantity conversions; default 1000. Values must be JSON integers (string `"100"` → panic). **[observed]**
 - Non-2xx response: if the body is `{"error":{"code":…,"message":…}}` the call fails with `"<code>: <message>"`; otherwise the core panics (aborting the host process). **[observed]**
 
@@ -172,7 +173,7 @@ The HMAC covers the whole JSON body (section 3). **[verified]**
 |---|---|---|---|---|
 | 0 | `FAJ` | const | const | const |
 | 1 | `S` | const | const | const |
-| 2 | `` (empty) | const | const | const |
+| 2 | acct | `data.acct` from login (empty if absent) | same | same |
 | 3 | workDate | `0` | r.workDate | r.workDate |
 | 4 | ordStatus | `0` | r.ordStatus | r.ordStatus |
 | 5 | function | `N` | `D` if celQty == 0 (delete), else `C` | `P` |
@@ -186,11 +187,11 @@ The HMAC covers the whole JSON body (section 3). **[verified]**
 | 13 | price | o.price (`""` for non-limit) | r.odPrice | r.odPrice |
 | 14 | newPrice | `0` | `0` | newPrice (Rust f64 Display: `31.25`, `31.0`→`31`) or r.odPrice when null |
 | 15 | bsFlag | o.bsFlag | r.bsFlag | r.bsFlag |
-| 16 | ordNo | `0` | r.ordNo | r.ordNo |
+| 16 | ordNo | `0` | r.ordNo, or r.preOrdNo when that's empty | same |
 | 17 | time | `yyyyMMddHHmmssSSS` in the **host's local time zone** (TZ=UTC, Asia/Taipei and America/New_York gave three different values) | same | same |
 | 18 | ip | `data.ip` from login (empty if absent) | same | same |
 
-Example: `FAJ_S__0_0_N_1_0_B_2884_1_0_0_30.5_0_R_0_20261221155926176_1.2.3.4`.
+Example (no `acct` in the fake login): `FAJ_S__0_0_N_1_0_B_2884_1_0_0_30.5_0_R_0_20261221155926176_1.2.3.4`.
 
 The binary holds the template fragments `FA`, `J`, `_S__`, `0_0_N_`, `__0_`, `C`, `D`, `P_` (`J` = JavaScript; other builds may use another letter **[inferred]**). The server most likely re-parses P and compares it with its own view of the order, so `time` should be Taiwan time in a port (real users run the SDK in UTC+8).
 
@@ -250,7 +251,11 @@ ACK (`$value` must contain all of): `Kind, WorkDate, RetDate, RetTime, OrdType, 
 
 MAT: `Kind, OrdNo, StkNo, ApCode, BuySell, Trade, MatTime, MatPrice, MatQty, PayPrice, MktSeqNum` (strings) → `{kind, ordNo, stockNo, apCode, buySell, trade, matTime, matPrice, matQty, payPrice, mktSeqNum}`.
 
-`kind` is copied from `Kind`. The real server frame format is **unknown** beyond what the parser accepts (the `$type`/`$value` names suggest a .NET serializer; the field list was recovered with lldb, `harness/ws-fields.py`). Samples: `vectors/ws.jsonl`.
+Null is accepted for three ACK fields only: `ErrMsg` and `BsFlag` become `""`, `ErrCode` stays null. No field may be missing, and no MAT field may be null. **[observed]**
+
+`kind` is copied from `Kind`. The field list was recovered with lldb (`harness/ws-fields.py`). Samples: `vectors/ws.jsonl`.
+
+What the simulation sends **[verified against simulation, 2026-12-22]**: `$type` is `WebSocketManager.Common.Message` and the data's is `System.String`. The greeting has `messageType` 2 and a 36-character id; orders have 0. ACKs also carry `OrgRequestNo` and `RequestNo` (8 digits). A new order is Act `O`, a full cancel Act `C` with CelType 2. For a pre-order `OrdNo` is its pre-order number, `OrgPreOrdNo` and `ErrCode` are empty and `ErrMsg` is null. For an emerging-board order `BsFlag` is null.
 
 ## 8. Market-data token exchange (`@esun/marketdata`)
 

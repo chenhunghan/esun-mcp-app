@@ -18,6 +18,9 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `src/stream.ts`: Durable Object `EsunStream`, which holds E.SUN's order WebSocket only during trading hours while orders are live. A burst of frames triggers an order re-read and the same diff the pollers use (`src/events.ts`).
 - `src/market.ts` and `src/esun/fugle.ts`: market-data tools on Fugle's API, with the token E.SUN grants; `limitBand` for order prices.
 - `scripts/probe.ts` (`npm run probe`): first contact with the real E.SUN using the owner's files; its report is redacted to shapes only.
+- `scripts/survey.ts` (`npm run survey`): the owner runs it against the real simulation system to record how it answers each case; codes and shapes only.
+- `test/emulator/`: E.SUN's server imitated (`npm run emulator` for a local port), used by `test/emulator.test.ts`. `behaviours.ts` lists every claim it makes and whether it was observed, documented or assumed: replace assumptions with observations, and never call one observed without a recorded answer.
+- `test/e2e/`: the bundle wrangler would deploy, run in Cloudflare's local runtime (Miniflare) with E.SUN and Fugle redirected to the emulator, from setup and sign-in to an order, a streamed fill and a removed key. Any other outside request fails it. Part of `npm test`.
 - `src/vault.ts` and `src/vault-do.ts`: Durable Object `EsunVault`: sealed credentials, settings, rate limits, PIN lockout, order budget, tickets, events.
 - `src/orders.ts`: orders are tickets; `execute` runs a confirmed ticket at most once.
 - `src/esun/fake.ts`: made-up account for tests and `ESUN_DEMO=1`.
@@ -26,11 +29,11 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 
 ## Rules that must hold
 
-- No order, change or cancel reaches E.SUN without a person confirming that exact ticket: on the approval page with the PIN, or in chat when the owner chose that. Never confirm on the user's behalf.
+- No order, change or cancel reaches E.SUN without a person confirming that exact ticket: on the approval page with the PIN, or in chat when the owner chose that. Never confirm on the user's behalf. (The owner's own test scripts, such as the probe, don't ask: they refuse anything but a simulation key for orders.)
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.
 - Never log requests, tool arguments, answers, tokens, passwords, keys or account data. Observability is off in `wrangler.jsonc`.
-- Tests and research never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`).
+- Tests and research never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`), except `esun/survey.json`: codes and shapes the real simulation answered, without account data.
 - Real credentials never go into chat, the repo or the logs. The owner runs anything that needs them, such as the local setup page or the probe.
 
 ## Working here

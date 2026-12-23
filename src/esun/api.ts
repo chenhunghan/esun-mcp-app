@@ -20,6 +20,8 @@ export interface LoginResult {
   /** E.SUN's view of the caller's address; it goes into every signed order */
   ip: string;
   nationalID: string;
+  /** The account number as E.SUN writes it; every signed order names it, and is refused without it (AW00001) */
+  acct: string;
   /** Shares per lot for the stocks that don't trade in 1000s */
   units: Record<string, number>;
 }
@@ -65,7 +67,7 @@ export class EsunApi {
     if (d.volumeUnitNot1000Mapping && typeof d.volumeUnitNot1000Mapping === "object") {
       for (const [k, v] of Object.entries(d.volumeUnitNot1000Mapping)) if (Number.isInteger(v) && (v as number) > 0) units[k] = v as number;
     }
-    return { token: d.token, ip: typeof d.ip === "string" ? d.ip : "", nationalID: d.nationalID, units };
+    return { token: d.token, ip: typeof d.ip === "string" ? d.ip : "", nationalID: d.nationalID, acct: typeof d.acct === "string" ? d.acct : "", units };
   }
 
   /** A signed GET; `path` may carry a query string, which isn't signed. */

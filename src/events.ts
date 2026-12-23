@@ -7,6 +7,7 @@
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import * as z from "zod";
 import type { Account } from "./account.js";
+import { demoMode } from "./backend.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import type { OrderResult } from "./esun/types.js";
@@ -47,32 +48,37 @@ export async function refreshOrderEvents(env: Env, account: Account): Promise<vo
   await recordOrderChanges(env, account);
 }
 
-/** Compares today's orders with the last copy and records what changed. */
-export async function recordOrderChanges(env: Env, account: Account): Promise<{ changes: { id: string; event: OrderEvent }[]; orders: OrderResult[] }> {
+/**
+ * Compares today's orders with the last copy and records what changed.
+ * `fresh` asks E.SUN even when the cached answer is seconds old; `stale` says
+ * its rate limit left only an older answer.
+ */
+export async function recordOrderChanges(env: Env, account: Account, fresh = false): Promise<{ changes: { id: string; event: OrderEvent }[]; orders: OrderResult[]; stale: boolean }> {
   const vault = vaultOf(env);
   const sealer = new Sealer(() => encryptionKey(env));
-  const answer = await account.orders();
+  // Read before the orders: if the key is replaced meanwhile, they may be the old account's and aren't recorded
+  const saved = await vault.credentials();
+  const key = saved?.version ?? 0;
+  const environment = demoMode(env) ? "demo" : (saved?.info.environment ?? "demo");
+  const answer = await account.orders(fresh);
   const now = formatOrders(answer.data);
   for (let i = 0; i < COMMIT_TRIES; i++) {
     const snapshot = await vault.orderSnapshot();
-    let before: { day: string; rows: OrderRow[] } | null = null;
+    let before: OrderRow[] = [];
     if (snapshot.sealed) {
       try {
-        before = await sealer.open(`cache:${SNAPSHOT}`, snapshot.sealed);
+        before = (await sealer.open<{ rows: OrderRow[] }>(`cache:${SNAPSHOT}`, snapshot.sealed)).rows;
       } catch {
-        before = null;
+        // Sealed with another server key: nothing to compare with
       }
     }
-    const day = now[0]?.date ?? before?.day ?? "";
-    // A new trading day starts a new list: nothing to compare with
-    const prevRows = before && before.day === day ? before.rows : [];
-    const changes = diffOrders(prevRows, now);
+    const changes = diffOrders(before, now).map((c) => ({ ...c, id: `${environment}:${c.id}` }));
     const events = await Promise.all(changes.map(async ({ id, event }) => ({ eventId: id, name: ORDER_EVENT, sealed: await sealer.seal("event", event), at: answer.asOf })));
-    const copy = await sealer.seal(`cache:${SNAPSHOT}`, { day, rows: mergeOrders(prevRows, now) });
-    if (await vault.commitOrderChanges(snapshot.version, events, copy, SNAPSHOT_TTL_MS)) return { changes, orders: answer.data };
+    const copy = await sealer.seal(`cache:${SNAPSHOT}`, { rows: mergeOrders(before, now) });
+    if (await vault.commitOrderChanges(snapshot.version, events, copy, SNAPSHOT_TTL_MS, key)) return { changes, orders: answer.data, stale: answer.stale };
   }
-  // Other checks kept recording first; whatever this one saw, they or the next check record
-  return { changes: [], orders: answer.data };
+  // Other checks kept recording first, or the key was replaced; whatever this one saw, they or the next check record
+  return { changes: [], orders: answer.data, stale: answer.stale };
 }
 
 /** Recorded events after `afterSeq`, opened. */

@@ -127,7 +127,7 @@ sequenceDiagram
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password.
 - They're deleted in the same call that saves the login, on **Cancel** and **Close settings**, when the login is removed, and by an alarm 15 minutes after the last step taken.
 - The certificate's password is used once and kept nowhere.
-- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account. That answer is about the login saved then: once another is saved, the same button tries that one.
+- Pressing twice does nothing twice. That goes for every button that logs in: its page has a number of its own, and a second click with the same number gets the first one's answer instead of another login, also after a restart, since trying a wrong password twice could lock the account. That answer is only about the login the button was for. A button on a page that was open when another login was saved tries nothing and says that the login has changed.
 
 **Practice or real money** comes from the address in the key file, which is where the orders go, whatever the file's `Environment` says.
 
@@ -416,7 +416,7 @@ sequenceDiagram
 `npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
 - **`verify/pin.tla.ts`:** guesses sent at once stay within 5 per window; the owner's right PINs never lock them out.
 - **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused with "Don't buy", all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
-- **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner. It restates the session object's logic, since the checker can't load the Workers runtime.
+- **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner, not when they asked about an earlier one. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.

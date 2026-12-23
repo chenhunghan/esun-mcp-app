@@ -164,7 +164,8 @@ describe("setup on the owner's own computer", () => {
     const typed = { ...hiddenIn(await c.open("/setup?at=new-password")), password: "wrong too" };
     for (let i = 0; i < 2; i++) expect((await c.send("/setup", typed)).html).toContain("didn&#39;t accept that password");
     expect(logins()).toBe(2);
-    for (let i = 0; i < 2; i++) await c.send("/setup", { action: "test", press: "the-number-of-this-page" });
+    const test = hiddenIn(await c.open("/setup?at=login"));
+    for (let i = 0; i < 2; i++) await c.send("/setup", test);
     expect(logins()).toBe(3);
   });
 

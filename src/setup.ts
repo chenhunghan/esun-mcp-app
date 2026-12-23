@@ -97,6 +97,8 @@ function pinPage(env: Env, search: string, error?: string): Response {
 interface Steps {
   id: string;
   key: KeyFile;
+  /** The file has no account number, so it's asked for with the password */
+  asksAccount: boolean;
   password?: string;
   /** The .p12, base64 */
   certificate?: string;
@@ -111,7 +113,8 @@ async function stepsOf(env: Env, id: string | null): Promise<Steps | "used" | nu
   const key = await open<KeyFile>("key", parts.key!);
   return {
     id: id!,
-    key: { ...key, account: login?.account ?? key.account },
+    key: { ...key, account: key.account || login?.account || "" },
+    asksAccount: !key.account,
     ...(login && { password: login.password }),
     ...(parts.certificate && { certificate: await open<string>("certificate", parts.certificate) }),
   };
@@ -170,7 +173,7 @@ ${ask("Is this real money?", "No, it's a practice key. E.SUN gives you one for r
 }
 
 function passwordPage(env: Env, s: Steps, error?: string, wrong: "account" | "password" = "password"): Response {
-  const account = s.key.account
+  const account = !s.asksAccount
     ? ""
     : field({ name: "account", label: "Account number", autocomplete: "username", wrong: !!error && wrong === "account", attributes: `inputmode="numeric"` });
   return show({
@@ -277,11 +280,11 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
   const s = await stepsOf(env, String(data.get("steps") ?? ""));
   if (!s) return startAgain();
   // A second press on the last step: the first one saved it
-  if (s === "used") return done(env, connect, await logIn(env, String(data.get("steps")), "check"));
+  if (s === "used") return done(env, connect, String(data.get("steps")), await savedVersion(env), "check");
 
   if (action === "password") {
     const password = String(data.get("password") ?? "");
-    const account = s.key.account || readAccount(String(data.get("account") ?? ""));
+    const account = s.asksAccount ? readAccount(String(data.get("account") ?? "")) : s.key.account;
     if (!account) return passwordPage(env, s, "That isn't an account number. Type its digits, and your password again.", "account");
     if (!password) return passwordPage(env, s, "Type your password.");
     return (await keep(env, s.id, "password", { account, password })) ? goTo("certificate") : startAgain();
@@ -319,8 +322,8 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
     lastDay,
     { steps: s.id },
   );
-  if (saved) return done(env, connect, await logIn(env, s.id, "saved"));
-  return (await stepsOf(env, s.id)) === "used" ? done(env, connect, await logIn(env, s.id, "check")) : startAgain();
+  if (saved) return done(env, connect, s.id, saved, "saved");
+  return (await stepsOf(env, s.id)) === "used" ? done(env, connect, s.id, await savedVersion(env), "check") : startAgain();
 }
 
 /** Whether what the server keeps gives away the certificate's password: then the saved files alone could send orders. */
@@ -340,8 +343,9 @@ const pressOf = (data: FormData) => {
 };
 
 /** Names the login a form was made for. What's typed or allowed on it is meant for no other. */
-const versionField = (saved: { version: number } | null) => `<input type="hidden" name="version" value="${saved?.version ?? 0}">`;
+const versionField = (version: number) => `<input type="hidden" name="version" value="${version}">`;
 const versionOf = (data: FormData) => Number(data.get("version") ?? NaN);
+const savedVersion = async (env: Env) => (await vaultOf(env).credentials())?.version ?? 0;
 
 function changedMeanwhile(at: string): Response {
   return show({
@@ -352,19 +356,23 @@ function changedMeanwhile(at: string): Response {
 }
 
 /**
- * Null, or why the login doesn't work. "saved" is for a key saved just now, and
- * "check" for the one there is. A login E.SUN refused is tried once more only
- * with "again", since wrong tries could lock the account.
+ * "saved" is for a login saved just now, and "check" for the one there is. One
+ * that E.SUN refused is tried once more only with "again", since wrong tries
+ * could lock the account.
  */
-async function logIn(env: Env, press: string, how: "saved" | "check" | "again"): Promise<LoginFailure | null> {
+type How = "saved" | "check" | "again";
+
+/** Null, or why the login of this version doesn't work. */
+async function logIn(env: Env, press: string, version: number, how: How): Promise<LoginFailure | null> {
   if (demoMode(env)) return null;
   const session = new SessionClient(env);
-  return (how === "saved" ? session.reconfigure(press) : session.check(press, how === "again")).catch(() => ({ message: "E.SUN couldn't be reached" }));
+  return (how === "saved" ? session.reconfigure(press, version) : session.check(press, version, how === "again")).catch(() => ({ message: "E.SUN couldn't be reached" }));
 }
 
-/** The end of the steps: back to the app that's waiting, or what E.SUN has against the login. */
-async function done(env: Env, connect: Connect, failure: LoginFailure | null): Promise<Response> {
-  if (failure) return failedPage(env, failure);
+/** The end of the steps: logs in, then back to the app that's waiting, or what E.SUN has against the login. */
+async function done(env: Env, connect: Connect, press: string, version: number, how: How): Promise<Response> {
+  const failure = await logIn(env, press, version, how);
+  if (failure) return failedPage(env, failure, version);
   if (connect) return endVisit(env, await connect());
   const [settings, assistants] = await Promise.all([vaultOf(env).settings(), grants(env)]);
   const orders = settings.orders === "on";
@@ -377,8 +385,8 @@ async function done(env: Env, connect: Connect, failure: LoginFailure | null): P
   });
 }
 
-async function failedPage(env: Env, { message, code }: LoginFailure): Promise<Response> {
-  const again = (quiet: string) => form("try", "login", pressField() + end("Try again", quiet));
+async function failedPage(env: Env, { message, code }: LoginFailure, version: number): Promise<Response> {
+  const again = (quiet: string) => form("try", "login", pressField() + versionField(version) + end("Try again", quiet));
   // The login may well be right: only E.SUN can say that it isn't
   if (!code) {
     if (!(await vaultOf(env).credentials())) return goTo("key");
@@ -389,7 +397,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure): Promise<Re
     });
   }
   // E.SUN's codes for a wrong password and an address that isn't on the key's list
-  if (code === "AGA0000") return newPasswordPage(env, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}<button class="quiet">Try the same again</button>`));
+  if (code === "AGA0000") return newPasswordPage(env, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}${versionField(version)}<button class="quiet">Try the same again</button>`));
   if (code === "AGA0002") {
     const [who, address] = env.OWN_COMPUTER ? ["this computer", "its internet address"] : ["your server", "<b>0.0.0.0/0</b>"];
     return show({
@@ -414,7 +422,7 @@ async function newPasswordPage(env: Env, error?: string, more = ""): Promise<Res
     body: `<p>Account ${escapeHtml(maskAccount(saved.info.account))}. Check the password in E.SUN's own app first.</p>${form(
       "new-password",
       "new-password",
-      `${pressField()}${versionField(saved)}<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""))}`,
+      `${pressField()}${versionField(saved.version)}<div class="fields">${whose("E.SUN key")}${field({ name: "password", label: "Password", type: "password", autocomplete: "current-password", wrong: !!error })}</div>${end("Next", link("Not now", ""))}`,
     )}${more}`,
   });
 }
@@ -426,7 +434,7 @@ async function takeNewPassword(request: Request, env: Env, connect: Connect, dat
   if (!password) return newPasswordPage(env, "Type your password.");
   const login = await openCredentials(env, saved.sealed);
   // Saved once on a double press: trying a wrong password twice could lock the account
-  if (login.password === password) return done(env, connect, await logIn(env, pressOf(data), "check"));
+  if (login.password === password) return done(env, connect, pressOf(data), saved.version, "check");
   if (saved.version !== versionOf(data)) return changedMeanwhile("new-password");
   const { lockedKey } = login;
   if (env.OWN_COMPUTER && lockedKey) {
@@ -436,8 +444,8 @@ async function takeNewPassword(request: Request, env: Env, connect: Connect, dat
     if (tried.answer) return newPasswordPage(env, "Not saved: it's also your certificate's password, and this one is kept on this computer. Change one of them at E.SUN.");
   }
   // Changed since it was read: by the other half of a double press, or by another window
-  if (!(await saveCredentials(env, { ...login, password }, saved.info.certExpires, { version: saved.version }))) return takeNewPassword(request, env, connect, data);
-  return done(env, connect, await logIn(env, pressOf(data), "saved"));
+  const version = await saveCredentials(env, { ...login, password }, saved.info.certExpires, { version: saved.version });
+  return version ? done(env, connect, pressOf(data), version, "saved") : takeNewPassword(request, env, connect, data);
 }
 
 // The settings
@@ -457,13 +465,14 @@ ${form("finish", "", `<div class="end"><button class="quiet">Close settings</but
 }
 
 async function loginPage(env: Env): Promise<Response> {
-  const info = (await vaultOf(env).credentials())?.info;
-  if (!info) return goTo("key");
+  const saved = await vaultOf(env).credentials();
+  if (!saved) return goTo("key");
+  const { info, version } = saved;
   return show({
     title: "Your E.SUN login",
     above: moneyNote(info.environment),
     body: `<p>Account ${escapeHtml(maskAccount(info.account))}.${info.certExpires ? ` The certificate ends on ${escapeHtml(info.certExpires)}.` : ""}</p>
-<div class="fields">${form("test", "login", pressField() + pick("See if it works", undefined, { name: "now", value: "yes" }))}
+<div class="fields">${form("test", "login", pressField() + versionField(version) + pick("See if it works", undefined, { name: "now", value: "yes" }))}
 ${pick("Type a new password", undefined, { href: "/setup?at=new-password" })}
 ${pick("Use other files", undefined, { href: "/setup?at=key" })}
 ${pick("Remove it", undefined, { href: "/setup?at=remove" })}</div>
@@ -471,9 +480,9 @@ ${pick("Remove it", undefined, { href: "/setup?at=remove" })}</div>
   });
 }
 
-async function test(env: Env, press: string): Promise<Response> {
-  const failure = await logIn(env, press, "again");
-  if (failure) return failedPage(env, failure);
+async function test(env: Env, press: string, version: number): Promise<Response> {
+  const failure = await logIn(env, press, version, "again");
+  if (failure) return failedPage(env, failure, version);
   return show({ title: "It works", above: TICK, body: `<p>E.SUN answered.</p><div class="end"><a class="go" href="/setup">Back to settings</a></div>` });
 }
 
@@ -521,13 +530,14 @@ ${pick("Turn orders off", undefined, { href: "/setup?at=off" })}</div>
   });
 }
 
-async function limitPage(env: Env, limit: Limit, other = false, error?: string): Promise<Response> {
-  const [s, saved] = await Promise.all([vaultOf(env).settings(), vaultOf(env).credentials()]);
+/** After an `error`, `version` is still the login the form was first shown for. */
+async function limitPage(env: Env, limit: Limit, other = false, error?: string, version?: number): Promise<Response> {
+  const [s, saved] = await Promise.all([vaultOf(env).settings(), savedVersion(env)]);
   const { title, unit, offered, shown } = LIMITS[limit];
   const turnsOn = limit === "day" && s.orders === "off";
   const about = turnsOn ? `<p>Your assistants can then prepare orders. ${youApprove(env, s)}</p>` : "";
   // Only a page that says so turns orders on
-  const hidden = versionField(saved) + (turnsOn ? `<input type="hidden" name="orders" value="on">` : "");
+  const hidden = versionField(version ?? saved) + (turnsOn ? `<input type="hidden" name="orders" value="on">` : "");
   if (other || error) {
     return show({
       title,
@@ -556,10 +566,10 @@ async function takeLimit(env: Env, limit: Limit, data: FormData): Promise<Respon
   const { setting, shown } = LIMITS[limit];
   const bounds = LIMIT_BOUNDS[setting];
   const amount = readAmount(String(data.get("amount") ?? ""), bounds);
-  if (amount === null) return limitPage(env, limit, true, `Type a whole number from ${bounds.min} to ${bounds.max.toLocaleString("en-US")}.`);
+  if (amount === null) return limitPage(env, limit, true, `Type a whole number from ${bounds.min} to ${bounds.max.toLocaleString("en-US")}.`, versionOf(data));
   const vault = vaultOf(env);
   const s = await vault.settings();
-  if (limit === "order" && amount > s.dailyLimitTwd) return limitPage(env, limit, true, `That's more than your ${shown(s.dailyLimitTwd)} for one day. Type less, or raise that first.`);
+  if (limit === "order" && amount > s.dailyLimitTwd) return limitPage(env, limit, true, `That's more than your ${shown(s.dailyLimitTwd)} for one day. Type less, or raise that first.`, versionOf(data));
   const turnsOn = limit === "day" && data.get("orders") === "on";
   const saved = await vault.saveSettings({ [setting]: amount, ...(turnsOn && { orders: "on" }) }, versionOf(data));
   if (!saved) return changedMeanwhile("orders");
@@ -572,13 +582,13 @@ async function takeLimit(env: Env, limit: Limit, data: FormData): Promise<Respon
 }
 
 async function confirmPage(env: Env): Promise<Response> {
-  const saved = await vaultOf(env).credentials();
+  const version = await savedVersion(env);
   return show({
     title: "How do you approve orders?",
     body: `${form(
       "confirm",
       "confirm",
-      `${versionField(saved)}<div class="fields">${pick("With my PIN", "On a page, the safest way", { name: "confirm", value: "page" })}${pick("In the chat", "If your assistant can ask. One that works on its own could say yes for you.", { name: "confirm", value: "chat" })}</div>`,
+      `${versionField(version)}<div class="fields">${pick("With my PIN", "On a page, the safest way", { name: "confirm", value: "page" })}${pick("In the chat", "If your assistant can ask. One that works on its own could say yes for you.", { name: "confirm", value: "chat" })}</div>`,
     )}<div class="end">${link("Back", "orders")}</div>`,
   });
 }
@@ -724,9 +734,11 @@ export async function handleSetup(request: Request, env: Env, deployed?: Deploye
     case "new-password":
       return takeNewPassword(request, env, connect, data);
     case "try":
-      return done(env, connect, await logIn(env, pressOf(data), "again"));
-    case "test":
-      return test(env, pressOf(data));
+    case "test": {
+      const version = versionOf(data);
+      if (version !== (await savedVersion(env))) return changedMeanwhile("login");
+      return action === "try" ? done(env, connect, pressOf(data), version, "again") : test(env, pressOf(data), version);
+    }
     case "remove":
       return remove(env);
     case "confirm": {

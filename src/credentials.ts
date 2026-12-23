@@ -104,8 +104,8 @@ function sealer(env: Env): Sealer {
 /** What a login was made from: the setup steps, which are used up with it, or the version it changes. */
 export type MadeFrom = { steps: string } | { version: number };
 
-/** False when what it was made from is gone already, and nothing is saved. */
-export async function saveCredentials(env: Env, c: Credentials, certExpires?: string, from?: MadeFrom): Promise<boolean> {
+/** The new login's version. Null when what it was made from is gone already, and nothing is saved. */
+export async function saveCredentials(env: Env, c: Credentials, certExpires?: string, from?: MadeFrom): Promise<number | null> {
   const sealed = await sealer(env).seal("credentials", c);
   const info: Omit<CredentialInfo, "savedAt"> = {
     account: c.account,
@@ -114,12 +114,8 @@ export async function saveCredentials(env: Env, c: Credentials, certExpires?: st
     ...(certExpires ? { certExpires } : {}),
   };
   const vault = vaultOf(env);
-  if (!from) {
-    await vault.saveCredentials(sealed, info);
-    return true;
-  }
-  const version = "steps" in from ? await vault.finishSetup(from.steps, sealed, info) : await vault.replaceCredentials(from.version, sealed, info);
-  return version !== null;
+  if (!from) return vault.saveCredentials(sealed, info);
+  return "steps" in from ? vault.finishSetup(from.steps, sealed, info) : vault.replaceCredentials(from.version, sealed, info);
 }
 
 export function openCredentials(env: Env, sealed: string): Promise<Credentials> {

@@ -290,6 +290,20 @@ describe("the E.SUN login, a step at a time", () => {
     expect((await server.owner.credentials())!.info).toMatchObject({ account: ACCOUNT, environment: "production" });
   });
 
+  it("takes another account number typed on the page before", async () => {
+    const server = testServer();
+    const p = await signedIn(server);
+    await p.press("Next", { ini: ini({ account: "<your account>" }) });
+    await p.press("Next", { account: "11110000001", password: "for account 1111" });
+    expect((await p.open("/setup?at=password")).text).toContain("Account number");
+    await p.press("Next", { account: "22220000002", password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    const { info, sealed } = (await server.owner.credentials())!;
+    expect(info.account).toBe("22220000002");
+    expect(await openCredentials(server.env, sealed)).toMatchObject({ account: "22220000002", password: PASSWORD });
+  });
+
   it("does nothing twice on a double press, and survives the back button", async () => {
     const { env, esun, owner } = testServer();
     const p = await signedIn({ env, esun, owner });
@@ -623,6 +637,8 @@ describe("settings", () => {
     const p = await signedIn(server);
     await p.open("/setup?at=orders");
     const forPractice = p.copy();
+    const mistyped = await p.copy().open("/setup?at=day&other");
+    const tooMuch = await p.copy().open("/setup?at=order&other");
     await owner.saveSettings({ orders: "on" });
     await p.open("/setup?at=day");
     const whileOn = p.copy();
@@ -638,6 +654,12 @@ describe("settings", () => {
     expect(await forPractice.see("Orders", "2 The login has changed")).toContain("Another window did that, so nothing was saved here.");
     await inTheChat.press("In the chat");
     expect(inTheChat.text).toContain("login has changed");
+    // Not after correcting the amount either
+    await mistyped.press("Save", { amount: "lots" });
+    expect(mistyped.text).toContain("Type a whole number");
+    await tooMuch.press("Save", { amount: "9,000,000" });
+    expect(tooMuch.text).toContain("That's more than your");
+    for (const page of [mistyped, tooMuch]) expect((await page.press("Save", { amount: "20,000" })).text).toContain("login has changed");
     expect(await owner.settings()).toEqual(DEFAULT_SETTINGS);
     await forPractice.follow("Go on");
     await forPractice.press("20,000 TWD");
@@ -715,13 +737,16 @@ describe("settings", () => {
     await p.go(another);
     expect(p.text).toContain("didn't accept that password");
     expect(esun.logins).toBe(1);
-    await p.go(test.clone() as Request);
-    expect(p.text).toContain("didn't accept that password");
-
+    const again = p.form("Try the same again");
+    // A page that was open before says so, and tries nothing
+    await p.go(test);
+    expect(p.text).toContain("Your E.SUN login has changed");
     await p.open("/setup?at=remove");
     await p.press("Remove");
-    esun.refuse = { message: "No E.SUN key is set up yet" };
-    await p.go(test);
+    await p.go(again);
+    expect(p.text).toContain("Your E.SUN login has changed");
+    expect(esun.logins).toBe(1);
+    await p.follow("Go on");
     expect(p.text).toContain("Choose your key file");
   });
 

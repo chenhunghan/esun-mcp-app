@@ -4,7 +4,8 @@
 // own step; storage answers in order, so reading it is part of the step it's
 // in. Two reads hold the same token when E.SUN stops taking it, and the owner
 // saves a new key, which logs in with it. E.SUN may refuse any login: that key's
-// isn't tried again, except once by the owner.
+// isn't tried again, except once by the owner, who asks about the key they saw:
+// another may be saved and refused before the question arrives.
 
 type Reader = "a" | "b";
 type Session = { token: number; version: number };
@@ -35,6 +36,8 @@ let refusedVersion = 0;
 let lastAnswer: ("none" | "ok" | "refused")[] = ["none", "ok", "none"];
 let triedUnasked = false;
 let askedAgain = false;
+// The key version the owner's question is about while it's on its way, 0 for none
+let asking = 0;
 
 const credentials = () => {
   if (loadedVersion !== savedVersion) {
@@ -58,10 +61,10 @@ const drop = () => {
 const joinable = (version: number) => inFlight.some((l) => l.id === loggingIn && l.version === version);
 
 // The login to wait for, or null when E.SUN refused this key's
-const startLogin = (version: number, again = false) => {
+const startLogin = (version: number, again = 0) => {
   if (joinable(version)) return loggingIn;
-  if (refusedVersion === version && !again) return null;
-  if (lastAnswer[version] === "refused" && !again) triedUnasked = true;
+  if (refusedVersion === version && again !== version) return null;
+  if (lastAnswer[version] === "refused" && again !== version) triedUnasked = true;
   lastLogin += 1;
   inFlight = [...inFlight, { id: lastLogin, version }];
   loggingIn = lastLogin;
@@ -153,10 +156,16 @@ export const loginRefused = (i: 0 | 1 | 2) => {
   if (reconfigure.phase === "waiting" && reconfigure.login === done.id) reconfigure = { ...reconfigure, phase: "refused" };
 };
 
-export const ownerTriesAgain = () => {
+export const ownerAsksAgain = () => {
   if (askedAgain || refusedVersion === 0) return;
   askedAgain = true;
-  startLogin(credentials(), true);
+  asking = refusedVersion;
+};
+
+export const ownerTriesAgain = () => {
+  if (asking === 0) return;
+  startLogin(credentials(), asking);
+  asking = 0;
 };
 
 export const ownerSavesNewKey = () => {

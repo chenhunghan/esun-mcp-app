@@ -194,8 +194,8 @@ export class EsunSession extends DurableObject<Env> {
     return loaded;
   }
 
-  /** `again` only when the owner asks for it: also when E.SUN refused this login before. */
-  private async login(fresh = false, again = false): Promise<Live> {
+  /** `again`: the version the owner asks to try once more, also when E.SUN refused it before. */
+  private async login(fresh = false, again?: number): Promise<Live> {
     const loaded = await this.credentials();
     if (!fresh) {
       const s = await this.current(loaded.version);
@@ -204,11 +204,11 @@ export class EsunSession extends DurableObject<Env> {
     return { loaded, session: await this.newSession(loaded, again) };
   }
 
-  private async newSession({ version, creds, api }: Loaded, again: boolean): Promise<Session> {
+  private async newSession({ version, creds, api }: Loaded, again: number | undefined): Promise<Session> {
     const refused = await this.ctx.storage.get<Refused>(REFUSED);
     // A login with an older key can't stand in for this one: it would test or use the wrong key
     if (this.loggingIn?.version === version) return this.loggingIn.done;
-    if (refused?.version === version && !again) throw new LoginRefused({ message: refused.message, code: refused.code });
+    if (refused?.version === version && again !== version) throw new LoginRefused({ message: refused.message, code: refused.code });
     const done: Promise<Session> = (async () => {
       const vault = vaultOf(this.env);
       for (const { bucket, limit, windowMs } of LOGIN_LIMITS) {
@@ -352,18 +352,18 @@ export class EsunSession extends DurableObject<Env> {
     }
   }
 
-  /** Logs in with the key saved just now: null, or why it failed. `press` names the button's page, see `once`. */
-  reconfigure(press: string): Promise<LoginFailure | null> {
-    return this.once(press, async () => {
+  /** Logs in with the key saved just now: null, or why it failed. `press` names the button's page and `version` the key, see `once`. */
+  reconfigure(press: string, version: number): Promise<LoginFailure | null> {
+    return this.once(press, version, async () => {
       await this.drop();
       await this.login(true);
     });
   }
 
   /** Whether the login works: null, or why not. Logs in only when it isn't yet, and tries one that E.SUN refused only with `again`. */
-  check(press: string, again = false): Promise<LoginFailure | null> {
-    return this.once(press, async () => {
-      if (again && (await this.ctx.storage.get(REFUSED))) await this.login(true, true);
+  check(press: string, version: number, again = false): Promise<LoginFailure | null> {
+    return this.once(press, version, async () => {
+      if (again && (await this.ctx.storage.get(REFUSED))) await this.login(true, version);
       await this.run("marketStatus", []);
     });
   }
@@ -371,11 +371,11 @@ export class EsunSession extends DurableObject<Env> {
   /**
    * A second click on the same button gets the first one's answer, also when
    * it comes after others or after a restart: trying a wrong password twice
-   * could lock the account. That answer is about one saved login: once another
-   * is saved, the same page asks about that one.
+   * could lock the account. That answer is only about the login the button was
+   * for: another password typed on the same page is another login.
    */
-  private async once(page: string, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
-    const press = `${page}:${(await vaultOf(this.env).credentials())?.version ?? 0}`;
+  private once(page: string, version: number, logIn: () => Promise<unknown>): Promise<LoginFailure | null> {
+    const press = `${page}:${version}`;
     let answer = this.pressing.get(press);
     if (!answer) {
       answer = this.firstTime(press, logIn).finally(() => this.pressing.delete(press));
@@ -505,11 +505,11 @@ export class SessionClient implements EsunClient {
     throw new EsunError(r.error, r.code, r.maybeSent ?? false);
   }
 
-  reconfigure(press: string): Promise<LoginFailure | null> {
-    return this.stub().reconfigure(press);
+  reconfigure(press: string, version: number): Promise<LoginFailure | null> {
+    return this.stub().reconfigure(press, version);
   }
-  check(press: string, again: boolean): Promise<LoginFailure | null> {
-    return this.stub().check(press, again);
+  check(press: string, version: number, again: boolean): Promise<LoginFailure | null> {
+    return this.stub().check(press, version, again);
   }
   forget(): Promise<void> {
     return this.stub().forget();

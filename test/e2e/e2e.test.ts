@@ -39,7 +39,7 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
     const saved = await owner.saveKey(FAKE_ACCOUNT);
     expect(saved.html).toContain("Done. Now connect your assistant.");
     expect(worker.count("/User/Login")).toBe(1);
-    expect((await owner.submit("/setup", { action: "test" })).html).toContain("It works");
+    expect((await owner.answer("/setup?at=login", {})).html).toContain("It works");
   });
 
   it("lets an app in only through the PIN", async () => {

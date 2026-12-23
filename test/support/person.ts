@@ -1,5 +1,5 @@
 import worker from "../../src/index.js";
-import { type Env, vaultOf } from "../../src/env.js";
+import type { Env } from "../../src/env.js";
 import { FakeEsun } from "../../src/esun/fake.js";
 import type { CallResult, LoginFailure } from "../../src/session.js";
 import { ORIGIN, testEnv } from "./env.js";
@@ -49,8 +49,8 @@ export function testServer(extra: Partial<Env> = {}, now: () => number = () => D
   const esun = { client: new FakeEsun(), refuse: null as LoginFailure | null, logins: 0, forgotten: 0 };
   // The real one remembers each login's presses too
   const presses = new Map<string, LoginFailure | null>();
-  const once = async (press: string, logIn: () => LoginFailure | null) => {
-    const id = `${press}:${(await vaultOf(env).credentials())?.version}`;
+  const once = async (press: string, version: number, logIn: () => LoginFailure | null) => {
+    const id = `${press}:${version}`;
     if (!presses.has(id)) presses.set(id, logIn());
     return presses.get(id)!;
   };
@@ -63,8 +63,8 @@ export function testServer(extra: Partial<Env> = {}, now: () => number = () => D
     return esun.refuse;
   };
   const session = {
-    reconfigure: (press: string) => once(press, login),
-    check: (press: string, again: boolean) => once(press, () => (refused && !again ? refused : (refused ?? esun.refuse) && login())),
+    reconfigure: (press: string, version: number) => once(press, version, login),
+    check: (press: string, version: number, again: boolean) => once(press, version, () => (refused && !again ? refused : (refused ?? esun.refuse) && login())),
     forget: async () => void esun.forgotten++,
     marketDataToken: async (): Promise<CallResult> => ({ ok: false, error: "none here" }),
     call: async (method: string, args: unknown[]): Promise<CallResult> => {

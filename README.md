@@ -4,7 +4,7 @@ A remote MCP server for your E.SUN Securities (玉山證券) account, for Claude
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
-> Work in progress. This repository is private while the protocol notes in `research/` are in it.
+> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet.
 
 ## How it works
 
@@ -26,7 +26,9 @@ Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.m
 
 You need a Cloudflare account (the free plan should do; see below) and an E.SUN API key.
 
-1. Deploy to Cloudflare from this repository. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/esun-mcp-app)
+
+1. Click **Deploy to Cloudflare**, and connect GitHub when asked: Cloudflare copies this repository into your account. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
 2. Open your Worker's address and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
 3. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
 
@@ -48,3 +50,7 @@ cp .dev.vars.example .dev.vars   # set OWNER_PIN
 npm run dev                      # ESUN_DEMO=1 in .dev.vars serves made-up data
 npm run check && npm run lint && npm test
 ```
+
+## License
+
+[MIT](LICENSE). Parts of the E.SUN client follow E.SUN's official SDK, also MIT: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

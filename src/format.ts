@@ -27,14 +27,23 @@ export function asOf<T>(a: Answer<T>): { asOf: string; fromCache: boolean } {
   return { asOf: new Date(a.asOf).toISOString(), fromCache: a.stale };
 }
 
+/**
+ * Shares held now. E.SUN gives yesterday's balance (昨餘額) and today's trades
+ * apart; unverified: that they add up this way, as no doc gives the sum.
+ */
+function shareCounts(h: Holding) {
+  const [sharesYesterday, boughtToday, soldToday, adjustment] = [num(h.qtyL), num(h.qtyBm), num(h.qtySm), num(h.qtyC)];
+  // Selling opens a short position, so the same sum could be wrong for one
+  const long = h.trade === TRADES.cash || h.trade === TRADES.margin;
+  return { shares: long ? sharesYesterday + boughtToday - soldToday + adjustment : null, sharesYesterday, boughtToday, soldToday, adjustment };
+}
+
 export function holdings(rows: Holding[]) {
   return rows.map((h) => ({
     symbol: h.stkNo,
     name: h.stkNa,
     trade: TRADE_NAME[h.trade] ?? h.trade,
-    // unverified: qtyL (庫存) taken as shares, as in Fugle's documented examples;
-    // the SDK passes it through unconverted. (apCode is always empty here.)
-    shares: num(h.qtyL),
+    ...shareCounts(h),
     averagePrice: num(h.priceAvg),
     breakEvenPrice: num(h.priceEvn),
     price: num(h.priceNow),

@@ -25,7 +25,6 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `src/orders.ts`: orders are tickets; `execute` runs a confirmed ticket at most once.
 - `src/esun/fake.ts`: made-up account for tests and `ESUN_DEMO=1`.
 - `verify/`: TLA-ts models of the flows where requests race, run against the real `Vault` and order diff (`src/order-diff.ts`). Models in `verify/open/` record known flaws and must keep failing until they're fixed.
-- `research/`: protocol notes (`protocol.md`) and the capture harness from reverse-engineering the SDK (MIT-licensed core, fake credentials only). Keep the repo private while it's here.
 
 ## Rules that must hold
 
@@ -33,7 +32,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - Writes are never retried, except after a 401 (the token was refused before the order was looked at). A lost answer is "unconfirmed" (`maybeSent`): the budget stays booked and the user is told to check today's orders.
 - Limit orders only. Orders are off until the owner turns them on. Daily, per-order and hourly limits.
 - Never log requests, tool arguments, answers, tokens, passwords, keys or account data. Observability is off in `wrangler.jsonc`.
-- Tests and research never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`), except `esun/survey.json`: codes and shapes the real simulation answered, without account data.
+- Tests never contact real E.SUN or Fugle hosts. Fixtures are fake (`test/fixtures/`), except `esun/survey.json`: codes and shapes the real simulation answered, without account data.
 - Real credentials never go into chat, the repo or the logs. The owner runs anything that needs them, such as the local setup page or the probe.
 
 ## Working here
@@ -41,6 +40,6 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 - `npm run check` (tsc 7), `npm run lint` (oxlint), `npm test` (vitest 5), `npm run verify` (TLA-ts models, about a minute; a model imports `src` modules with no Workers imports). Deploy dry run: `npx wrangler deploy --dry-run --outdir <tmp>`.
 - Local: `.dev.vars` with `OWNER_PIN=…` (and optionally `ESUN_DEMO=1`), then `npm run dev` and http://localhost:8787/setup.
 - Dependencies are pinned exactly and kept at the latest versions. Design on the newest MCP SDK features rather than copying the sibling projects (~/wilma-mcp-app, ~/garmin-mcp-app), though their updater and Deploy-button plumbing was reused.
-- Delegate with Claude Code's native Agent tool, not the lns-factory. Give agents disjoint file lists when they work in parallel.
+- Delegate with Claude Code's native Agent tool. Give agents disjoint file lists when they work in parallel.
 - Comments: only a non-obvious why. No section banners, no restating names, no references to other files or to plans (a comment-review hook enforces this).
 - Commit on a branch; push only when asked.

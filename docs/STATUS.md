@@ -1,10 +1,10 @@
 # Status (2026-12-23)
 
-On the branches `fix/order-account-field`, `feat/esun-emulator` (which contains it) and `fix/tla-ts-key-change-and-stream` (which contains both), not merged. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
+Everything is on `main`. Type check, lint, the tests and the TLA-ts models (`npm run verify`) pass. The probe has run against E.SUN's real simulation system: login, every read, market data and the order stream's connection work.
 
-## Waiting on
+## Contact with E.SUN so far
 
-E.SUN approved API access on 2026-12-22, and accepted the simulation order (placed with E.SUN's own Node SDK) the same day, so a production key can be created. The key site refuses logins over a VPN: turn the VPN off.
+E.SUN issues a production key only after it has accepted a simulated order. The key site refuses logins over a VPN: turn the VPN off.
 
 Our own client's orders and cancels work: the survey placed 27 simulated orders signed by our code on 2026-12-22, and E.SUN accepted them. An earlier one was refused with `AW00001: Parameter error`, because the login answer carries the account number (`acct`), which every signed order must name, and the SDK captures we built from didn't have it.
 
@@ -32,8 +32,6 @@ What's still a guess is marked `assumed` in `behaviours.ts`. The surveys left th
 - **Price changes and partial cancels in trading hours:** the order meant for them filled first, so E.SUN refused every one (`AG00005`). Another run in trading hours may leave it standing.
 - **Whether an order's `ordDate` stays the same overnight:** the reports didn't keep dates. The survey now records whether `orddate` and `workdate` are earlier, today or later, so an evening run with `--keep-one` and one the next day in trading hours will show it.
 - **Whether order numbers start over:** order events are told apart by date and number, and the reports keep only a number's pattern.
-
-The scheduled run is done (2026-12-23 06:00, no errors). The owner can now remove the passwords (`security delete-generic-password -s esun-survey-login`, and `-s esun-survey-cert`) and the schedule (`launchctl bootout gui/$(id -u)/local.esun-survey`, then delete the plist). The plist names only month and day, so it would run again next year.
 
 Never tested on purpose, since they could lock or suspend the account: wrong passwords, other accounts' numbers at login, and going over the rate limits. Whether production behaves the same isn't known either.
 
@@ -77,7 +75,6 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - **Production key:** only after the simulation order; then the probe with `--production-reads-only`.
 - **Releasing:** release PR [#1](https://github.com/chenhunghan/esun-mcp-app/pull/1) (0.1.0) is open. Merge it only when a deployable version is wanted: deployed copies update from its tags.
 - **Updater scripts in TypeScript?** `scripts/update-*.mjs` and `merge-wrangler.mjs` are still JavaScript (copied plumbing). Not decided whether to convert them.
-- **Making the repo public:** remove `research/` first. Tests already use `test/fixtures/` only.
 
 ## Done
 
@@ -102,10 +99,11 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 ## Known gaps
 
-- **Holdings may show 0 shares:** `esun_holdings` takes `shares` from `qtyL`. In the simulation `qtyL` stayed at a single digit while 1000 shares or more were bought the same day (`qtyBm`, `costQty`), so today's purchases are missing from it. Whether production does the same, and which field to use, isn't decided.
+- **Holdings' share count isn't confirmed:** `esun_holdings` adds today's filled buys and sells and the adjustments to yesterday's balance (`qtyL + qtyBm - qtySm + qtyC`), from [Fugle's field definitions](https://developer.fugle.tw/docs/trading/reference/nodejs/). No doc gives that sum, and the simulation doesn't carry shares over to the next day, so compare it with E.SUN's app on a day with trades. Short positions get no total. Whether the market value and profit count today's trades isn't known either.
 - **A fill's order number doesn't match the order's:** `esun_fills` passes on E.SUN's 14-character `orderNo`, while an order's number has 5 characters.
 - **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
-- **Docs:** the README's Deploy button link and a developer guide are still to write.
+- **Deploy button:** never tried yet.
+- **Docs:** a developer guide is still to write.
 - **Not needed for now:** an in-chat order ticket (MCP Apps).

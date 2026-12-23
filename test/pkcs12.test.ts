@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { decodePkcs12, Pkcs12Error } from "../src/esun/pkcs12.js";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/pkcs12/", import.meta.url).href);
-const RESEARCH = fileURLToPath(new URL("./fixtures/esun/cert1/", import.meta.url).href);
+const CERT1 = fileURLToPath(new URL("./fixtures/esun/cert1/", import.meta.url).href);
 const PASSWORD = "certpass";
 
 const fixture = (name: string, dir = FIXTURES) => new Uint8Array(readFileSync(join(dir, name)));
@@ -236,10 +236,10 @@ describe("decodePkcs12", () => {
     expect(new Date(alt.notAfter).getUTCFullYear()).toBeGreaterThan(2050);
   });
 
-  it.each(["legacy.p12", "modern.p12"])("decodes the research vector %s", async (file) => {
-    const got = await decodePkcs12(fixture(file, RESEARCH), PASSWORD);
-    expect(hex(got.pkcs8)).toBe(hex(pemBody(readFileSync(join(RESEARCH, "key.pem"), "utf8"))));
-    expect(hex(got.certificate)).toBe(hex(pemBody(readFileSync(join(RESEARCH, "cert.pem"), "utf8"))));
+  it.each(["legacy.p12", "modern.p12"])("decodes the captured %s", async (file) => {
+    const got = await decodePkcs12(fixture(file, CERT1), PASSWORD);
+    expect(hex(got.pkcs8)).toBe(hex(pemBody(readFileSync(join(CERT1, "key.pem"), "utf8"))));
+    expect(hex(got.certificate)).toBe(hex(pemBody(readFileSync(join(CERT1, "cert.pem"), "utf8"))));
     // openssl x509 -noout -subject -serial -dates
     expect(got).toMatchObject({
       subjectCN: "A123456789",

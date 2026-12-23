@@ -96,7 +96,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
 
   server.registerTool(
     "esun_holdings",
-    { title: "Holdings", description: "Stocks held in the E.SUN account, with average cost, price, market value and unrealized profit or loss.", annotations: READ },
+    { title: "Holdings", description: "Stocks held in the E.SUN account, with average cost, price, market value and unrealized profit or loss. `shares` is what's held now: yesterday's balance plus today's filled buys, less today's filled sells, plus shares transferred in or out (`adjustment`). It's null for a short position, where only those parts are given. Shares in a sell order that hasn't filled still count.", annotations: READ },
     () =>
       guarded(origin, async () => {
         const a = await account.inventories();

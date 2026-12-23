@@ -337,4 +337,4 @@ Everything above is tested against an emulator of E.SUN's simulation server (`te
 - how orders behave in trading hours: price changes, partial cancels and fills;
 - where production differs from the simulation. The simulation doesn't check the IP inside signed orders, for example.
 
-The wire protocol itself is in `research/protocol.md`.
+The wire protocol itself is in `src/esun/api.ts` (requests) and `src/esun/sign.ts` (signatures).

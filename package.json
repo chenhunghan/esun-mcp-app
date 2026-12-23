@@ -1,6 +1,6 @@
 {
   "name": "esun-mcp-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "mcpName": "io.github.chenhunghan/esun-mcp-app",
   "description": "MCP server for E.SUN Securities (玉山證券): ask Claude, ChatGPT or another AI assistant about your holdings, quotes and orders, and prepare Taiwan stock limit orders that you approve. Runs on your own computer or in your own Cloudflare account. Unofficial, not affiliated with E.SUN Securities.",
   "keywords": [

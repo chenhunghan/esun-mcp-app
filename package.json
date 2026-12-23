@@ -1,10 +1,20 @@
 {
   "name": "esun-mcp-app",
   "version": "0.0.0",
-  "private": true,
-  "description": "Self-hosted remote MCP server for E.SUN Securities (玉山證券) trading and market data, on Cloudflare Workers. Unofficial, not affiliated with E.SUN Securities.",
+  "description": "E.SUN Securities (玉山證券) trading and market data as an MCP server. Runs on your own computer or in your own Cloudflare account. Unofficial, not affiliated with E.SUN Securities.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenhunghan/esun-mcp-app.git"
+  },
   "type": "module",
+  "bin": {
+    "esun-mcp-app": "dist/local/index.js"
+  },
+  "files": [
+    "dist/local",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy --var \"UPDATES_OFF:$(node scripts/update-bootstrap.mjs --var)\"",
@@ -13,6 +23,8 @@
     "fmt": "oxfmt --write src test container",
     "test": "vitest run",
     "build:check": "wrangler deploy --dry-run --outdir dist",
+    "build:local": "node scripts/build-local.mjs",
+    "prepack": "npm run build:local",
     "probe": "node --import ./scripts/ts-loader.mjs scripts/probe.ts",
     "survey": "node --import ./scripts/ts-loader.mjs scripts/survey.ts",
     "emulator": "node --import ./scripts/ts-loader.mjs test/emulator/serve.ts",
@@ -21,16 +33,14 @@
   "engines": {
     "node": ">=24"
   },
-  "dependencies": {
-    "@cloudflare/workers-oauth-provider": "1.5.0",
-    "@modelcontextprotocol/ext-apps": "2.2.0",
-    "@modelcontextprotocol/server": "2.6.0",
-    "zod": "4.6.7"
-  },
   "devDependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0",
     "@cloudflare/workers-types": "5.20261217.1",
     "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
     "miniflare": "5.20261217.0",
     "oxfmt": "0.83.0",
@@ -38,7 +48,9 @@
     "tla": "0.0.24",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
-    "wrangler": "4.176.1"
+    "wrangler": "4.176.1",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
   },
   "allowScripts": {
     "workerd@1.20261217.1": true

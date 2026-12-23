@@ -2,7 +2,8 @@
  * The owner's PIN (OWNER_PIN), checked on every page that needs the owner:
  * connecting an app, setup, approving an order. Wrong guesses lock one
  * address out after 5 in 15 minutes and everyone after 20 a day; setting a
- * new OWNER_PIN lifts the lockout.
+ * new OWNER_PIN lifts the lockout. Where a certificate's password is asked
+ * instead (./approval.ts), its wrong tries have the same limits.
  */
 import { constantTimeEqual, ipNetwork } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
@@ -25,22 +26,33 @@ export function pinConfigured(env: Env): boolean {
 
 export type PinCheck = { ok: true } | { ok: false; message: string };
 
+/**
+ * Runs `check` if there's a try left. The try counts before it's checked, so
+ * many at once gain nothing, and is taken back when it was right (not null).
+ */
+export async function limitedTry<T>(env: Env, request: Request, what: "pin" | "certificate", check: () => Promise<T | null>): Promise<{ answer: T | null } | { lockedForMinutes: number }> {
+  const vault = vaultOf(env);
+  const client = `${await clientKey(request)}${what === "pin" ? "" : `:${what}`}`;
+  // Names the current PIN without revealing it, so a new PIN clears old lockouts
+  const tag = (await sha256Hex(`esun-mcp-app:pin-tag:${await encryptionKey(env)}:${env.OWNER_PIN}`)).slice(0, 32);
+  const attempt = await vault.pinAttempt(client, tag);
+  if (!attempt.ok) return { lockedForMinutes: Math.ceil(attempt.retryAfterMs / 60_000) };
+  const answer = await check();
+  if (answer !== null) await vault.pinCorrect(client, attempt.at);
+  return { answer };
+}
+
 export async function checkPin(env: Env, request: Request, input: string): Promise<PinCheck> {
   const pin = env.OWNER_PIN ?? "";
   if (pin.length < PIN_MIN_LENGTH) {
     return { ok: false, message: `This server has no PIN yet. Set OWNER_PIN (at least ${PIN_MIN_LENGTH} characters) in Cloudflare and deploy again.` };
   }
-  const vault = vaultOf(env);
-  const client = await clientKey(request);
-  // Names the current PIN without revealing it, so a new PIN clears old lockouts
-  const tag = (await sha256Hex(`esun-mcp-app:pin-tag:${await encryptionKey(env)}:${pin}`)).slice(0, 32);
-  const attempt = await vault.pinAttempt(client, tag);
-  if (!attempt.ok) {
-    return { ok: false, message: `Too many wrong PINs. Try again in ${Math.ceil(attempt.retryAfterMs / 60_000)} minutes, or set a new OWNER_PIN in Cloudflare.` };
+  const tried = await limitedTry(env, request, "pin", async () => (await constantTimeEqual(input, pin)) || null);
+  if ("lockedForMinutes" in tried) {
+    const startOver = env.OWN_COMPUTER ? `run "${env.OWN_COMPUTER.reset}" in a terminal to forget everything and start over` : "set a new OWNER_PIN in Cloudflare";
+    return { ok: false, message: `Too many wrong PINs. Try again in ${tried.lockedForMinutes} minutes, or ${startOver}.` };
   }
-  if (!(await constantTimeEqual(input, pin))) return { ok: false, message: "That PIN isn't right." };
-  await vault.pinCorrect(client, attempt.at);
-  return { ok: true };
+  return tried.answer ? { ok: true } : { ok: false, message: "That PIN isn't right." };
 }
 
 /** A form post from one of this server's own pages, not another site. */

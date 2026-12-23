@@ -4,10 +4,10 @@
  * and is never retried.
  */
 import { Account } from "./account.js";
-import { demoMode } from "./backend.js";
+import { asksForCertificate, demoMode } from "./backend.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { EsunError, KEY_CHANGED, NotConfiguredError } from "./esun/client.js";
+import { EsunError, KEY_CHANGED, NotConfiguredError, type OpenedKey } from "./esun/client.js";
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
@@ -138,9 +138,11 @@ export async function describeTicket(env: Env, id: string): Promise<{ descriptio
 
 /**
  * Runs a ticket the owner confirmed: once, within the budget, never retried.
- * Only call after a person agreed to this ticket's description.
+ * Only call after a person agreed to this ticket's description. `opened` is
+ * the signing key, where a person opens it for each order (./approval.ts).
  */
-export async function execute(env: Env, account: Account, id: string): Promise<Outcome> {
+export async function execute(env: Env, account: Account, id: string, opened?: OpenedKey): Promise<Outcome> {
+  if (asksForCertificate(env) && !opened) return { status: "refused", message: "Approve this order on its approval page. Nothing was sent to E.SUN." };
   const vault = vaultOf(env);
   const sealed = await vault.takeTicket(id);
   if (!sealed) return untaken(env, id);
@@ -154,13 +156,13 @@ export async function execute(env: Env, account: Account, id: string): Promise<O
   let outcome: Outcome;
   try {
     if (ticket.kind === "place") {
-      const r = await account.client.placeOrder(ticket.order, ticket.memo, ticket.key);
+      const r = await account.client.placeOrder(ticket.order, ticket.memo, ticket.key, opened);
       outcome = { status: "sent", message: `E.SUN accepted the order: ${ticket.description}. ${r.ordNo ? `Order number ${r.ordNo}.` : "Its number is in today's orders."}`, ...(r.ordNo && { orderNo: r.ordNo }) };
     } else if (ticket.kind === "change_price") {
-      await account.client.modifyPrice(ticket.ref, { price: ticket.price }, ticket.key);
+      await account.client.modifyPrice(ticket.ref, { price: ticket.price }, ticket.key, opened);
       outcome = { status: "sent", message: `E.SUN accepted the change: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
     } else {
-      await account.client.cancelQuantity(ticket.ref, ticket.quantity, ticket.key);
+      await account.client.cancelQuantity(ticket.ref, ticket.quantity, ticket.key, opened);
       outcome = { status: "sent", message: `E.SUN accepted the cancel: ${ticket.description}.`, orderNo: ticket.ref.ordNo };
     }
   } catch (err) {

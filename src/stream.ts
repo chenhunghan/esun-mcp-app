@@ -143,6 +143,12 @@ const INITIAL: State = {
 
 export type WakeReason = "order" | "watch";
 
+/** An open socket, or the HTTP status E.SUN refused it with */
+export interface StreamConnection {
+  status: number;
+  webSocket: WebSocket | null;
+}
+
 export class EsunStream extends DurableObject<Env> {
   private ws: WebSocket | null = null;
   private openedAt = 0;
@@ -281,11 +287,9 @@ export class EsunStream extends DurableObject<Env> {
     }
     s.reconnects.push(now);
     const session = new SessionClient(this.env);
-    let res: Response;
+    let res: StreamConnection;
     try {
-      // fetch upgrades only http(s) URLs
-      const url = (await session.streamUrl()).replace(/^ws/i, "http");
-      res = await withTimeout(fetch(url, { headers: { Upgrade: "websocket" } }), CONNECT_TIMEOUT_MS);
+      res = await this.openSocket(await session.streamUrl(), CONNECT_TIMEOUT_MS);
     } catch (err) {
       if (err instanceof NotConfiguredError) Object.assign(s, { graceUntil: 0, armed: false, spans: [], checkedAt: now });
       this.failed(s, now);
@@ -293,7 +297,6 @@ export class EsunStream extends DurableObject<Env> {
     }
     const ws = res.webSocket;
     if (!ws) {
-      await res.body?.cancel().catch(() => undefined);
       if ((res.status === 401 || res.status === 403) && now - s.reloginAt >= RELOGIN_EVERY_MS) {
         s.reloginAt = now;
         await session.streamUrl(true).catch(() => null);
@@ -310,6 +313,14 @@ export class EsunStream extends DurableObject<Env> {
     s.retryAt = 0;
     // Whatever happened while no socket was open
     this.scheduleRefresh(REFRESH_DELAY_MS);
+  }
+
+  /** Opens E.SUN's WebSocket the way Cloudflare does it; Node needs another one (src/local). */
+  protected async openSocket(url: string, timeoutMs: number): Promise<StreamConnection> {
+    // fetch upgrades only http(s) URLs
+    const res = await withTimeout(fetch(url.replace(/^ws/i, "http"), { headers: { Upgrade: "websocket" } }), timeoutMs);
+    if (!res.webSocket) await res.body?.cancel().catch(() => undefined);
+    return res;
   }
 
   private failed(s: State, now: number): void {

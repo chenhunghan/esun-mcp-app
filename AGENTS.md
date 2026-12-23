@@ -39,7 +39,7 @@ Read `docs/STATUS.md` first: what's done, what's unverified, what's next. `docs/
 
 - `npm run check` (tsc 7), `npm run lint` (oxlint), `npm test` (vitest 5), `npm run verify` (TLA-ts models, about a minute; a model imports `src` modules with no Workers imports). Deploy dry run: `npx wrangler deploy --dry-run --outdir <tmp>`.
 - Local: `.dev.vars` with `OWNER_PIN=…` (and optionally `ESUN_DEMO=1`), then `npm run dev` and http://localhost:8787/setup.
-- Dependencies are pinned exactly and kept at the latest versions. Design on the newest MCP SDK features rather than copying the sibling projects (~/wilma-mcp-app, ~/garmin-mcp-app), though their updater and Deploy-button plumbing was reused.
+- Dependencies are pinned exactly and kept at the latest versions. Design on the newest MCP SDK features rather than copying similar projects; only the updater and Deploy-button plumbing was reused.
 - Delegate with Claude Code's native Agent tool. Give agents disjoint file lists when they work in parallel.
 - Comments: only a non-obvious why. No section banners, no restating names, no references to other files or to plans (a comment-review hook enforces this).
 - Commit on a branch; push only when asked.

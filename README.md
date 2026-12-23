@@ -4,7 +4,7 @@ A remote MCP server for your E.SUN Securities (玉山證券) account, for Claude
 
 Unofficial and independent: not affiliated with E.SUN Securities or Fugle. Trading involves risk; every order is yours.
 
-> Work in progress. This repository is private while the protocol notes in `research/` are in it.
+> Work in progress: it works against E.SUN's simulation system, but hasn't been tried deployed or with a production key yet.
 
 ## How it works
 
@@ -48,3 +48,7 @@ cp .dev.vars.example .dev.vars   # set OWNER_PIN
 npm run dev                      # ESUN_DEMO=1 in .dev.vars serves made-up data
 npm run check && npm run lint && npm test
 ```
+
+## License
+
+[MIT](LICENSE). Parts of the E.SUN client follow E.SUN's official SDK, also MIT: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

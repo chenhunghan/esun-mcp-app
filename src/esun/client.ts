@@ -69,6 +69,8 @@ export class EsunError extends Error {
     /** True when the request may have been carried out anyway (an order may exist) */
     readonly maybeSent = false,
     readonly status?: number,
+    /** The answer was the status alone */
+    readonly empty = false,
   ) {
     super(message);
     this.name = "EsunError";

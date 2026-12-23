@@ -452,13 +452,13 @@ describe("a login E.SUN refused", () => {
   });
 
   it("counts as refused when E.SUN answers 401 without a word, but not when something in front of it answers", async () => {
-    for (const [body, status, logins] of [["", 401, 1], ["", 403, 2], ["<html>Maintenance</html>", 503, 2]] as const) {
+    for (const [body, status, logins] of [["", 401, 1], ["", 403, 2], ["<html>Unauthorized</html>", 401, 2], [`{"error":{"code":16,"message":"Unauthorized"}}`, 401, 2], ["<html>Maintenance</html>", 503, 2]] as const) {
       const { session } = await setup();
       const before = esun.logins();
       esun.overrides.set("/User/Login", () => new Response(body, { status }));
       for (let i = 0; i < 2; i++) await session.call("balance", []);
-      expect(esun.logins() - before, String(status)).toBe(logins);
-      if (status === 401) expect(await session.check("a press")).toEqual({ message: "E.SUN refused the login", code: "HTTP 401" });
+      expect(esun.logins() - before, `${status} ${body}`).toBe(logins);
+      if (logins === 1) expect(await session.check("a press")).toEqual({ message: "E.SUN refused the login", code: "HTTP 401" });
     }
   });
 });

@@ -54,9 +54,11 @@ function computer(extra: Partial<Env> = {}) {
     const shown = next ? await get(next) : res;
     return { status: shown.status, html: await shown.text(), cookie: res.headers.get("Set-Cookie") };
   };
-  let sets = 0;
+  let steps = "";
   return {
     env,
+    /** The number of the last set of steps */
+    steps: () => steps,
     vault,
     send,
     open: async (path: string) => (await get(path)).text(),
@@ -65,8 +67,8 @@ function computer(extra: Partial<Env> = {}) {
     signIn: () => send("/setup", { action: "pin", pin: PIN }),
     saveKey: async ({ certPassword = CERTIFICATE, password = FAKE_ACCOUNT.password, apiSecret = FAKE_ACCOUNT.apiSecret } = {}) => {
       const ini = `[Core]\nEntry = https://esuntradingapi-simulation.esunsec.com.tw/api/v1\nEnvironment = SIMULATION\n[Api]\nKey = ${FAKE_ACCOUNT.apiKey}\nSecret = ${apiSecret}\n[User]\nAccount = ${FAKE_ACCOUNT.account}\n`;
-      const steps = `the-steps-number-${++sets}`;
-      await send("/setup", { action: "key", steps, ini: new File([ini], "config.ini") });
+      const { html } = await send("/setup", { ...hiddenIn(await (await get("/setup?at=key")).text()), ini: new File([ini], "config.ini") });
+      steps = hiddenIn(html).steps!;
       await send("/setup", { action: "password", steps, password });
       return send("/setup", { action: "certificate", steps, p12: new File([readFileSync("test/fixtures/esun/cert1/legacy.p12")], "cert.p12"), "certificate-password": certPassword });
     },
@@ -156,7 +158,7 @@ describe("setup on the owner's own computer", () => {
     const logins = () => fetches.mock.calls.filter(([to]) => String(to instanceof Request ? to.url : to).endsWith("/User/Login")).length;
     expect((await c.saveKey({ password: "wrong" })).html).toContain("didn&#39;t accept that password");
     expect(logins()).toBe(1);
-    const last = { action: "certificate", steps: "the-steps-number-1", "certificate-password": CERTIFICATE };
+    const last = { action: "certificate", steps: c.steps(), "certificate-password": CERTIFICATE };
     expect((await c.send("/setup", last)).html).toContain("didn&#39;t accept that password");
     expect(logins()).toBe(1);
     const typed = { ...hiddenIn(await c.open("/setup?at=new-password")), password: "wrong too" };

@@ -126,7 +126,7 @@ export class EsunApi {
         throw new EsunError(typeof error.message === "string" && error.message ? error.message : "E.SUN refused the request", String(error.code), false, res.status);
       }
       // No error body: a gateway failure in front of E.SUN may come after the order was taken
-      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && res.status >= 500, res.status);
+      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && res.status >= 500, res.status, !text);
     }
     if (json === undefined || json === null) throw new EsunError("E.SUN's answer wasn't understood", "A00001", write, res.status);
     return json;

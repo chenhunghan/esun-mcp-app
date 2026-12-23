@@ -118,8 +118,8 @@ function answerOf(err: unknown): Refusal | null {
   if (!(err instanceof EsunError) || !err.status || err.status < 400 || err.status >= 500) return null;
   const { code = "" } = err;
   if (ESUN_CODE.test(code)) return OUT_OF_ORDER.test(code) ? null : { message: err.message.slice(0, 200), code };
-  // A guess: E.SUN answers a made-up token this way, so perhaps a wrong password too
-  return err.status === 401 ? { message: "E.SUN refused the login", code: "HTTP 401" } : null;
+  // A guess: E.SUN answers a made-up token with a 401 and nothing else, so perhaps a wrong password too
+  return err.status === 401 && err.empty ? { message: "E.SUN refused the login", code: "HTTP 401" } : null;
 }
 
 /**

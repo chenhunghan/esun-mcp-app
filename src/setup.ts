@@ -122,6 +122,16 @@ async function keep(env: Env, id: string, part: "key" | "password" | "certificat
 }
 
 const CANCEL = form("cancel", "", `<button class="quiet">Cancel</button>`);
+
+/**
+ * The id of the steps that start with this answer on that page. The same answer
+ * again, as on a double press, is the same steps; another one is others, so
+ * nothing typed for the first is taken for it.
+ */
+async function newSteps(env: Env, page: string, answer: KeyFile): Promise<string> {
+  return (await sealer(env).sign(JSON.stringify(["steps", page, answer]))).split(".")[1]!;
+}
+
 const idField = (id: string) => `<input type="hidden" name="steps" value="${id}">`;
 
 function keyPage(error?: string): Response {
@@ -132,7 +142,7 @@ function keyPage(error?: string): Response {
     body: `<p>You downloaded it from E.SUN. Its name starts with "config".</p>${form(
       "key",
       "key",
-      `${idField(randomId())}<div class="fields">${field({ name: "ini", label: "Key file", type: "file", autocomplete: "off", wrong: !!error, attributes: `accept=".ini,.example,text/plain"` })}</div>${end("Next", link("I don't have it yet", "files"))}`,
+      `<input type="hidden" name="page" value="${randomId()}"><div class="fields">${field({ name: "ini", label: "Key file", type: "file", autocomplete: "off", wrong: !!error, attributes: `accept=".ini,.example,text/plain"` })}</div>${end("Next", link("I don't have it yet", "files"))}`,
       true,
     )}`,
   });
@@ -252,7 +262,6 @@ async function upload(data: FormData, name: string, max: number): Promise<Uint8A
 }
 
 async function takeKey(env: Env, data: FormData): Promise<Response> {
-  const id = String(data.get("steps") ?? "");
   const file = await upload(data, "ini", MAX_KEY_BYTES);
   let key: KeyFile;
   try {
@@ -260,7 +269,7 @@ async function takeKey(env: Env, data: FormData): Promise<Response> {
   } catch {
     return keyPage(`That isn't a key file from E.SUN. Choose the one whose name starts with "config".`);
   }
-  if (!/^[\w-]{16,64}$/.test(id) || !(await keep(env, id, "key", key))) return keyPage("Something went wrong. Choose the file again.");
+  if (!(await keep(env, await newSteps(env, String(data.get("page")), key), "key", key))) return keyPage("Something went wrong. Choose the file again.");
   return goTo("password");
 }
 

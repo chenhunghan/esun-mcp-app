@@ -41,8 +41,8 @@ export class Browser {
   /** The E.SUN login, a step at a time. On the owner's own computer the certificate and its password are one step. */
   async saveKey(account: { apiKey: string; apiSecret: string; account: string; password: string }, certPassword = CERTIFICATE_PASSWORD) {
     const ini = `[Core]\nEntry = https://esuntradingapi-simulation.esunsec.com.tw/api/v1\nEnvironment = SIMULATION\n[Cert]\nPath = cert.p12\n[Api]\nKey = ${account.apiKey}\nSecret = ${account.apiSecret}\n[User]\nAccount = ${account.account}\n`;
-    const steps = /name="steps" value="([^"]+)"/.exec((await this.open("/setup?at=key")).html)![1]!;
-    await this.submit("/setup?at=key", { action: "key", steps, ini: new File([ini], "config.simulation.ini") });
+    const { html } = await this.submit("/setup?at=key", { ...hiddenIn((await this.open("/setup?at=key")).html), ini: new File([ini], "config.simulation.ini") });
+    const { steps } = hiddenIn(html) as { steps: string };
     await this.submit("/setup?at=password", { action: "password", steps, password: account.password });
     const secret = { "certificate-password": certPassword };
     const both = (await this.open("/setup?at=certificate")).html.includes('name="certificate-password"');

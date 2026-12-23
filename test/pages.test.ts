@@ -380,6 +380,40 @@ describe("the E.SUN login, a step at a time", () => {
     expect(await server.owner.credentials()).toBeNull();
   });
 
+  it("takes no password typed for another key file, though both came from one page", async () => {
+    const server = testServer();
+    const p = await signedIn(server);
+    const again = p.copy();
+    await p.press("Next", { ini: ini({ account: "11110000001" }) });
+    // A double press is the same file, and the page in front of them stays good
+    await again.copy().press("Next", { ini: ini({ account: "11110000001" }) });
+    await p.press("Next", { password: "for account 1111" });
+    expect(p.text).toContain("certificate");
+    await p.open("/setup?at=password");
+    await again.press("Next", { ini: ini({ account: "22220000002" }) });
+    await p.press("Next", { password: "for account 1111" });
+    expect(p.text).toContain("Let's start again");
+    expect(Object.keys((await server.owner.setupParts((await server.owner.setupId())!))!)).toEqual(["key"]);
+
+    // Finished steps don't start over from their first page
+    await again.press("Next", { password: PASSWORD });
+    await again.press("Next", { p12: p12() });
+    const first = await p.copy().open("/setup?at=key");
+    const key = first.form("Next", { ini: ini() });
+    const late = key.clone() as Request;
+    await first.go(key);
+    await first.press("Next", { password: PASSWORD });
+    await first.press("Next", { p12: p12() });
+    await first.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(first.text).toContain("Done.");
+    await p.go(late);
+    expect(p.text).toContain("Choose the file again.");
+    expect(await server.owner.setupId()).toBeNull();
+    // But the same file on a new page does
+    await p.press("Next", { ini: ini() });
+    expect(p.address).toBe("/setup?at=password");
+  });
+
   it("drops the files on Cancel", async () => {
     const server = testServer();
     const p = await signedIn(server);

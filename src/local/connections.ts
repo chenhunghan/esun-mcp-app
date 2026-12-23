@@ -5,8 +5,8 @@ import WebSocket from "ws";
 import { EsunSession } from "../session.js";
 import { EsunStream, type StreamConnection } from "../stream.js";
 
-/** What Node's fetch says of itself: E.SUN's servers are known to answer it */
-const LIKE_FETCH = { accept: "*/*", "accept-language": "*", "sec-fetch-mode": "cors", "user-agent": "node" };
+/** What Node's fetch says of itself: E.SUN's servers are known to answer it. But a compressed answer wouldn't be read here. */
+const LIKE_FETCH = { accept: "*/*", "accept-language": "*", "sec-fetch-mode": "cors", "user-agent": "node", "accept-encoding": "identity" };
 
 /**
  * fetch, but each request goes out once, on a connection of its own. Node's

@@ -57,7 +57,8 @@ describe("requests to E.SUN from this computer", () => {
     const url = await server((res) => res.writeHead(400, { "content-type": "application/json" }).end('{"error":"é"}'));
     const res = await fetchOnce(url, order);
     expect([res.status, await res.text()]).toEqual([400, '{"error":"é"}']);
-    expect(requests).toMatchObject([{ method: "POST", body: '{"an":"order"}', headers: { authorization: "Bearer t", "user-agent": "node" } }]);
+    // It reads no compressed answer, so it must ask for none: saying nothing allows any
+    expect(requests).toMatchObject([{ method: "POST", body: '{"an":"order"}', headers: { authorization: "Bearer t", "user-agent": "node", "accept-encoding": "identity" } }]);
   });
 
   it("goes out once, also when the answer asks for another try", async () => {

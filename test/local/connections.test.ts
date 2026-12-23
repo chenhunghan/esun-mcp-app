@@ -5,8 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { fetchOnce, LocalStream } from "../../src/local/connections.js";
 import type { StreamConnection } from "../../src/stream.js";
@@ -33,8 +32,10 @@ describe("requests to E.SUN from this computer", () => {
     execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=test", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], { stdio: "ignore" });
     tls = { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
     rmSync(dir, { recursive: true, force: true });
-    setDefaultCACertificates([...getCACertificates("default"), tls.cert]);
+    // Only this process, and it talks only to the server below
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
   });
+  afterAll(() => void vi.unstubAllEnvs());
 
   const server = async (answer: (res: import("node:http").ServerResponse, n: number) => void) => {
     requests = [];

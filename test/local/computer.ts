@@ -93,7 +93,7 @@ export async function startComputer(extra: Record<string, string> = {}) {
     TEST_NOTES: root,
     ...extra,
   };
-  const notes = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8").trim().split("\n") : []);
+  const notes = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8").split("\n").filter(Boolean) : []);
   const servers = () => notes("servers").map(Number).filter(running);
   const clients: Client[] = [];
   const children: ChildProcessWithoutNullStreams[] = [];
@@ -135,9 +135,10 @@ export async function startComputer(extra: Record<string, string> = {}) {
       });
     },
 
-    /** Asks the server what the command would. */
+    /** Asks the server what the command would; "" when it isn't there or ends instead. */
     ask: (line: string) =>
       new Promise<string>((done) => {
+        if (!existsSync(join(dir, "server.sock"))) return done("");
         // Relative, as a socket's path can have only about 100 characters
         const here = process.cwd();
         process.chdir(dir);
@@ -145,7 +146,6 @@ export async function startComputer(extra: Record<string, string> = {}) {
         process.chdir(here);
         let answer = "";
         socket.on("data", (d) => (answer += d)).on("close", () => done(answer));
-        // Nobody there: "" too
         socket.on("error", () => undefined);
       }),
 
@@ -175,7 +175,7 @@ export async function startComputer(extra: Record<string, string> = {}) {
       esun.server.closeAllConnections();
       await new Promise((r) => esun.server.close(r));
       await until("the server to end", () => servers().length === 0);
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

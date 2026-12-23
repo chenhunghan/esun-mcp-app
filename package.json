@@ -22,6 +22,7 @@
     "lint": "oxlint",
     "fmt": "oxfmt --write src test container",
     "test": "vitest run",
+    "test:local": "vitest run test/local test/own-computer.test.ts",
     "build:check": "wrangler deploy --dry-run --outdir dist",
     "build:local": "node scripts/build-local.mjs",
     "prepack": "npm run build:local",

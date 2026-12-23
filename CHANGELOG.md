@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.2.0...esun-mcp-app-v0.3.0) (2026-12-23)
+
+
+### Features
+
+* say on a pressed button that its answer is on its way ([#17](https://github.com/chenhunghan/esun-mcp-app/issues/17)) ([74f26ac](https://github.com/chenhunghan/esun-mcp-app/commit/74f26ac4d4807e06892df7998adcf7d94feff459))
+
 ## [0.2.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.1.0...esun-mcp-app-v0.2.0) (2026-12-23)
 
 

@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.1.0 (2026-12-23)
+
+
+### Features
+
+* E.SUN MCP server on Cloudflare Workers with a TypeScript E.SUN client ([aa30799](https://github.com/chenhunghan/esun-mcp-app/commit/aa307994a6ed5d3eb77b72fae0cfe69bef578850))
+* market data, live order stream, simulation probe, hand-off docs ([4c0e4de](https://github.com/chenhunghan/esun-mcp-app/commit/4c0e4de00ef03af54a24099f04c556d1fee06835))
+* pages with one question each, and approve orders in two steps ([#10](https://github.com/chenhunghan/esun-mcp-app/issues/10)) ([85f3cdf](https://github.com/chenhunghan/esun-mcp-app/commit/85f3cdfa1824d8855f9f3d6c30ae93c19acfd0ae))
+* run on your own computer with npx -y esun-mcp-app ([#9](https://github.com/chenhunghan/esun-mcp-app/issues/9)) ([5b0f1bb](https://github.com/chenhunghan/esun-mcp-app/commit/5b0f1bb16c5900035dd75c8f2c5333a825c0964b))
+
+
+### Bug Fixes
+
+* a higher price books its increase against the order limits ([#3](https://github.com/chenhunghan/esun-mcp-app/issues/3)) ([4f0f6b5](https://github.com/chenhunghan/esun-mcp-app/commit/4f0f6b50c81c247e62ad79ee53abf27ede1679bd))
+* close races found by model checking, and run the models in CI ([#2](https://github.com/chenhunghan/esun-mcp-app/issues/2)) ([bf768ce](https://github.com/chenhunghan/esun-mcp-app/commit/bf768ce4a4cdfbc37ab9d705cdf6b57cad5f1c6c))
+* don't ask on the Deploy form for a value nobody has ([#13](https://github.com/chenhunghan/esun-mcp-app/issues/13)) ([d9527d0](https://github.com/chenhunghan/esun-mcp-app/commit/d9527d085c57fa37827f963a6c919ea27fd913f0))
+* holdings count today's trades, and the repo is ready to be public ([#5](https://github.com/chenhunghan/esun-mcp-app/issues/5)) ([7ce0155](https://github.com/chenhunghan/esun-mcp-app/commit/7ce0155234fb4fb6d85ff8dcb3ee97fc28ea7674))
+* move plain HTTP to HTTPS, and keep updates from stopping ([#6](https://github.com/chenhunghan/esun-mcp-app/issues/6)) ([46750f2](https://github.com/chenhunghan/esun-mcp-app/commit/46750f2876ce8d2f7bab07eb2d109e28e2389cfc))
+* orders and the stream work against E.SUN's real simulation, and survive a key change ([#4](https://github.com/chenhunghan/esun-mcp-app/issues/4)) ([3588ac2](https://github.com/chenhunghan/esun-mcp-app/commit/3588ac296defbf8298f4fbb93c6e21568e6a77f9))
+* prepare price changes and cancels only from today's limit orders as they are now ([#8](https://github.com/chenhunghan/esun-mcp-app/issues/8)) ([1aa572c](https://github.com/chenhunghan/esun-mcp-app/commit/1aa572cf9e7ef90513b71e41eb02a9c8ac503ac3))
+* the server's E.SUN connection is created near Taiwan ([f045697](https://github.com/chenhunghan/esun-mcp-app/commit/f045697ea9c4f1d193b148988f6ec9cfc72d9ba4))
+
+
+### Documentation
+
+* list each release in the official MCP registry ([#12](https://github.com/chenhunghan/esun-mcp-app/issues/12)) ([afc4bbb](https://github.com/chenhunghan/esun-mcp-app/commit/afc4bbbf2b686d0d37f576bfb0856e2abec79fb8))

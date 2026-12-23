@@ -226,6 +226,22 @@ describe("mergeWrangler", () => {
     expect(parse(text)).toMatchObject({ name: "esun-mcp-app-family", kv_namespaces: [{ binding: "OTHER_KV" }] });
     expect(text).not.toContain(KV_ID);
   });
+
+  it.each([
+    ["a trailing comma", '[{ "binding": "OAUTH_KV", }]'],
+    ["a line comment at the end", '[{\n    "binding": "OAUTH_KV" // clients, grants\n  }]'],
+  ])("writes the id into a release's binding that ends with %s", (_, entry) => {
+    const next = released.replace('[{ "binding": "OAUTH_KV" }]', entry);
+    const { text, how } = mergeWrangler(deployed(released), null, next);
+    expect(how).toBe("release");
+    expect(parse(text)).toEqual({ ...parse(next), name: "esun-mcp-app-family", kv_namespaces: [{ binding: "OAUTH_KV", id: KV_ID }] });
+  });
+
+  it("keeps an environment's own name and id", () => {
+    const env = (name: string, id = "") => `{ "name": "x", "kv_namespaces": [{ "binding": "OAUTH_KV" }], "env": { "dev": { "name": "${name}", "kv_namespaces": [{ "binding": "OAUTH_KV"${id} }] } } }`;
+    const { text } = mergeWrangler(env("my-dev", ', "id": "dev-id"'), null, env("x-dev"));
+    expect(parse(text).env.dev).toEqual({ name: "my-dev", kv_namespaces: [{ binding: "OAUTH_KV", id: "dev-id" }] });
+  });
 });
 
 // Once the project has its wrangler.jsonc, the merge script must read it and

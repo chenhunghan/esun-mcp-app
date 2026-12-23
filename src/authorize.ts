@@ -28,7 +28,7 @@ function errorPage(message: string, status = 400): Response {
 function form(p: Pending, sealed: string, error?: string): Response {
   const who = p.client.verified
     ? `<strong>${escapeHtml(p.client.name)}</strong> (verified domain)`
-    : `an app calling itself <strong>${escapeHtml(p.client.name)}</strong>`;
+    : `An app calling itself <strong>${escapeHtml(p.client.name)}</strong>`;
   return page({
     title: "Connect an app",
     referrerPolicy: "same-origin",

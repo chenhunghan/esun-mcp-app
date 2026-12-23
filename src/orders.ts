@@ -8,7 +8,7 @@ import { demoMode } from "./backend.js";
 import { Sealer, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, KEY_CHANGED, NotConfiguredError } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { limitBand } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
@@ -18,6 +18,8 @@ export const TICKET_TTL_MS = 10 * 60_000;
 
 /** ordStatus of an order placed outside trading hours, waiting for the next session */
 const PRE_ORDER = "1";
+/** priceFlag of an order at a limit price; the others name no price */
+const LIMIT = "0";
 
 /** `key`: the version of the saved key it was prepared with, the only one it may be sent with */
 export type Ticket = { key: number } & (
@@ -94,6 +96,8 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   const unit = await account.volumePerUnit(o.stockNo);
   if (o.celable !== "1" || openShares(o) === 0) throw new EsunError(`Order ${orderNo} can't be changed any more.`);
   if (o.ordStatus === PRE_ORDER) throw new EsunError(`Order ${orderNo} is a pre-order, and E.SUN doesn't change those. Cancel it and place a new one.`, "AG00006");
+  // The after-hours session has one fixed price, though its orders carry the limit flag
+  if (o.priceFlag !== LIMIT || o.apCode === SESSIONS.after_hours) throw new EsunError(`Order ${orderNo} isn't a limit order, so it has no price to change. Cancel it and place a limit order instead.`);
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
   await checkLimitBand(env, o.stockNo, price);

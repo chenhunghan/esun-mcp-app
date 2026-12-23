@@ -225,6 +225,19 @@ describe("a price change", () => {
     expect(out.message).toContain("limit for one order");
   });
 
+  it.each([
+    ["flat", { priceFlag: "1" }],
+    ["limit-down", { priceFlag: "2" }],
+    ["limit-up", { priceFlag: "3" }],
+    ["market", { priceFlag: "4" }],
+    ["after-hours fixed-price", { apCode: "2" }],
+  ] as const)("is refused on %s orders, which can still be cancelled", async (_, kind) => {
+    const { env, client, account } = await setup();
+    const { ordNo } = await client.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "", bsFlag: "R", ...kind });
+    await expect(prepareChangePrice(env, ORIGIN, account, ordNo, 25)).rejects.toThrow(/isn't a limit order/);
+    await expect(prepareCancel(env, ORIGIN, account, ordNo, "all")).resolves.toMatchObject({ description: expect.stringContaining("Cancel all 1000 open shares") });
+  });
+
   it("gives the increase back when E.SUN refuses the change", async () => {
     const client = new FakeEsun();
     client.modifyPrice = async () => {

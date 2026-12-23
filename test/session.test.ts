@@ -430,6 +430,13 @@ describe("a login E.SUN refused", () => {
     expect(esun.logins()).toBe(3);
   });
 
+  it("doesn't count as refused when a 401 breaks off", async () => {
+    const { session } = await setup();
+    esun.overrides.set("/User/Login", () => new Response(new ReadableStream({ start: (c) => c.error(new Error("connection lost")) }), { status: 401 }));
+    for (let i = 0; i < 2; i++) expect((await session.call("balance", [])).ok).toBe(false);
+    expect(esun.logins()).toBe(2);
+  });
+
   it.each(["before the order is sent", "when E.SUN no longer takes the token"])("costs an order nothing: %s", async (when) => {
     const { env, session, vault, account } = await withOrders();
     const p = await preparePlace(env, ORIGIN, account, BUY);

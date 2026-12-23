@@ -386,10 +386,13 @@ async function done(env: Env, connect: Connect, press: string, version: number, 
 }
 
 async function failedPage(env: Env, { message, code }: LoginFailure, version: number): Promise<Response> {
+  const saved = await vaultOf(env).credentials();
+  if (!saved) return goTo("key");
+  // What E.SUN said is about the one before
+  if (saved.version !== version) return changedMeanwhile("login");
   const again = (quiet: string) => form("try", "login", pressField() + versionField(version) + end("Try again", quiet));
   // The login may well be right: only E.SUN can say that it isn't
   if (!code) {
-    if (!(await vaultOf(env).credentials())) return goTo("key");
     return show({
       title: "We can't check your login right now",
       body: `<p>${escapeHtml(message.replace(/\.$/, ""))}. Your login is saved.</p>${again(link("Not now", ""))}`,
@@ -397,7 +400,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure, version: nu
     });
   }
   // E.SUN's codes for a wrong password and an address that isn't on the key's list
-  if (code === "AGA0000") return newPasswordPage(env, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}${versionField(version)}<button class="quiet">Try the same again</button>`));
+  if (code === "AGA0000") return newPasswordPage(saved, "E.SUN didn't accept that password.", form("try", "login", `${pressField()}${versionField(version)}<button class="quiet">Try the same again</button>`));
   if (code === "AGA0002") {
     const [who, address] = env.OWN_COMPUTER ? ["this computer", "its internet address"] : ["your server", "<b>0.0.0.0/0</b>"];
     return show({
@@ -413,9 +416,7 @@ async function failedPage(env: Env, { message, code }: LoginFailure, version: nu
   });
 }
 
-async function newPasswordPage(env: Env, error?: string, more = ""): Promise<Response> {
-  const saved = await vaultOf(env).credentials();
-  if (!saved) return goTo("key");
+function newPasswordPage(saved: { version: number; info: CredentialInfo }, error?: string, more = ""): Response {
   return show({
     title: "Your E.SUN password",
     ...(error && { error }),
@@ -431,17 +432,17 @@ async function takeNewPassword(request: Request, env: Env, connect: Connect, dat
   const password = String(data.get("password") ?? "");
   const saved = await vaultOf(env).credentials();
   if (!saved) return goTo("key");
-  if (!password) return newPasswordPage(env, "Type your password.");
   const login = await openCredentials(env, saved.sealed);
   // Saved once on a double press: trying a wrong password twice could lock the account
   if (login.password === password) return done(env, connect, pressOf(data), saved.version, "check");
   if (saved.version !== versionOf(data)) return changedMeanwhile("new-password");
+  if (!password) return newPasswordPage(saved, "Type your password.");
   const { lockedKey } = login;
   if (env.OWN_COMPUTER && lockedKey) {
     // Kept here, it would open the key that signs orders. A guess counts as one at approving does.
     const tried = await limitedTry(env, request, "certificate", () => env.OWN_COMPUTER!.openKey(lockedKey, password));
-    if ("lockedFor" in tried) return newPasswordPage(env, `Too many passwords. Nothing was saved. Try again in ${tried.lockedFor}.`);
-    if (tried.answer) return newPasswordPage(env, "Not saved: it's also your certificate's password, and this one is kept on this computer. Change one of them at E.SUN.");
+    if ("lockedFor" in tried) return newPasswordPage(saved, `Too many passwords. Nothing was saved. Try again in ${tried.lockedFor}.`);
+    if (tried.answer) return newPasswordPage(saved, "Not saved: it's also your certificate's password, and this one is kept on this computer. Change one of them at E.SUN.");
   }
   // Changed since it was read: by the other half of a double press, or by another window
   const version = await saveCredentials(env, { ...login, password }, saved.info.certExpires, { version: saved.version });
@@ -666,8 +667,10 @@ async function pageAt(request: Request, env: Env, deployed?: Deployed): Promise<
     case "certificate":
     case "certificate-password":
       return stepPage(env, at);
-    case "new-password":
-      return newPasswordPage(env);
+    case "new-password": {
+      const saved = await vaultOf(env).credentials();
+      return saved ? newPasswordPage(saved) : goTo("key");
+    }
     case "login":
       return loginPage(env);
     case "remove":

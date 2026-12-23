@@ -768,6 +768,27 @@ describe("settings", () => {
     expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("for account 9999");
   });
 
+  it("asks for no password again when another login was saved while E.SUN was asked", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server, "/setup?at=new-password");
+    const empty = p.copy();
+    const session = env.ESUN.get("owner" as never) as unknown as { reconfigure: (press: string, version: number) => Promise<unknown> };
+    const { reconfigure } = session;
+    session.reconfigure = async (...args) => {
+      const answer = await reconfigure(...args);
+      await saveCredentials(env, { ...(await openCredentials(env, (await owner.credentials())!.sealed)), account: "99990000001", password: "the-other-one" });
+      return answer;
+    };
+    esun.refuse = { message: "login error", code: "AGA0000" };
+    await p.press("Next", { password: "for account 8840" });
+    await empty.press("Next", { password: "" });
+    for (const page of [p, empty]) expect(page.text).toContain("Your E.SUN login has changed");
+    expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("the-other-one");
+    expect(esun.logins).toBe(1);
+  });
+
   it("lists the assistants and disconnects one", async () => {
     const server = testServer();
     const { env } = server;

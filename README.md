@@ -26,7 +26,9 @@ Step by step, with sequence diagrams: [docs/how-it-works.md](docs/how-it-works.m
 
 You need a Cloudflare account (the free plan should do; see below) and an E.SUN API key.
 
-1. Deploy to Cloudflare from this repository. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/esun-mcp-app)
+
+1. Click **Deploy to Cloudflare**, and connect GitHub when asked: Cloudflare copies this repository into your account. The form asks for one secret, `OWNER_PIN`: a PIN only you know, at least 6 characters.
 2. Open your Worker's address and follow the steps: **Setup** → enter your PIN → upload `config.ini` and your certificate (`.p12`) from E.SUN's API key page, with your E.SUN login password and the certificate password.
 3. Add `https://<your-worker>/mcp` to your assistant as a remote MCP server with OAuth.
 

@@ -34,6 +34,8 @@ const inFile = (key: string) => readFileSync(file).includes(Buffer.from(key));
 class Counter {
   static rings: number[] = [];
   static failures = 0;
+  /** When set, the alarm sets the next one, this much later */
+  static again: number | null = null;
   constructor(private ctx: DurableObjectState) {}
   async add(): Promise<number> {
     const n = ((await this.ctx.storage.get<number>("n")) ?? 0) + 1;
@@ -64,6 +66,7 @@ class Counter {
   }
   async alarm() {
     Counter.rings.push(Date.now());
+    if (Counter.again !== null) await this.ctx.storage.setAlarm(Date.now() + Counter.again);
     if (Counter.failures-- > 0) throw new Error("not this time");
   }
 }
@@ -71,6 +74,7 @@ class Counter {
 function host() {
   Counter.rings = [];
   Counter.failures = 0;
+  Counter.again = null;
   const objects = new Objects<object>(store, { Counter: Counter as never });
   objects.env = {};
   objects.start();
@@ -187,6 +191,29 @@ describe("the classes that run on Cloudflare too", () => {
     await until(() => Counter.rings.length === 3);
     expect(Counter.rings[2]! - Counter.rings[1]!).toBeGreaterThan(1500);
     await until(() => objects.nextAlarm() === undefined);
+    objects.stop();
+  });
+
+  it("wait before an alarm rings again when what it stored couldn't be kept", async () => {
+    const { counter, objects } = host();
+    await counter["alarmIn"]!(0);
+    Counter.again = 3_600_000;
+    let full = true;
+    const commit = store.commit.bind(store);
+    store.commit = () => {
+      const inside = store as unknown as { writing: boolean; db: DatabaseSync };
+      if (!full || !inside.writing) return commit();
+      inside.writing = false;
+      inside.db.exec("ROLLBACK");
+      throw new Error("disk full");
+    };
+    await until(() => Counter.rings.length > 0);
+    await wait(300);
+    expect(Counter.rings).toHaveLength(1);
+    full = false;
+    await until(() => Counter.rings.length === 2);
+    await wait(20);
+    expect(objects.nextAlarm()! - Date.now()).toBeGreaterThan(3_000_000);
     objects.stop();
   });
 

@@ -139,9 +139,15 @@ export class Objects<Env> {
     let failed = false;
     try {
       await this.instance(object).alarm?.();
+    } catch {
+      failed = true;
+    }
+    try {
       this.store.commit();
     } catch {
       failed = true;
+      // The next one it set is gone too: this one is tried again
+      state.changed = false;
     }
     this.ringing.delete(object);
     if (state.changed) this.arm(object);

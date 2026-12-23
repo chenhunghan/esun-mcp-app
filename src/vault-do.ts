@@ -7,7 +7,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import type { Env } from "./env.js";
-import { Vault, type CredentialInfo, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
+import { Vault, type CredentialInfo, type Ending, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
 
 export class EsunVault extends DurableObject<Env> {
   private vault: Vault;
@@ -55,6 +55,9 @@ export class EsunVault extends DurableObject<Env> {
   }
   replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
     return this.vault.replaceCredentials(version, sealed, info);
+  }
+  endConnection(id: string, how: Ending, ttlMs: number) {
+    return this.vault.endConnection(id, how, ttlMs);
   }
   async dropSetup(): Promise<void> {
     await this.vault.dropSetup();

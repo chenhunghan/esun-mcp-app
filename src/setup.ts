@@ -19,7 +19,7 @@ import { ask, escapeHtml, field, page, pick, pinField, TICK, whose, type PageOpt
 import { notReady } from "./landing.js";
 import { checkPin, limitedTry, pinIsDigits, sameOrigin } from "./pin.js";
 import { SessionClient, type LoginFailure } from "./session.js";
-import { currentVisit, endedVisit, startVisit, VISIT_MS } from "./setup-visit.js";
+import { currentVisit, endedVisit, startVisit, VISIT_MS, type Visit } from "./setup-visit.js";
 import type { Deployed } from "./site.js";
 import type { CredentialInfo, OrderSettings, SetupParts } from "./vault.js";
 
@@ -394,6 +394,26 @@ async function done(env: Env, connect: Connect, press: string, version: number, 
   });
 }
 
+/** Lets in the app that brought the owner here, unless they pressed Cancel while E.SUN was still answering. */
+async function letInUnlessCancelled(env: Env, id: string, letIn: () => Promise<Response>): Promise<Response> {
+  if ((await vaultOf(env).endConnection(id, "connect", VISIT_MS)) === "connect") return letIn();
+  return show({ title: "OK, nothing was connected.", body: "<p>You pressed Cancel. Your E.SUN login is saved.</p>" });
+}
+
+async function cancel(env: Env, app: Visit["connect"]): Promise<Response> {
+  const vault = vaultOf(env);
+  await vault.dropSetup();
+  if (!app) return goTo("");
+  const cancelled = (await vault.endConnection(app.id, "cancel", VISIT_MS)) === "cancel";
+  const answer = cancelled
+    ? { title: "OK, nothing was connected.", body: "<p>You can close this page.</p>" }
+    : {
+        title: "It was too late to cancel",
+        body: `<p>Your assistant may be connected already. If you don't want that, disconnect it.</p><div class="end"><a class="go" href="/setup?at=assistants">See your assistants</a></div>`,
+      };
+  return endVisit(env, show(answer));
+}
+
 async function failedPage(env: Env, { message, code }: LoginFailure, version: number): Promise<Response> {
   const saved = await vaultOf(env).credentials();
   if (!saved) return goTo("key");
@@ -733,7 +753,7 @@ export async function handleSetup(request: Request, env: Env, deployed?: Deploye
   const visit = await currentVisit(request, env);
   if (!visit) return pinPage(env, search, "It's been a while. Enter your PIN again.");
   const app = visit.connect;
-  const connect: Connect = app && deployed && (() => deployed.letIn(env, app));
+  const connect: Connect = app && deployed && (() => letInUnlessCancelled(env, app.id, () => deployed.letIn(env, app)));
   if (isLimit(action)) return takeLimit(env, action, data);
   switch (action) {
     case "key":
@@ -743,8 +763,7 @@ export async function handleSetup(request: Request, env: Env, deployed?: Deploye
     case "certificate-password":
       return takeStep(env, connect, action, data);
     case "cancel":
-      await vaultOf(env).dropSetup();
-      return connect ? endVisit(env, show({ title: "OK, nothing was connected.", body: `<p>You can close this page.</p>` })) : goTo("");
+      return cancel(env, app);
     case "new-password":
       return takeNewPassword(request, env, connect, data);
     case "try":

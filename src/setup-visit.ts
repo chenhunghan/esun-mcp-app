@@ -4,7 +4,7 @@
  */
 import type { Connecting } from "./authorize.js";
 import { demoMode } from "./backend.js";
-import { Sealer } from "./crypto.js";
+import { randomId, Sealer } from "./crypto.js";
 import { encryptionKey, type Env } from "./env.js";
 
 /** Demo mode on the owner's own computer has another: browsers would send both servers there the same one */
@@ -14,7 +14,7 @@ export const VISIT_MS = 15 * 60_000;
 export interface Visit {
   until: number;
   /** The app whose connection brought the owner here: allowed with the PIN, let in once E.SUN's login works */
-  connect?: Connecting;
+  connect?: Connecting & { id: string };
 }
 
 function sealer(env: Env) {
@@ -28,7 +28,7 @@ function cookie(env: Env, value: string, maxAgeSeconds: number): string {
 
 /** The cookie for a visit that starts now. Only after a right PIN. */
 export async function startVisit(env: Env, connect?: Connecting): Promise<string> {
-  const visit: Visit = { until: Date.now() + VISIT_MS, ...(connect && { connect }) };
+  const visit: Visit = { until: Date.now() + VISIT_MS, ...(connect && { connect: { ...connect, id: randomId() } }) };
   return cookie(env, await sealer(env).seal("setup-session", visit), VISIT_MS / 1000);
 }
 

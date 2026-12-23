@@ -415,6 +415,16 @@ describe("credentials", () => {
   });
 });
 
+it("ends a connection once: what came first counts, for as long as its pages may be open", async () => {
+  expect(await vault.endConnection("a", "cancel", 1000)).toBe("cancel");
+  expect(await vault.endConnection("a", "connect", 1000)).toBe("cancel");
+  expect(await vault.endConnection("b", "connect", 1000)).toBe("connect");
+  expect(await vault.endConnection("b", "cancel", 1000)).toBe("connect");
+  now += 1000;
+  await vault.endConnection("c", "connect", 1000);
+  expect(JSON.stringify([...storage.data])).not.toContain('"a"');
+});
+
 it("taipeiDay is UTC+8", () => {
   expect(taipeiDay(Date.UTC(2026, 11, 21, 15, 59))).toBe("2026-12-21");
   expect(taipeiDay(Date.UTC(2026, 11, 21, 16, 0))).toBe("2026-12-22");

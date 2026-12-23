@@ -87,6 +87,10 @@ const ORDER_SNAPSHOT = "order-snapshot";
 const SETUP = "setup-steps";
 /** The ids of finished steps, and until when a page of theirs may still be open */
 const USED = "setup-used";
+/** How connections that waited for the setup ended, and until when that's kept */
+const ENDED = "connections-ended";
+
+export type Ending = "connect" | "cancel";
 
 /** The date in Taipei (UTC+8, no daylight saving), YYYY-MM-DD. */
 export function taipeiDay(now: number): string {
@@ -210,6 +214,20 @@ export class Vault {
   /** The login with something retyped. Null when it was replaced or removed since `version`, so a double press saves it once. */
   async replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
     return (await this.credentials())?.version === version ? this.saveCredentials(sealed, info) : null;
+  }
+
+  /**
+   * Ends a connection that waited for the setup, and returns how: whichever
+   * came first counts. So a login that's still running can't let an app in
+   * after the owner was told that nothing was connected.
+   */
+  async endConnection(id: string, how: Ending, ttlMs: number): Promise<Ending> {
+    const kept = (await this.storage.get<Record<string, { how: Ending; until: number }>>(ENDED)) ?? {};
+    const ended = Object.fromEntries(Object.entries(kept).filter(([, e]) => e.until > this.now()));
+    const before = ended[id];
+    if (before) return before.how;
+    await this.storage.put(ENDED, { ...ended, [id]: { how, until: this.now() + ttlMs } });
+    return how;
   }
 
   /** Deletes what the steps have so far, or with `expired` only what's past its time: when to look again, if anything is left. */

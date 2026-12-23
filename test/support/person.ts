@@ -95,6 +95,22 @@ export function testServer(extra: Partial<Env> = {}, now: () => number = () => D
 const unescape = (s: string) => s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
 const words = (html: string) => unescape(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
+/** Makes the next call of this method wait for `answer`; `asked` is when it came. */
+export function holdNext<T extends object>(object: T, method: keyof T) {
+  let came!: () => void;
+  let answer!: () => void;
+  const asked = new Promise<void>((r) => (came = r));
+  const held = new Promise<void>((r) => (answer = r));
+  const real = object[method] as (...args: unknown[]) => Promise<unknown>;
+  object[method] = (async (...args: unknown[]) => {
+    object[method] = real as T[keyof T];
+    came();
+    await held;
+    return real.apply(object, args);
+  }) as T[keyof T];
+  return { asked, answer };
+}
+
 /** Someone with a browser: they can press only what's on the page in front of them. */
 export class Person {
   html = "";

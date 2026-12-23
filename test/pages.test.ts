@@ -10,7 +10,7 @@ import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICK
 import { readAmount } from "../src/setup.js";
 import { DEFAULT_SETTINGS, type OrderSettings, type SetupParts } from "../src/vault.js";
 import { ORIGIN } from "./support/env.js";
-import { Person, testServer } from "./support/person.js";
+import { holdNext, Person, testServer } from "./support/person.js";
 
 // Market data only names the stock and gives its band; the real one is another service
 vi.mock("../src/market.js", async (original) => {
@@ -215,6 +215,44 @@ describe("connecting an assistant", () => {
     expect(await p.see("Connect", "3 Cancelled")).toContain("nothing was connected");
     expect(p.seen.join()).not.toContain("?code=");
     expect((await p.open("/setup")).text).toContain("Enter your PIN");
+  });
+
+  it("connects nothing after Cancel while E.SUN is still answering, or says that it was too late", async () => {
+    const server = testServer();
+    const { env, owner } = server;
+    const grants = async () => (await env.OAUTH_KV.list({ prefix: "grant:" })).keys.length;
+    const p = new Person(env);
+    await p.open(await signInLink(p, CLAUDE));
+    await p.press("Allow", { pin: PIN });
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    const other = p.copy();
+    const { asked, answer } = holdNext(env.ESUN.get(env.ESUN.idFromName("owner")), "reconfigure");
+    const finishing = p.press("Next", { "certificate-password": CERT_PASSWORD });
+    await asked;
+    await other.press("Cancel");
+    expect(await other.see("Connect", "3 Cancelled")).toContain("nothing was connected");
+    answer();
+    await finishing;
+    expect(await p.see("Connect", "3 Cancelled while E.SUN answered")).toContain("nothing was connected");
+    expect(p.text).toContain("Your E.SUN login is saved.");
+    expect(await owner.credentials()).not.toBeNull();
+    expect(await grants()).toBe(0);
+    expect(p.seen.join()).not.toContain("?code=");
+
+    await owner.clearCredentials();
+    await p.open(await signInLink(p, CLAUDE));
+    await p.press("Allow", { pin: PIN });
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: PASSWORD });
+    await p.press("Next", { p12: p12() });
+    const late = p.copy();
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(p.text).toContain("Go back to Claude.");
+    await late.press("Cancel");
+    expect(await late.see("Connect", "3 Too late to cancel")).toContain("may be connected already");
+    expect(await grants()).toBe(1);
   });
 });
 

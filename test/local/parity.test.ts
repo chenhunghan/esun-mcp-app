@@ -98,13 +98,14 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
   it("read the account the same", async () => {
     for (const side of sides) expect((await side.owner.saveKey(FAKE_ACCOUNT)).html).toContain("Key saved and logged in to E.SUN (simulation)");
     for (const name of ["esun_holdings", "esun_orders", "esun_settlements", "esun_balance", "esun_market_status", "esun_trade_status", "esun_order_limits"]) expect((await call(name)).isError, name).toBeFalsy();
-    await call("esun_fills", { range: "3d" });
-    await call("esun_fills", { range: "3d", start: "2026-12-01", end: "2026-12-02" });
-    await call("esun_order_history", { start: "yesterday", end: "2026-12-20" });
-    await call("esun_quote", { symbol: "2884" });
-    await call("esun_ticker", { symbol: "2884" });
-    await call("esun_ticker", { symbol: "0000" });
-    await call("esun_candles", { symbol: "2884" });
+    const dates = { start: "2026-12-01", end: "2026-12-20" };
+    for (const [name, args] of [["esun_fills", { range: "3d" }], ["esun_fills", dates], ["esun_order_history", dates], ["esun_quote", { symbol: "2884" }], ["esun_ticker", { symbol: "2884" }]] as const) {
+      expect((await call(name, args)).isError, name).toBeFalsy();
+    }
+    // The emulator has no candles
+    for (const [name, args] of [["esun_candles", { symbol: "2884" }], ["esun_fills", { range: "3d", ...dates }], ["esun_order_history", { ...dates, start: "yesterday" }], ["esun_ticker", { symbol: "0000" }]] as const) {
+      expect((await call(name, args)).isError, name).toBe(true);
+    }
   });
 
   it("prepare, refuse, send, change and cancel orders the same", async () => {
@@ -133,7 +134,6 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
 
     await call("esun_change_price", { orderNo, price: 36.5 });
     expect(await approve()).toContain("E.SUN accepted the change");
-    await call("esun_change_price", { orderNo: "ZZZZZ", price: 36.5 });
     await call("esun_cancel_order", { orderNo, shares: 1000 });
     expect(await approve()).toContain("E.SUN accepted the cancel");
     for (const side of sides) expect(side.emulator.orders[0]).toMatchObject({ price: 36.5, cancelled: 1 });

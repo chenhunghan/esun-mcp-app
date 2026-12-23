@@ -147,9 +147,13 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     await app.close();
     const pid = computer.server();
     const { number } = computer.emulator.orders[0]!;
-    await wait(1500);
+    const reads = () => computer.count("/trade/orderResult");
+    await until("the server to see the order", () => reads() > 0);
+    await wait(500);
+    const before = reads();
     computer.emulator.fill(number, 1);
-    await wait(3000);
+    await until("the server to see the fill", () => reads() > before);
+    await wait(1000);
     expect(running(pid)).toBe(true);
 
     app = await computer.assistant();

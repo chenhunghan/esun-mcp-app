@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { PassThrough, type Duplex } from "node:stream";
+import { PassThrough, type Duplex, type Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -18,6 +18,8 @@ import { InUseError, isBroken, Lock, Store } from "./storage.js";
 import { serve } from "./web.js";
 
 const CHECK_MS = 30_000;
+/** The answer to a command that can go on with this server. One byte, so it never comes in parts. */
+const STAYS = "y";
 
 const databaseFile = (dir: string) => join(dir, "data.sqlite");
 
@@ -65,9 +67,9 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   let lastUsed = Date.now();
   /** Page requests at work. One may be sending an order, so the server never ends before it's done. */
   let working = 0;
-  let resetting = false;
+  let ending = false;
   const web = await serve(async (request) => {
-    if (resetting) return new Response("This server is being reset.", { status: 503 });
+    if (ending) return new Response("This server is ending.", { status: 503 });
     lastUsed = Date.now();
     working++;
     try {
@@ -80,40 +82,48 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   const running: Running = { env, origin: web.origin };
   const pages = app.pages(running, (chosen) => keepPin(store, env, chosen));
 
-  const assistants = new Set<Socket>();
+  /** The commands told to go on with this server: it doesn't end for a newer version, or by itself, while one is connected */
+  const users = new Set<Socket>();
   const path = socketPath(dir);
   // Only the holder of the lock gets here, so a socket file is left from a crash
   if (process.platform !== "win32") rmSync(path, { force: true });
   const door = createServer((socket) => {
     socket.on("error", () => socket.destroy());
-    firstLine(socket, (line, rest) => {
-      lastUsed = Date.now();
-      if (line === "mcp") {
-        assistants.add(socket);
-        socket.once("close", () => {
-          assistants.delete(socket);
-          lastUsed = Date.now();
-        });
-        serveAssistant(socket, rest, () => app.server(running));
-      } else if (line === "setup") socket.end(app.setupUrl(running));
-      else if (line.startsWith("version ")) {
-        // An update, or an older version that the owner named: that command starts its own server, once nobody uses this one
-        if (line === `version ${app.version}` || assistants.size || working) socket.end("stay");
-        else stop(socket);
-      } else if (line === "reset") reset(socket).catch(() => process.exit(1));
-      else socket.destroy();
-    });
+    hear(socket, socket);
   });
   await new Promise<void>((resolve, reject) => door.once("error", reject).listen(path, resolve));
   objects.start();
 
+  function hear(socket: Socket, from: Readable): void {
+    nextLine(socket, from, (line, rest) => {
+      // Nothing begins here any more: the command starts a new server once this one has ended
+      if (ending) return void socket.destroy();
+      lastUsed = Date.now();
+      if (line.startsWith("version ")) {
+        // An update, or an older version that the owner named: that command starts its own server, once nobody uses this one
+        if (line !== `version ${app.version}` && !users.size && !working) return stop(socket);
+        // Counted before it's told so, on the connection it goes on with: nothing can end the server in between
+        users.add(socket);
+        socket.once("close", () => {
+          users.delete(socket);
+          lastUsed = Date.now();
+        });
+        socket.write(STAYS);
+        hear(socket, rest);
+      } else if (line === "mcp") serveAssistant(socket, rest, () => app.server(running));
+      else if (line === "setup") socket.end(app.setupUrl(running));
+      else if (line === "reset") reset(socket).catch(() => process.exit(1));
+      else socket.destroy();
+    });
+  }
   async function reset(asker: Socket): Promise<void> {
-    resetting = true;
+    ending = true;
     while (working) await delay(50);
     store.clear();
     stop(asker, "done");
   }
   function stop(last?: Socket, answer = ""): void {
+    ending = true;
     objects.stop();
     // Before the lock goes: the next server makes its own
     if (process.platform !== "win32") rmSync(path, { force: true });
@@ -125,20 +135,21 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   }
   setInterval(() => {
     const alarm = objects.nextAlarm();
-    const needed = assistants.size || working || Date.now() - lastUsed < linger || (alarm !== undefined && app.waitsFor(env, alarm));
+    const needed = users.size || working || Date.now() - lastUsed < linger || (alarm !== undefined && app.waitsFor(env, alarm));
     if (!needed) stop();
   }, Math.min(CHECK_MS, linger));
   return true;
 }
 
-/** The first PIN chosen is the one in use, once it's on the disk. */
-export async function keepPin(store: Pick<Store, "put" | "commit">, env: Running["env"], chosen: string): Promise<void> {
+/** The first PIN chosen is the one in use, once it's on the disk; false for any other. */
+export async function keepPin(store: Pick<Store, "put" | "commit">, env: Running["env"], chosen: string): Promise<boolean> {
   const sealed = await app.sealPin(env, chosen);
   // Another page was sent at the same time
-  if (env.OWNER_PIN) return;
+  if (env.OWNER_PIN) return false;
   store.put("local", "pin", sealed);
   store.commit();
   env.OWNER_PIN = chosen;
+  return true;
 }
 
 /** One assistant's session. It ends with the connection, also when that breaks off: else its subscriptions would go on asking E.SUN. */
@@ -169,18 +180,18 @@ export function clearData(dir: string): boolean {
   return true;
 }
 
-/** What the connection is for, and the rest of what it sends. */
-function firstLine(socket: Socket, then: (line: string, rest: PassThrough) => void): void {
+/** The next line a command says, and the rest of what it sends. */
+function nextLine(socket: Socket, from: Readable, then: (line: string, rest: PassThrough) => void): void {
   let seen = Buffer.alloc(0);
   const onData = (chunk: Buffer) => {
     seen = Buffer.concat([seen, chunk]);
     const end = seen.indexOf(10);
     if (end < 0) return void (seen.length > 64 && socket.destroy());
-    socket.off("data", onData);
+    from.off("data", onData);
     const rest = new PassThrough();
     rest.write(seen.subarray(end + 1));
-    socket.pipe(rest);
+    from.pipe(rest);
     then(seen.subarray(0, end).toString(), rest);
   };
-  socket.on("data", onData);
+  from.on("data", onData);
 }

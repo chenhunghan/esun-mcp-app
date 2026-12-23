@@ -48,19 +48,30 @@ async function ask(socket: Socket, what: string, ms: number): Promise<string | n
   return late ? null : answer;
 }
 
-async function askNow(socket: Socket, what: string): Promise<string> {
-  const answer = await ask(socket, what, atMost(ANSWER_MS));
-  if (answer === null) throw new Error(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
-  return answer;
+const noAnswer = () => new Error(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
+
+/** A connection to a server that stays while it's open; null when there's none, or when it ends to make room for this version. */
+async function enter(): Promise<Socket | null> {
+  const socket = await dial();
+  if (!socket) return null;
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => {
+      socket.destroy();
+      fail(noAnswer());
+    }, atMost(ANSWER_MS));
+    const answered = (stays: boolean) => {
+      clearTimeout(timer);
+      done(stays ? socket : null);
+    };
+    socket.once("data", () => answered(true)).once("close", () => answered(false));
+    socket.write(`version ${app.version}\n`);
+  });
 }
 
-/** A connection to the server, started if needed, or again if an older version was running for nobody. */
+/** A connection to the server, started if needed. */
 async function reach(): Promise<Socket> {
-  const running = await dial();
-  if (running && (await askNow(running, `version ${app.version}`))) {
-    const socket = await dial();
-    if (socket) return socket;
-  }
+  const running = await enter();
+  if (running) return running;
   let error = "";
   let ended: number | undefined;
   const start = () => {
@@ -84,7 +95,7 @@ async function reach(): Promise<Socket> {
   };
   let child = start();
   for (const end = Date.now() + START_MS; Date.now() < end && !ended; await delay(50)) {
-    const socket = await dial();
+    const socket = await enter();
     if (socket) {
       child.stderr.destroy();
       child.unref();
@@ -123,8 +134,8 @@ async function main(command: string | undefined): Promise<void> {
     return;
   }
   if (command === "setup") {
-    const url = await askNow(await reach(), "setup");
-    if (!url) throw new Error(`${app.name} didn't answer. Try again.`);
+    const url = await ask(await reach(), "setup", atMost(ANSWER_MS));
+    if (!url) throw noAnswer();
     console.log(`Opening ${url}\nIf no page opens, open that address in a browser on this computer.`);
     openInBrowser(url);
     return;

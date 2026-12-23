@@ -79,7 +79,8 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     expect((await choose("12345")).html).toContain("at least 6 characters");
     expect((await choose("123456", "123457")).html).toContain("differ");
     expect((await choose("123456")).status).toBe(303);
-    await choose("999999");
+    const late = await choose("999999");
+    expect([late.status, late.html]).toEqual([409, expect.stringContaining("You already have a PIN")]);
     expect((await owner.submit("/setup", { action: "pin", pin: "999999" })).status).toBe(400);
     expect((await owner.submit("/setup", { action: "pin", pin: "123456" })).html).toContain("No E.SUN key yet");
     process.kill(computer.server(), "SIGKILL");
@@ -87,6 +88,21 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     expect((await owner.submit("/setup", { action: "pin", pin: "123456" })).status).toBe(200);
     // Not readable at a glance
     expect(readFileSync(join(computer.dir, "data.sqlite")).includes("123456")).toBe(false);
+  });
+
+  it("keeps the first of several PINs sent at once, and tells the others", async () => {
+    const { stdout } = await computer.run(["setup"]);
+    const { origin } = new URL(/http:\S+/.exec(stdout)![0]);
+    const post = (fields: Record<string, string>) => fetch(`${origin}/setup`, { method: "POST", redirect: "manual", headers: { Origin: origin }, body: new URLSearchParams(fields) });
+    const pins = ["111111", "222222", "333333", "444444", "555555"];
+    const answers = await Promise.all(pins.map((pin) => post({ "new-pin": pin, again: pin })));
+    expect(answers.map((r) => r.status).sort()).toEqual([303, 409, 409, 409, 409]);
+    for (const r of answers) {
+      expect(r.headers.getSetCookie()).toEqual([]);
+      if (r.status === 409) expect(await r.text()).toContain("You already have a PIN");
+    }
+    const signedIn = await Promise.all(pins.map(async (pin) => (await post({ action: "pin", pin })).status === 200));
+    expect(signedIn).toEqual(answers.map((r) => r.status === 303));
   });
 
   it("lets no website in", async () => {
@@ -148,12 +164,35 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
   it("makes room for a newer version, once no assistant uses it", async () => {
     const app = await computer.assistant();
     const pid = computer.server();
-    expect(await computer.ask(`version ${pkg.version}`)).toBe("stay");
-    expect(await computer.ask("version 99.0.0")).toBe("stay");
+    expect(await computer.staysFor(pkg.version)).toBe(true);
+    expect(await computer.staysFor("99.0.0")).toBe(true);
     await app.close();
-    await until("the assistant to be gone", async () => (await computer.ask("version 99.0.0")) === "");
+    await until("the assistant to be gone", async () => !(await computer.staysFor("99.0.0")));
     await until("the server to end", () => !running(pid));
     expect(await limits(await computer.assistant())).toMatchObject({ ordersOn: false });
+  });
+
+  it("doesn't end for a newer version once it told a command to go on", async () => {
+    await computer.run(["setup"], { LOCAL_LINGER_MS: "300" });
+    const one = (await computer.dial())!;
+    await one.say(`version ${pkg.version}`);
+    expect(one.seen.answer).not.toBe("");
+    expect(await computer.staysFor("99.0.0")).toBe(true);
+    // Nor by itself
+    await wait(1000);
+    one.seen.answer = "";
+    await one.say("setup");
+    expect(one.seen.answer).toMatch(/^http:/);
+  });
+
+  it("tells no command to go on when it's ending", async () => {
+    await computer.run(["setup"]);
+    const pid = computer.server();
+    const [newer, ...others] = (await Promise.all([1, 2, 3, 4, 5].map(() => computer.dial()))).map((c) => c!);
+    await Promise.all([newer!.say("version 99.0.0"), ...others.map((c) => c.say(`version ${pkg.version}`))]);
+    // The newer one may also have come second: then the server stays for all
+    if (newer!.seen.ended) await until("the server to end", () => !running(pid));
+    for (const c of others) expect(c.seen).toEqual({ answer: newer!.seen.answer, ended: newer!.seen.ended });
   });
 
   it("forgets everything on reset, running or not, or when its file is broken", async () => {
@@ -228,7 +267,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const child = computer.start(["serve"], { TEST_REJECTION: "1" });
     let written = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (written += d));
-    await until("the server to start", async () => (await computer.ask("setup")) !== "");
+    await until("the server to start", async () => (await computer.staysFor(pkg.version)));
     await wait(500);
     expect(child.exitCode).toBeNull();
     expect(written).toBe("");

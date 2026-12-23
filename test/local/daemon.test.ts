@@ -62,7 +62,7 @@ describe("the PIN chosen on the first page", () => {
   it("is the first of two sent at once", async () => {
     const env = testEnv({ OWNER_PIN: undefined });
     const { kept, store } = disk(() => undefined);
-    await Promise.all([keepPin(store, env, "123456"), keepPin(store, env, "654321")]);
+    expect((await Promise.all([keepPin(store, env, "123456"), keepPin(store, env, "654321")])).sort()).toEqual([false, true]);
     expect(kept).toHaveLength(1);
   });
 });

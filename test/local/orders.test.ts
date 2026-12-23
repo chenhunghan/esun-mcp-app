@@ -126,7 +126,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     await until("the order to be sent", () => computer.emulator.orders.length === 1);
     await app.close();
     await wait(1000);
-    expect(await computer.ask("version 99.0.0")).toBe("stay");
+    expect(await computer.staysFor("99.0.0")).toBe(true);
     const reset = computer.run(["reset"]);
     await wait(500);
     expect(computer.servers()).toHaveLength(1);

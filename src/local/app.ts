@@ -7,7 +7,7 @@ import { createServer } from "../server.js";
 import { site } from "../site.js";
 import { EsunVault } from "../vault-do.js";
 import { taipeiDay } from "../vault.js";
-import { choosePinPage } from "./choose-pin.js";
+import { choosePinPage, isPinForm } from "./choose-pin.js";
 import { LocalSession, LocalStream } from "./connections.js";
 import { keyLock } from "./key-lock.js";
 
@@ -48,9 +48,12 @@ export const app = {
   setupUrl: ({ origin }: Running) => `${origin}/setup`,
 
   pages:
-    ({ env }: Running, choosePin: (pin: string) => Promise<void>) =>
-    (request: Request): Promise<Response> =>
-      !env.OWNER_PIN && new URL(request.url).pathname === "/setup" ? choosePinPage(request, choosePin) : site(request, env),
+    ({ env }: Running, choosePin: (pin: string) => Promise<boolean>) =>
+    async (request: Request): Promise<Response> => {
+      // The PIN form also when it comes second, to say that there's a PIN already
+      const choosing = new URL(request.url).pathname === "/setup" && (!env.OWNER_PIN || (await isPinForm(request)));
+      return choosing ? choosePinPage(request, choosePin) : site(request, env);
+    },
 
   server: ({ env, origin }: Running) => createServer({ env, origin, account: accountFor(env), version: pkg.version, updatesLink: null }),
 

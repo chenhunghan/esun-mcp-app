@@ -4,7 +4,7 @@
  */
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
@@ -97,6 +97,7 @@ export async function startComputer(extra: Record<string, string> = {}) {
   const servers = () => notes("servers").map(Number).filter(running);
   const clients: Client[] = [];
   const children: ChildProcessWithoutNullStreams[] = [];
+  const sockets: Socket[] = [];
 
   return {
     command,
@@ -135,19 +136,34 @@ export async function startComputer(extra: Record<string, string> = {}) {
       });
     },
 
-    /** Asks the server what the command would; "" when it isn't there or ends instead. */
-    ask: (line: string) =>
-      new Promise<string>((done) => {
-        if (!existsSync(join(dir, "server.sock"))) return done("");
-        // Relative, as a socket's path can have only about 100 characters
-        const here = process.cwd();
-        process.chdir(dir);
-        const socket = connect("server.sock", () => socket.write(`${line}\n`));
-        process.chdir(here);
-        let answer = "";
-        socket.on("data", (d) => (answer += d)).on("close", () => done(answer));
-        socket.on("error", () => undefined);
-      }),
+    /** A connection to the server, as the command makes it; null when there's no server. */
+    async dial() {
+      if (!existsSync(join(dir, "server.sock"))) return null;
+      // Relative, as a socket's path can have only about 100 characters
+      const here = process.cwd();
+      process.chdir(dir);
+      const socket = connect("server.sock");
+      process.chdir(here);
+      sockets.push(socket);
+      const seen = { answer: "", ended: false };
+      socket.on("data", (d) => (seen.answer += d)).on("error", () => undefined).on("close", () => (seen.ended = true));
+      await until("the connection", () => !socket.connecting);
+      return {
+        seen,
+        say: async (line: string) => {
+          socket.write(`${line}\n`);
+          await until("the server to say something", () => seen.answer !== "" || seen.ended);
+        },
+        end: () => void socket.destroy(),
+      };
+    },
+    /** Whether the server stays when a command of this version comes. */
+    async staysFor(version: string): Promise<boolean> {
+      const c = await this.dial();
+      await c?.say(`version ${version}`);
+      c?.end();
+      return !!c && c.seen.answer !== "";
+    },
 
     /** An assistant that starts the command. */
     async assistant(more: Record<string, string> = {}, options?: ConstructorParameters<typeof Client>[1]): Promise<Client> {
@@ -171,6 +187,7 @@ export async function startComputer(extra: Record<string, string> = {}) {
     async stop(): Promise<void> {
       await Promise.all(clients.map((c) => c.close().catch(() => undefined)));
       for (const child of children) child.kill("SIGKILL");
+      for (const socket of sockets) socket.destroy();
       for (const pid of servers()) end(pid);
       esun.server.closeAllConnections();
       await new Promise((r) => esun.server.close(r));

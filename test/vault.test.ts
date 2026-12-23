@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, taipeiDay, Vault } from "../src/vault.js";
+import { DEFAULT_SETTINGS, taipeiDay, Vault, type CredentialInfo, type SetupParts } from "../src/vault.js";
 import { EsunVault } from "../src/vault-do.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 
@@ -14,6 +14,12 @@ beforeEach(() => {
 });
 
 const on = { ...DEFAULT_SETTINGS, orders: "on" as const };
+
+/** The last step with the parts there are now */
+async function finish(id: string, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
+  const parts = await vault.setupParts(id);
+  return vault.finishSetup(id, parts && parts !== "used" ? parts : {}, sealed, info);
+}
 
 describe("order budget", () => {
   it("refuses every order until the owner turns orders on", async () => {
@@ -99,6 +105,7 @@ describe("confirmations", () => {
 
 describe("the setup steps", () => {
   const MIN = 60_000;
+  const INFO = { account: "1", environment: "simulation" as const, entry: "x" };
 
   it("keeps the parts of one set of steps, and starts over with a new key file", async () => {
     expect(await vault.keepSetupPart("a", "password", "p", 15 * MIN)).toBeNull();
@@ -115,10 +122,10 @@ describe("the setup steps", () => {
   it("deletes the parts when they're used, dropped or old, and remembers a used one for a second press", async () => {
     await vault.keepSetupPart("a", "key", "the sealed file", 15 * MIN);
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
-    expect(await vault.finishSetup("another", "login", info)).toBeNull();
+    expect(await vault.finishSetup("another", { key: "the sealed file" }, "login", info)).toBeNull();
     expect(await vault.setupParts("a")).toEqual({ key: "the sealed file" });
     // Pressed twice: one saves, the other learns that it's done
-    expect([await vault.finishSetup("a", "login", info), await vault.finishSetup("a", "login", info)]).toEqual([1, null]);
+    expect([await finish("a", "login", info), await finish("a", "login", info)]).toEqual([1, null]);
     expect((await vault.credentials())!.version).toBe(1);
     expect([await vault.setupParts("a"), await vault.setupId()]).toEqual(["used", null]);
     expect(JSON.stringify([...storage.data])).not.toContain("the sealed file");
@@ -138,23 +145,43 @@ describe("the setup steps", () => {
     await vault.keepSetupPart("a", "key", "the sealed part", 15 * MIN);
     await vault.clearCredentials();
     expect(JSON.stringify([...storage.data])).not.toContain("the sealed part");
-    expect(await vault.finishSetup("a", "login 2", info)).toBeNull();
+    expect(await finish("a", "login 2", info)).toBeNull();
     expect([await vault.credentials(), await vault.setupParts("a")]).toEqual([null, null]);
+  });
+
+  it("saves nothing made from a part that was typed again meanwhile", async () => {
+    await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+    await vault.keepSetupPart("a", "password", "mistyped", 15 * MIN);
+    const before = (await vault.setupParts("a")) as SetupParts;
+    await vault.keepSetupPart("a", "password", "corrected", 15 * MIN);
+    expect(await vault.finishSetup("a", before, "login", INFO)).toBeNull();
+    expect([await vault.credentials(), await vault.setupParts("a")]).toEqual([null, { key: "k", password: "corrected" }]);
+    expect(await finish("a", "login", INFO)).toBe(1);
+  });
+
+  it("ends the steps when another login is saved or a password retyped", async () => {
+    for (const save of [() => vault.saveCredentials("another", INFO), () => vault.replaceCredentials(1, "retyped", INFO)]) {
+      await vault.keepSetupPart("a", "key", "k", 15 * MIN);
+      const parts = (await vault.setupParts("a")) as SetupParts;
+      const version = await save();
+      expect(await vault.finishSetup("a", parts, "login", INFO)).toBeNull();
+      expect([(await vault.credentials())!.version, await vault.setupParts("a")]).toEqual([version, null]);
+    }
   });
 
   it("never starts over with steps that were used, also after others, until no page of theirs is left", async () => {
     const info = { account: "1", environment: "simulation" as const, entry: "x" };
     await vault.keepSetupPart("a", "key", "k", 15 * MIN);
-    await vault.finishSetup("a", "login", info);
+    await finish("a", "login", info);
     expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBeNull();
     await vault.keepSetupPart("b", "key", "k2", 15 * MIN);
     expect(await vault.keepSetupPart("a", "key", "k", 15 * MIN)).toBeNull();
     expect([await vault.setupParts("a"), await vault.setupParts("b")]).toEqual(["used", { key: "k2" }]);
-    await vault.finishSetup("b", "login 2", info);
+    await finish("b", "login 2", info);
     expect([await vault.setupParts("a"), await vault.setupParts("b")]).toEqual(["used", "used"]);
     now += 15 * MIN;
     await vault.keepSetupPart("c", "key", "k3", 15 * MIN);
-    await vault.finishSetup("c", "login 3", info);
+    await finish("c", "login 3", info);
     expect(JSON.stringify([...storage.data])).not.toMatch(/"[ab]"/);
   });
 
@@ -207,10 +234,10 @@ describe("the setup steps", () => {
     await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
     const info = { account: "1", environment: "production" as const, entry: "x" };
     await vault.keepSetupPart("a", "key", "k", 15 * MIN);
-    const version = (await vault.finishSetup("a", "login", info))!;
+    const version = (await finish("a", "login", info))!;
     expect((await vault.settings()).orders).toBe("off");
     await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
-    expect(await vault.finishSetup("a", "login", info)).toBeNull();
+    expect(await finish("a", "login", info)).toBeNull();
     await vault.replaceCredentials(version, "retyped", info);
     expect((await vault.settings()).orders).toBe("on");
   });

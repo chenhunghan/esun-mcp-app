@@ -8,7 +8,7 @@ import { EsunError } from "../src/esun/client.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICKET_TTL_MS } from "../src/orders.js";
 import { readAmount } from "../src/setup.js";
-import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
+import { DEFAULT_SETTINGS, type OrderSettings, type SetupParts } from "../src/vault.js";
 import { ORIGIN } from "./support/env.js";
 import { Person, testServer } from "./support/person.js";
 
@@ -428,6 +428,31 @@ describe("the E.SUN login, a step at a time", () => {
     expect(p.address).toBe("/setup?at=password");
   });
 
+  it("saves what was typed last, not what the last step started with", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    const p = await signedIn(server);
+    await p.press("Next", { ini: ini() });
+    await p.press("Next", { password: PASSWORD });
+    const id = (await owner.setupId())!;
+    const { password } = (await owner.setupParts(id)) as SetupParts;
+    await p.open("/setup?at=password");
+    await p.press("Next", { password: "mistyped" });
+    await p.press("Next", { p12: p12() });
+    const vault = env.vaults.get("owner")!;
+    const finish = vault.finishSetup.bind(vault);
+    vault.finishSetup = async (...args) => {
+      vault.finishSetup = finish;
+      await vault.keepSetupPart(id, "password", password!, 60_000);
+      return finish(...args);
+    };
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect(p.text).toContain("The certificate's password");
+    expect([await owner.credentials(), esun.logins]).toEqual([null, 0]);
+    await p.press("Next", { "certificate-password": CERT_PASSWORD });
+    expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe(PASSWORD);
+  });
+
   it("drops the files on Cancel", async () => {
     const server = testServer();
     const p = await signedIn(server);
@@ -787,6 +812,23 @@ describe("settings", () => {
     for (const page of [p, empty]) expect(page.text).toContain("Your E.SUN login has changed");
     expect((await openCredentials(env, (await owner.credentials())!.sealed)).password).toBe("the-other-one");
     expect(esun.logins).toBe(1);
+  });
+
+  it("removes only the login it was asked about", async () => {
+    const server = testServer();
+    const { env, owner } = server;
+    await saveLogin(env);
+    const p = await signedIn(server, "/setup?at=remove");
+    await saveCredentials(env, { ...(await openCredentials(env, (await owner.credentials())!.sealed)), password: "a-new-one" });
+    await p.press("Remove");
+    expect(p.text).toContain("login has changed");
+    expect(await owner.credentials()).not.toBeNull();
+    await p.open("/setup?at=remove");
+    const late = p.form("Remove");
+    await p.go(late.clone() as Request);
+    expect(await owner.credentials()).toBeNull();
+    await p.go(late);
+    expect(p.text).toContain("login is removed");
   });
 
   it("lists the assistants and disconnects one", async () => {

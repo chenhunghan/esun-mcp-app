@@ -33,8 +33,8 @@ export class EsunVault extends DurableObject<Env> {
   saveCredentials(sealed: string, info: Omit<CredentialInfo, "savedAt">) {
     return this.vault.saveCredentials(sealed, info);
   }
-  clearCredentials() {
-    return this.vault.clearCredentials();
+  clearCredentials(version?: number) {
+    return this.vault.clearCredentials(version);
   }
   settings() {
     return this.vault.settings();
@@ -53,8 +53,8 @@ export class EsunVault extends DurableObject<Env> {
   setupId() {
     return this.vault.setupId();
   }
-  finishSetup(id: string, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
-    return this.vault.finishSetup(id, sealed, info);
+  finishSetup(id: string, parts: SetupParts, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
+    return this.vault.finishSetup(id, parts, sealed, info);
   }
   replaceCredentials(version: number, sealed: string, info: Omit<CredentialInfo, "savedAt">) {
     return this.vault.replaceCredentials(version, sealed, info);

@@ -6,7 +6,7 @@
  */
 import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env, type LockedKey } from "./env.js";
-import type { CredentialInfo } from "./vault.js";
+import type { CredentialInfo, SetupParts } from "./vault.js";
 
 export interface Credentials {
   entry: string;
@@ -102,7 +102,7 @@ function sealer(env: Env): Sealer {
 }
 
 /** What a login was made from: the setup steps, which are used up with it, or the version it changes. */
-export type MadeFrom = { steps: string } | { version: number };
+export type MadeFrom = { steps: string; parts: SetupParts } | { version: number };
 
 /** The new login's version. Null when what it was made from is gone already, and nothing is saved. */
 export async function saveCredentials(env: Env, c: Credentials, certExpires?: string, from?: MadeFrom): Promise<number | null> {
@@ -115,7 +115,7 @@ export async function saveCredentials(env: Env, c: Credentials, certExpires?: st
   };
   const vault = vaultOf(env);
   if (!from) return vault.saveCredentials(sealed, info);
-  return "steps" in from ? vault.finishSetup(from.steps, sealed, info) : vault.replaceCredentials(from.version, sealed, info);
+  return "steps" in from ? vault.finishSetup(from.steps, from.parts, sealed, info) : vault.replaceCredentials(from.version, sealed, info);
 }
 
 export function openCredentials(env: Env, sealed: string): Promise<Credentials> {

@@ -41,7 +41,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
       { name: "deployed", origin: worker.origin, owner: deployed, app: await connectApp(worker.origin, deployed), emulator: worker.emulator, approve: (url) => deployed.approve(url), tickets: [] },
       { name: "local", origin: own.origin, owner: own, app: await computer.assistant(), emulator: computer.emulator, approve: (url) => own.approve(url, PASSWORD), tickets: [] },
     ];
-    for (const { owner } of sides) await owner.submit("/setup", { action: "remove" });
+    for (const { owner } of sides) await owner.answer("/setup?at=remove", {});
   }, 90_000);
   afterAll(() => Promise.all([worker?.stop(), computer?.stop()]));
 
@@ -158,7 +158,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
 
   it("forget a removed key the same", async () => {
     await call("esun_place_order", { ...BUY, shares: 1000 });
-    for (const side of sides) expect((await side.owner.submit("/setup", { action: "remove" })).html).toContain("Your E.SUN login is removed");
+    for (const side of sides) expect((await side.owner.answer("/setup?at=remove", {})).html).toContain("Your E.SUN login is removed");
     expect(await approve()).toContain("This order isn&#39;t here any more");
     await both((side) => side.app.callTool({ name: "esun_order_result", arguments: { ticket: side.tickets.at(-1)! } }));
     await call("esun_holdings");

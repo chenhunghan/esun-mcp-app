@@ -132,7 +132,7 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
   });
 
   it("asks for setup once the key is removed", async () => {
-    expect((await owner.submit("/setup", { action: "remove" })).html).toContain("Your E.SUN login is removed");
+    expect((await owner.answer("/setup?at=remove", {})).html).toContain("Your E.SUN login is removed");
     const r = await app.callTool({ name: "esun_holdings", arguments: {} });
     expect(r.isError).toBe(true);
     expect((r.content as { text: string }[])[0]!.text).toContain("/setup");

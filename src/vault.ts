@@ -123,18 +123,22 @@ export class Vault {
     return version;
   }
 
-  /** Deletes the login and the next one's parts: a last step still on its way would bring one back. */
-  async clearCredentials(): Promise<void> {
+  /** With a `version`, only that login: false, and nothing is deleted, when another was saved since. */
+  async clearCredentials(version?: number): Promise<boolean> {
+    const saved = await this.credentials();
+    if (saved && version !== undefined && version !== saved.version) return false;
     await this.storage.delete("credentials");
-    await this.storage.delete(SETUP);
     await this.dropForOldKey();
+    return true;
   }
 
   /**
    * What was asked for or prepared with the old key may be for another account
    * or environment: its answers go, and so do the orders nobody confirmed yet.
+   * The setup steps go too: their last one would put an older login back.
    */
   private async dropForOldKey(): Promise<void> {
+    await this.storage.delete(SETUP);
     const copy = await this.storage.get(`cache:${ORDER_SNAPSHOT}`);
     await this.cacheDrop();
     if (copy) await this.storage.put(`cache:${ORDER_SNAPSHOT}`, copy);
@@ -199,13 +203,12 @@ export class Vault {
   /**
    * The last step, all at once: saves the key made of these parts and deletes
    * them. Null when they're used or gone, so a double press saves and logs in
-   * once. The id stays a while, to tell that press from a lost one and never
-   * to start over with it.
+   * once, and when one of them was replaced meanwhile. The id stays a while, to
+   * tell a second press from a lost one and never to start over with it.
    */
-  async finishSetup(id: string, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
+  async finishSetup(id: string, parts: SetupParts, sealed: string, info: Omit<CredentialInfo, "savedAt">): Promise<number | null> {
     const s = await this.storage.get<SetupSteps>(SETUP);
-    if (s?.id !== id || s.until <= this.now()) return null;
-    await this.storage.delete(SETUP);
+    if (s?.id !== id || s.until <= this.now() || JSON.stringify(s.parts) !== JSON.stringify(parts)) return null;
     await this.storage.put(USED, { ...(await this.usedSteps()), [id]: s.until });
     return this.saveCredentials(sealed, info);
   }

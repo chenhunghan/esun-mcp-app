@@ -21,7 +21,7 @@ import { checkPin, limitedTry, pinIsDigits, sameOrigin } from "./pin.js";
 import { SessionClient, type LoginFailure } from "./session.js";
 import { currentVisit, endedVisit, startVisit, VISIT_MS } from "./setup-visit.js";
 import type { Deployed } from "./site.js";
-import type { CredentialInfo, OrderSettings } from "./vault.js";
+import type { CredentialInfo, OrderSettings, SetupParts } from "./vault.js";
 
 const MAX_KEY_BYTES = 16 * 1024;
 const MAX_CERTIFICATE_BYTES = 64 * 1024;
@@ -96,6 +96,8 @@ function pinPage(env: Env, search: string, error?: string): Response {
 
 interface Steps {
   id: string;
+  /** What it was all opened from */
+  parts: SetupParts;
   key: KeyFile;
   /** The file has no account number, so it's asked for with the password */
   asksAccount: boolean;
@@ -113,6 +115,7 @@ async function stepsOf(env: Env, id: string | null): Promise<Steps | "used" | nu
   const key = await open<KeyFile>("key", parts.key!);
   return {
     id: id!,
+    parts,
     key: { ...key, account: key.account || login?.account || "" },
     asksAccount: !key.account,
     ...(login && { password: login.password }),
@@ -320,10 +323,13 @@ async function takeStep(env: Env, connect: Connect, action: "password" | "certif
     env,
     { ...s.key, password: s.password, ...signingKey, certificate: toBase64(cert.certificate), certificateCN: cert.subjectCN },
     lastDay,
-    { steps: s.id },
+    { steps: s.id, parts: s.parts },
   );
   if (saved) return done(env, connect, s.id, saved, "saved");
-  return (await stepsOf(env, s.id)) === "used" ? done(env, connect, s.id, await savedVersion(env), "check") : startAgain();
+  const now = await stepsOf(env, s.id);
+  if (now === "used") return done(env, connect, s.id, await savedVersion(env), "check");
+  // Something was typed again meanwhile, and that counts
+  return now ? goTo("certificate-password") : startAgain();
 }
 
 /** Whether what the server keeps gives away the certificate's password: then the saved files alone could send orders. */
@@ -487,15 +493,17 @@ async function test(env: Env, press: string, version: number): Promise<Response>
   return show({ title: "It works", above: TICK, body: `<p>E.SUN answered.</p><div class="end"><a class="go" href="/setup">Back to settings</a></div>` });
 }
 
-function removePage(): Response {
+async function removePage(env: Env): Promise<Response> {
+  const saved = await vaultOf(env).credentials();
+  if (!saved) return goTo("key");
   return show({
     title: "Remove your E.SUN login?",
-    body: `<p>Your assistants stop seeing your account. Orders waiting for your answer are dropped.</p>${form("remove", "remove", end("Remove", link("Keep it", "login")))}`,
+    body: `<p>Your assistants stop seeing your account. Orders waiting for your answer are dropped.</p>${form("remove", "remove", versionField(saved.version) + end("Remove", link("Keep it", "login")))}`,
   });
 }
 
-async function remove(env: Env): Promise<Response> {
-  await vaultOf(env).clearCredentials();
+async function remove(env: Env, version: number): Promise<Response> {
+  if (!(await vaultOf(env).clearCredentials(version))) return changedMeanwhile("login");
   if (!demoMode(env)) await new SessionClient(env).forget().catch(() => undefined);
   return show({ title: "Your E.SUN login is removed", above: TICK, body: `<p>The files and passwords are deleted here.</p><div class="end"><a class="go" href="/setup">Back to settings</a></div>` });
 }
@@ -674,7 +682,7 @@ async function pageAt(request: Request, env: Env, deployed?: Deployed): Promise<
     case "login":
       return loginPage(env);
     case "remove":
-      return removePage();
+      return removePage(env);
     case "orders":
       return ordersPage(env);
     case "confirm":
@@ -743,7 +751,7 @@ export async function handleSetup(request: Request, env: Env, deployed?: Deploye
       return action === "try" ? done(env, connect, pressOf(data), version, "again") : test(env, pressOf(data), version);
     }
     case "remove":
-      return remove(env);
+      return remove(env, versionOf(data));
     case "confirm": {
       if (env.OWN_COMPUTER) return goTo("orders");
       const saved = await vaultOf(env).saveSettings({ confirm: data.get("confirm") === "chat" ? "chat" : "page" }, versionOf(data));

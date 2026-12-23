@@ -237,7 +237,7 @@ describe("what's kept of the key", { timeout: 30_000 }, () => {
     const middle = (s: string) => Buffer.from(s.slice(1000, 1100));
     for (const bytes of files()) expect(bytes.includes(middle(first.sealed))).toBe(false);
     expect(files()[0]!.includes(middle(second.sealed))).toBe(true);
-    expect((await owner.submit("/setup", { action: "remove" })).html).toContain("Your E.SUN login is removed");
+    expect((await owner.answer("/setup?at=remove", {})).html).toContain("Your E.SUN login is removed");
     for (const bytes of files()) expect(bytes.includes(middle(second.sealed))).toBe(false);
   });
 });

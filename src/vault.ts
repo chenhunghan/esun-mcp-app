@@ -257,7 +257,8 @@ export class Vault {
   private async peek(bucket: string, limit: number, windowMs: number): Promise<Limited> {
     const now = this.now();
     const hits = ((await this.storage.get<number[]>(`rate:${bucket}`)) ?? []).filter((t) => now - t < windowMs);
-    return hits.length >= limit ? { ok: false, retryAfterMs: windowMs - (now - hits[0]!) } : { ok: true };
+    // Not simply the oldest: there are more than the limit once the owner lowered it
+    return hits.length >= limit ? { ok: false, retryAfterMs: windowMs - (now - hits[hits.length - limit]!) } : { ok: true };
   }
 
   /**

@@ -72,6 +72,18 @@ describe("order budget", () => {
     expect((await vault.reserveOrder(0)).ok).toBe(true);
   });
 
+  it("says when the next one goes through, also after the owner lowered the number an hour", async () => {
+    await vault.saveSettings({ ...on, actionsPerHour: 3 });
+    for (let i = 0; i < 3; i++) {
+      expect((await vault.reserveOrder(0)).ok).toBe(true);
+      now += 10 * 60_000;
+    }
+    await vault.saveSettings({ actionsPerHour: 1 });
+    // The last of the three has to be an hour old, not the first
+    expect(await vault.reserveOrder(0)).toMatchObject({ reason: "hourly", message: expect.stringContaining("Try again in 50 minutes") });
+    now += 50 * 60_000;
+    expect((await vault.reserveOrder(0)).ok).toBe(true);
+  });
 });
 
 describe("confirmations", () => {

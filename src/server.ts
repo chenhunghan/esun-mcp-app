@@ -197,9 +197,10 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     },
     () =>
       guarded(origin, async () => {
-        const b = await vault.budget();
+        const demo = demoMode(env);
+        const b = await vault.budget(demo ? "demo" : undefined);
         const s = b.settings;
-        const money = demoMode(env) ? "demo" : b.environment && moneyIn(b.environment);
+        const money = demo ? "demo" : b.environment && moneyIn(b.environment);
         return about(money, {
           ordersOn: s.orders === "on",
           confirmation: confirmIn(env, s),

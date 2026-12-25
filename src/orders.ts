@@ -190,7 +190,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
   }
   // Not told by the amount: a small order's rise can round to 0 too
   const shrinks = ticket.kind === "cancel" || (ticket.kind === "change_price" && ticket.price < Number(ticket.ref.odPrice));
-  const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined, shrinks);
+  const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined, shrinks, ticket.money);
   if (!reservation.ok) {
     const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.`, limit: reservation.reason };
     await vault.settleTicket(id, JSON.stringify(outcome));
@@ -218,7 +218,7 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
       };
     } else {
       // Kept booked if this fails: the budget errs on the side of less
-      if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd).catch(() => undefined);
+      if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd, ticket.money).catch(() => undefined);
       if (e.code === KEY_CHANGED) outcome = { status: "refused", message: "The E.SUN key was changed after this was prepared, so it wasn't carried out. Nothing was changed at E.SUN. Prepare it again if you still want it." };
       else if (e.code === LOGIN_REFUSED) outcome = { status: "failed", message: `${e.message} Nothing was changed at E.SUN. Check the E.SUN login in this server's settings first.` };
       else outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };

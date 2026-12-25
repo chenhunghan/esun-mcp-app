@@ -568,7 +568,7 @@ describe("a key replaced or removed meanwhile", () => {
     expect(out.message).toContain("key was changed");
     expect(out.message).not.toContain("E.SUN refused");
     expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
-    expect((await vault.budget()).usedTwd).toBe(0);
+    expect((await vault.budget("practice")).usedTwd).toBe(0);
     expect(wake).not.toHaveBeenCalled();
   });
 

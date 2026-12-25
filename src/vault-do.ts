@@ -7,6 +7,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import type { Env } from "./env.js";
+import type { Money } from "./esun/client.js";
 import { Vault, type CredentialInfo, type Ending, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
 
 export class EsunVault extends DurableObject<Env> {
@@ -88,14 +89,14 @@ export class EsunVault extends DurableObject<Env> {
   cacheDrop(prefix?: string) {
     return this.vault.cacheDrop(prefix);
   }
-  reserveOrder(amountTwd: number, orderValueTwd?: number, shrinks?: boolean) {
-    return this.vault.reserveOrder(amountTwd, orderValueTwd, shrinks);
+  reserveOrder(amountTwd: number, orderValueTwd?: number, shrinks?: boolean, money?: Money) {
+    return this.vault.reserveOrder(amountTwd, orderValueTwd, shrinks, money);
   }
-  releaseOrder(day: string, amountTwd: number) {
-    return this.vault.releaseOrder(day, amountTwd);
+  releaseOrder(day: string, amountTwd: number, money?: Money) {
+    return this.vault.releaseOrder(day, amountTwd, money);
   }
-  budget() {
-    return this.vault.budget();
+  budget(money?: Money) {
+    return this.vault.budget(money);
   }
   createTicket(id: string, sealed: string, ttlMs: number) {
     return this.vault.createTicket(id, sealed, ttlMs);

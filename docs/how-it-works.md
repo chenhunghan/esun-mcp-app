@@ -138,7 +138,7 @@ sequenceDiagram
 
 **Replacing or removing the key** cancels every order still waiting for confirmation, since it was prepared for the old key's account. Removing it also deletes the stored login and market-data token, and a request still running can't store them again.
 
-**From practice to real money,** or to another account's real money, the order settings start over: orders are off until the owner turns them on for that account, and a choice to confirm in the chat is gone. It happens in the same call that saves the login. A new password for the same account changes nothing.
+**From practice to real money,** or to another account's real money, the order settings start over: orders are off until the owner turns them on for that account, and a choice to confirm in the chat is gone. It happens in the same call that saves the login. What was practised doesn't count against the day's limit for real money, but what another real account used that day does. A new password for the same account changes nothing.
 
 **A page that was open while another window changed the login** saves nothing and says so: a password is saved only for the account it was typed for, and orders are turned on only for the login the page was made for.
 
@@ -430,6 +430,7 @@ sequenceDiagram
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
 - **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
 - **`verify/limits.tla.ts`:** the owner sets the day's limit below what's used while price changes wait. Cancels and lower prices still go through, and nothing that makes an order bigger does.
+- **`verify/practice.tla.ts`:** the owner goes from practice to real money and back on one day, also while an order is on its way. What's used is each money's own, and real orders stay within the day's limit.
 
 ## What's not verified yet
 

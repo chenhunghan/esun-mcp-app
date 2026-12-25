@@ -3,6 +3,7 @@
  * input gates make each one atomic: no request can slip in between a check
  * and its write.
  */
+import { moneyIn, type Money } from "./esun/client.js";
 
 /** The subset of DurableObjectStorage the vault uses, so tests can pass a Map. */
 export interface VaultStorage {
@@ -96,6 +97,9 @@ export type Ending = "connect" | "cancel";
 export function taipeiDay(now: number): string {
   return new Date(now + 8 * 3_600_000).toISOString().slice(0, 10);
 }
+
+/** Each kind of money has its own budget a day: practice doesn't use up what the owner allows for real orders. */
+const budgetKey = (day: string, money: Money) => `budget:${money === "real" ? "" : `${money}:`}${day}`;
 
 export class Vault {
   constructor(
@@ -330,7 +334,7 @@ export class Vault {
    * `releaseOrder` if E.SUN never received it. `shrinks`: a cancel or a lower
    * price, which goes through also when the day's limit is below what's used.
    */
-  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd, shrinks = false): Promise<Reservation> {
+  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd, shrinks = false, money: Money = "real"): Promise<Reservation> {
     const s = await this.settings();
     if (s.orders !== "on") {
       return { ok: false, reason: "orders_off", message: "Orders are turned off in the settings." };
@@ -339,7 +343,7 @@ export class Vault {
       return { ok: false, reason: "per_order", message: `This order is about ${orderValueTwd.toLocaleString("en-US")} TWD; the limit for one order is ${s.perOrderLimitTwd.toLocaleString("en-US")} TWD.` };
     }
     const day = taipeiDay(this.now());
-    const used = (await this.storage.get<number>(`budget:${day}`)) ?? 0;
+    const used = (await this.storage.get<number>(budgetKey(day, money))) ?? 0;
     if (!shrinks && used + amountTwd > s.dailyLimitTwd) {
       return {
         ok: false,
@@ -351,24 +355,29 @@ export class Vault {
     if (!hourly.ok) {
       return { ok: false, reason: "hourly", message: `At most ${s.actionsPerHour} orders, changes and cancels an hour. Try again in ${Math.ceil(hourly.retryAfterMs / 60_000)} minutes.` };
     }
-    await this.storage.put(`budget:${day}`, used + amountTwd);
+    await this.storage.put(budgetKey(day, money), used + amountTwd);
     return { ok: true, id: crypto.randomUUID(), day, amountTwd, usedTwd: used + amountTwd };
   }
 
   /** Gives an order's value back to its day's budget: only when E.SUN never received it. */
-  async releaseOrder(day: string, amountTwd: number): Promise<void> {
-    const used = (await this.storage.get<number>(`budget:${day}`)) ?? 0;
-    await this.storage.put(`budget:${day}`, Math.max(0, used - amountTwd));
+  async releaseOrder(day: string, amountTwd: number, money: Money = "real"): Promise<void> {
+    const used = (await this.storage.get<number>(budgetKey(day, money))) ?? 0;
+    await this.storage.put(budgetKey(day, money), Math.max(0, used - amountTwd));
   }
 
-  /** With the environment of the login the limits are for, in one step: with another login they may be others. */
-  async budget(): Promise<{ day: string; usedTwd: number; settings: OrderSettings; environment: CredentialInfo["environment"] | null }> {
+  /**
+   * With the environment of the login the limits are for, in one step: with
+   * another login they may be others. What's used is that login's money, or
+   * `money`; without either only made-up orders can be prepared.
+   */
+  async budget(money?: Money): Promise<{ day: string; usedTwd: number; settings: OrderSettings; environment: CredentialInfo["environment"] | null }> {
     const day = taipeiDay(this.now());
+    const environment = (await this.credentials())?.info.environment ?? null;
     return {
       day,
-      usedTwd: (await this.storage.get<number>(`budget:${day}`)) ?? 0,
+      usedTwd: (await this.storage.get<number>(budgetKey(day, money ?? (environment ? moneyIn(environment) : "demo")))) ?? 0,
       settings: await this.settings(),
-      environment: (await this.credentials())?.info.environment ?? null,
+      environment,
     };
   }
 

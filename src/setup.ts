@@ -11,8 +11,9 @@
 import { confirmIn } from "./approval.js";
 import { asksForCertificate, demoMode } from "./backend.js";
 import { maskAccount, openCredentials, readAccount, readDownloadedKey, saveCredentials, type KeyFile } from "./credentials.js";
-import { randomId, Sealer } from "./crypto.js";
+import { randomId, Sealer, UnsealError } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { LOGIN_UNREADABLE } from "./esun/client.js";
 import { decodePkcs12, Pkcs12Error, type DecodedCertificate } from "./esun/pkcs12.js";
 import { fromBase64, toBase64 } from "./esun/sign.js";
 import { ask, escapeHtml, field, page, pick, pinField, takesLong, TICK, whose, type PageOptions } from "./html.js";
@@ -419,11 +420,21 @@ async function cancel(env: Env, app: Visit["connect"]): Promise<Response> {
   return endVisit(env, show(answer));
 }
 
+/** What's saved stays: putting the old key back opens it again */
+function addAgain(): Response {
+  return show({
+    title: "Add your login again",
+    body: `<p>Your server's key changed, so it can't open the login it saved.</p><div class="end"><a class="go" href="/setup?at=key">Start</a>${link("Not now", "")}</div>`,
+    status: 400,
+  });
+}
+
 async function failedPage(env: Env, { message, code }: LoginFailure, version: number): Promise<Response> {
   const saved = await vaultOf(env).credentials();
   if (!saved) return goTo("key");
   // What E.SUN said is about the one before
   if (saved.version !== version) return changedMeanwhile("login");
+  if (code === LOGIN_UNREADABLE) return addAgain();
   const again = (quiet: string) => form("try", "login", pressField() + versionField(version) + end("Try again", quiet, LOGS_IN));
   // The login may well be right: only E.SUN can say that it isn't
   if (!code) {
@@ -466,7 +477,11 @@ async function takeNewPassword(request: Request, env: Env, connect: Connect, dat
   const password = String(data.get("password") ?? "");
   const saved = await vaultOf(env).credentials();
   if (!saved) return goTo("key");
-  const login = await openCredentials(env, saved.sealed);
+  const login = await openCredentials(env, saved.sealed).catch((err: unknown) => {
+    if (err instanceof UnsealError) return null;
+    throw err;
+  });
+  if (!login) return addAgain();
   // Saved once on a double press: trying a wrong password twice could lock the account
   if (login.password === password) return done(env, connect, pressOf(data), saved.version, "check");
   if (saved.version !== versionOf(data)) return changedMeanwhile("new-password");

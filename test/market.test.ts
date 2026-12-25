@@ -315,7 +315,7 @@ describe("market tools (demo data)", () => {
 
   it("gives the name and limit band to the order flow, or null", async () => {
     const env = testEnv({ ESUN_DEMO: "1" });
-    await expect(stockToday(env, "2884")).resolves.toEqual({ name: "玉山金", nameEn: "E.SUN FHC", band: { limitUp: 30.45, limitDown: 24.95 } });
+    await expect(stockToday(env, "2884")).resolves.toEqual({ name: "玉山金", nameEn: "E.SUN FHC", date: "2026-12-21", band: { limitUp: 30.45, limitDown: 24.95 } });
     await expect(stockToday(env, "9999")).resolves.toBeNull();
     await expect(stockToday(testEnv({ ESUN: esunStub(null) }), "2884")).resolves.toBeNull();
   });

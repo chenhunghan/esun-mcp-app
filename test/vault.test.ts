@@ -39,7 +39,7 @@ describe("order budget", () => {
   it("refuses an order above the per-order limit without booking it", async () => {
     await vault.saveSettings({ ...on, perOrderLimitTwd: 10_000 });
     expect(await vault.reserveOrder(10_001)).toMatchObject({ ok: false, reason: "per_order" });
-    expect((await vault.budget()).usedTwd).toBe(0);
+    expect((await vault.budget("real")).usedTwd).toBe(0);
   });
 
   it("gives back an order E.SUN never received", async () => {
@@ -47,7 +47,45 @@ describe("order budget", () => {
     const r = await vault.reserveOrder(30_000);
     if (!r.ok) throw new Error("expected ok");
     await vault.releaseOrder(r.day, r.amountTwd);
+    expect((await vault.budget("real")).usedTwd).toBe(0);
+  });
+
+  it("holds what makes an order smaller to the switch and the hour, but to no amount", async () => {
+    await vault.saveSettings({ ...on, actionsPerHour: 3 });
+    expect((await vault.reserveOrder(50_000)).ok).toBe(true);
+    await vault.saveSettings({ dailyLimitTwd: 10_000 });
+    expect(await vault.reserveOrder(0)).toMatchObject({ ok: false, reason: "daily" });
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: true, usedTwd: 50_000 });
+    await vault.saveSettings({ orders: "off" });
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: false, reason: "orders_off" });
+    await vault.saveSettings({ orders: "on" });
+    expect((await vault.reserveOrder(0, 0, true)).ok).toBe(true);
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: false, reason: "hourly" });
+  });
+
+  it("counts practice apart from real money, and what was booked before the update as real", async () => {
+    const info = (environment: "simulation" | "production") => ({ account: "1", environment, entry: "x" });
+    await vault.saveCredentials("practice", info("simulation"));
+    await vault.saveSettings(on);
+    await storage.put("budget:2026-12-21", 60_000);
     expect((await vault.budget()).usedTwd).toBe(0);
+    expect(await vault.reserveOrder(50_000, 50_000, false, "practice")).toMatchObject({ ok: true, usedTwd: 50_000 });
+
+    await vault.saveCredentials("real", info("production"));
+    await vault.saveSettings(on);
+    expect((await vault.budget()).usedTwd).toBe(60_000);
+    expect(await vault.reserveOrder(50_000)).toMatchObject({ ok: false, reason: "daily" });
+    expect(await vault.reserveOrder(40_000)).toMatchObject({ ok: true, usedTwd: 100_000 });
+    // E.SUN refuses the practice order only now
+    await vault.releaseOrder("2026-12-21", 50_000, "practice");
+    expect((await vault.budget()).usedTwd).toBe(100_000);
+
+    // Practising in between gives no new room for real money
+    await vault.saveCredentials("practice", info("simulation"));
+    expect((await vault.budget()).usedTwd).toBe(0);
+    await vault.saveCredentials("real", info("production"));
+    await vault.saveSettings(on);
+    expect(await vault.reserveOrder(1)).toMatchObject({ ok: false, reason: "daily" });
   });
 
   it("limits orders, changes and cancels an hour", async () => {
@@ -59,6 +97,18 @@ describe("order budget", () => {
     expect((await vault.reserveOrder(0)).ok).toBe(true);
   });
 
+  it("says when the next one goes through, also after the owner lowered the number an hour", async () => {
+    await vault.saveSettings({ ...on, actionsPerHour: 3 });
+    for (let i = 0; i < 3; i++) {
+      expect((await vault.reserveOrder(0)).ok).toBe(true);
+      now += 10 * 60_000;
+    }
+    await vault.saveSettings({ actionsPerHour: 1 });
+    // The last of the three has to be an hour old, not the first
+    expect(await vault.reserveOrder(0)).toMatchObject({ reason: "hourly", message: expect.stringContaining("Try again in 50 minutes") });
+    now += 50 * 60_000;
+    expect((await vault.reserveOrder(0)).ok).toBe(true);
+  });
 });
 
 describe("confirmations", () => {

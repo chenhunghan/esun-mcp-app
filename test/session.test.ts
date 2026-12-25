@@ -3,11 +3,12 @@ import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
-import { NotConfiguredError } from "../src/esun/client.js";
+import { LOGIN_UNREADABLE, NotConfiguredError } from "../src/esun/client.js";
 import { toBase64 } from "../src/esun/sign.js";
 import { execute, preparePlace } from "../src/orders.js";
 import { EsunSession, SessionClient } from "../src/session.js";
 import { DEFAULT_SETTINGS, type Vault } from "../src/vault.js";
+import { assistantOf, text } from "./support/client.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 import { ORIGIN, testEnv } from "./support/env.js";
 import { BASE, pemToDer, requests } from "./support/esun-vectors.js";
@@ -69,6 +70,25 @@ async function setup(creds: Credentials | null = CREDS) {
   (env as unknown as { ESUN: unknown }).ESUN = { idFromName: () => "owner", get: () => session };
   return { env: env as Env, storage, session, client: new SessionClient(env) };
 }
+
+describe("a saved login from before the server's key changed", () => {
+  it("is asked for again, by the tools and the settings, without asking E.SUN", async () => {
+    const { env, session, client } = await setup();
+    const saved = await env.VAULT.get(env.VAULT.idFromName("owner")).credentials();
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    const assistant = await assistantOf(env as Parameters<typeof assistantOf>[0], new Account(env, client));
+    for (const [name, args] of [["esun_balance", {}], ["esun_quote", { symbol: "2884" }]] as const) {
+      const r = await assistant.callTool({ name, arguments: args });
+      expect(r.isError, name).toBe(true);
+      expect(text(r), name).toMatch(/can't be opened .*adds it again at/);
+    }
+    for (const again of [false, true]) expect(await session.check(`p${again}`, saved!.version, again)).toMatchObject({ code: LOGIN_UNREADABLE });
+    // An order that can't have been sent is never told as one that may exist
+    expect(await session.call("placeOrder", [{}, "", saved!.version])).toMatchObject({ ok: false, code: LOGIN_UNREADABLE, maybeSent: false });
+    expect(esun.calls).toEqual([]);
+    expect(await env.VAULT.get(env.VAULT.idFromName("owner")).credentials()).toEqual(saved);
+  });
+});
 
 describe("the E.SUN session", () => {
   it("logs in once for calls that arrive together, and reads", async () => {
@@ -313,6 +333,19 @@ describe("the E.SUN session", () => {
     expect(esun.calls.filter((c) => c.path === "/trade/order")).toHaveLength(1);
   });
 
+  it("tells of an order that a gateway's answer hides as unconfirmed, and keeps its amount booked", async () => {
+    const { env, vault, account } = await withOrders();
+    const send = async () => execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    esun.overrides.set("/trade/order", () => Response.json({ error: { code: 504, message: "Gateway Timeout" } }, { status: 504 }));
+    expect(await send()).toMatchObject({ status: "unconfirmed", message: expect.stringMatching(/Gateway Timeout \(504\).* check today's orders/) });
+    expect((await vault.budget()).usedTwd).toBe(BUY.shares * BUY.price);
+    // The token is refused, and the new login can't be reached: the order never left
+    esun.overrides.set("/trade/order", () => new Response("", { status: 401 }));
+    esun.overrides.set("/User/Login", () => Promise.reject(new TypeError("network")));
+    expect(await send()).toMatchObject({ status: "failed", message: "It didn't go through: Couldn't reach E.SUN. It changed nothing at E.SUN." });
+    expect((await vault.budget()).usedTwd).toBe(BUY.shares * BUY.price);
+  });
+
   it("treats a non-zero return code as unconfirmed", async () => {
     const { client } = await setup();
     esun.overrides.set("/trade/order", () => Response.json({ data: { ordDate: "20241231", ordTime: "0930", ordType: "2", ordno: "", retcode: "9999", retmsg: "rejected", workDate: "20241231" } }));
@@ -479,7 +512,7 @@ describe("a login E.SUN refused", () => {
     says("AGA0000", "login error");
     const before = esun.logins();
     const out = await execute(env, account, p.id);
-    expect(out).toMatchObject({ status: "failed", message: expect.stringMatching(/login error \(AGA0000\).* Nothing was changed at E\.SUN\. Check the E\.SUN login/) });
+    expect(out).toMatchObject({ status: "failed", message: expect.stringMatching(/login error \(AGA0000\).* It changed nothing at E\.SUN\. Check the E\.SUN login/) });
     expect((await vault.budget()).usedTwd).toBe(0);
     expect(esun.logins()).toBe(before + 1);
     expect((await session.call("balance", [])).ok).toBe(false);
@@ -549,7 +582,7 @@ describe("a key replaced or removed meanwhile", () => {
     await saveCredentials(env, PRODUCTION);
     const out = await execute(env, account, p.id);
     expect(out.status).toBe("refused");
-    expect(out.message).toContain("Nothing was sent to E.SUN");
+    expect(out.message).toContain("so it wasn't sent to E.SUN");
     expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
     expect((await preparePlace(env, ORIGIN, account, BUY)).description).toContain("production: real money");
   });
@@ -568,7 +601,7 @@ describe("a key replaced or removed meanwhile", () => {
     expect(out.message).toContain("key was changed");
     expect(out.message).not.toContain("E.SUN refused");
     expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
-    expect((await vault.budget()).usedTwd).toBe(0);
+    expect((await vault.budget("practice")).usedTwd).toBe(0);
     expect(wake).not.toHaveBeenCalled();
   });
 

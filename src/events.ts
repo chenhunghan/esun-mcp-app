@@ -8,7 +8,7 @@ import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import * as z from "zod";
 import type { Account, Answer } from "./account.js";
 import { demoMode } from "./backend.js";
-import { Sealer } from "./crypto.js";
+import { Sealer, UnsealError } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import type { Money } from "./esun/client.js";
 import type { OrderResult } from "./esun/types.js";
@@ -21,6 +21,8 @@ export const ORDER_EVENT = "esun.order_updated";
 export const OrderEventPayload = z.object({
   kind: z.enum(["accepted", "filled", "cancelled", "error"]),
   orderNo: z.string(),
+  /** The number it had when it was placed outside trading hours */
+  preOrderNo: z.string().optional(),
   symbol: z.string(),
   side: z.enum(["buy", "sell"]),
   price: z.number(),
@@ -87,17 +89,34 @@ export async function recordOrderChanges(env: Env, account: Account, fresh = fal
   return { changes: [], orders: answer.data, money: answer.money, stale: answer.stale };
 }
 
-/** Recorded events after `afterSeq`, opened. */
-export async function readEvents(env: Env, afterSeq: number, limit = 50) {
+export interface RecordedEvent {
+  seq: number;
+  eventId: string;
+  name: string;
+  at: string;
+  data: OrderEvent;
+}
+
+/** Recorded events after `afterSeq`, opened. Those sealed with another server key are passed over: nothing opens them again. */
+export async function readEvents(env: Env, afterSeq: number, limit = 50): Promise<RecordedEvent[]> {
   const sealer = new Sealer(() => encryptionKey(env));
-  const stored = await vaultOf(env).events(afterSeq, limit);
-  return Promise.all(
-    stored.map(async (e) => {
-      const money = MONEY[e.eventId.split(":")[0]!];
-      const event = await sealer.open<OrderEvent>("event", e.sealed);
-      return { seq: e.seq, eventId: e.eventId, name: e.name, at: new Date(e.at).toISOString(), data: { ...event, ...(money && { money }) } };
-    }),
-  );
+  const read: RecordedEvent[] = [];
+  const atOnce = Math.max(limit, 100);
+  for (let after = afterSeq; ; ) {
+    const stored = await vaultOf(env).events(after, atOnce);
+    for (const e of stored) {
+      if (read.length === limit) return read;
+      try {
+        const event = await sealer.open<OrderEvent>("event", e.sealed);
+        const money = MONEY[e.eventId.split(":")[0]!];
+        read.push({ seq: e.seq, eventId: e.eventId, name: e.name, at: new Date(e.at).toISOString(), data: { ...event, ...(money && { money }) } });
+      } catch (err) {
+        if (!(err instanceof UnsealError)) throw err;
+      }
+    }
+    if (stored.length < atOnce) return read;
+    after = stored.at(-1)!.seq;
+  }
 }
 
 /** The Events extension for one request (state lives in the vault, not in this isolate). */

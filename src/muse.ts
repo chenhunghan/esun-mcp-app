@@ -67,7 +67,20 @@ If the user chose in the server's settings to approve in the chat, the server ma
 
 If an answer never came, or it says that an order may have gone through, nobody knows yet whether E.SUN has it. Don't prepare it again. Look at \`esun_orders\` and tell the user what's there.
 
+## Be proactive
+
+Tell the user what matters without waiting to be asked. Use the reading tools on your own initiative, without asking first, also in a routine. Not orders, price changes or cancels: prepare one only when the user asked for it, and ask each time.
+
+Offer a routine, such as:
+
+- After the close (13:30) on trading days: holdings, the day's fills, and orders that are open or didn't fill.
+- A warning when the bank balance doesn't cover the coming settlements. With real money this matters most.
+
+The balance is new at most every 3 minutes, and settlements every 10. Don't look for order updates more often than every 10 seconds; in trading hours that also has the server follow E.SUN's order stream while orders are open.
+
+When a tool says that the E.SUN login is missing or refused, tell the user once and pause the routine until they've fixed it.
+
 ## Check
 
-Run \`esun_holdings\`. Tell the user in a sentence what you found, and whether it's the practice account or real money.
+Run \`esun_holdings\`. Tell the user in a sentence what you found, and whether it's the practice account or real money. Then offer one routine, such as the summary after the close.
 `;

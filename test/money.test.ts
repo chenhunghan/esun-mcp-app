@@ -66,6 +66,26 @@ it("is an order's own from start to end, whatever login there is by then", async
   expect((await result(change.ticket)).structuredContent).toMatchObject({ state: "running", money: "practice" });
 });
 
+it("has its own share of the day's limit: practice and made-up orders use up nothing of the real one", async () => {
+  const env = testEnv();
+  const send = async (money: "practice" | "real") => {
+    await login(env, money === "real" ? "production" : "simulation");
+    await ownerOf(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    const account = new Account(env, new FakeEsun(money));
+    const app = await assistantOf(env, account);
+    const limits = async () => (await app.callTool({ name: "esun_order_limits", arguments: {} })).structuredContent;
+    const before = await limits();
+    const { ticket } = (await app.callTool({ name: "esun_place_order", arguments: { ...BUY, shares: 2000 } })).structuredContent as { ticket: string };
+    expect((await execute(env, account, ticket)).status).toBe("sent");
+    return { before, after: await limits() };
+  };
+  Object.assign(env, { ESUN_DEMO: "1" });
+  expect(await send("practice")).toMatchObject({ before: { money: "demo", usedTodayTwd: 0 }, after: { money: "demo", usedTodayTwd: 50_000 } });
+  Object.assign(env, { ESUN_DEMO: undefined });
+  expect(await send("practice")).toMatchObject({ before: { money: "practice", usedTodayTwd: 0 }, after: { money: "practice", usedTodayTwd: 50_000 } });
+  expect(await send("real")).toMatchObject({ before: { money: "real", usedTodayTwd: 0 }, after: { money: "real", usedTodayTwd: 50_000, leftTodayTwd: 50_000 } });
+});
+
 it("is each order update's own after the login changed", async () => {
   const env = testEnv();
   await login(env, "simulation");

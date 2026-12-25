@@ -1,7 +1,7 @@
 import type { CallToolResult, inputRequired } from "@modelcontextprotocol/server";
 import { RateLimitedError } from "./account.js";
 import { UnsealError } from "./crypto.js";
-import { EsunError, LOGIN_REFUSED, NotConfiguredError, type Money } from "./esun/client.js";
+import { EsunError, LOGIN_REFUSED, LOGIN_UNREADABLE, NotConfiguredError, type Money } from "./esun/client.js";
 import { OrderRuleError } from "./esun/rules.js";
 
 export function ok(text: string, structured: Record<string, unknown>): CallToolResult {
@@ -29,10 +29,10 @@ export async function guarded(origin: string, run: () => Promise<CallToolResult 
   } catch (err) {
     if (err instanceof NotConfiguredError) return fail(`No E.SUN key is set up on this server yet. The owner adds it at ${origin}/setup.`);
     if (err instanceof RateLimitedError || err instanceof OrderRuleError) return fail(err.message);
-    if (err instanceof UnsealError) return fail(`The saved E.SUN key can't be opened (the server's key changed). The owner adds it again at ${origin}/setup.`);
+    if (err instanceof UnsealError || (err instanceof EsunError && err.code === LOGIN_UNREADABLE)) return fail(`The saved E.SUN key can't be opened (the server's key changed). The owner adds it again at ${origin}/setup.`);
     if (err instanceof EsunError && err.code === LOGIN_REFUSED) return fail(`${err.message} The owner opens ${origin}/setup and chooses "E.SUN login", then types the password again or presses "See if it works".`);
     if (err instanceof EsunError) return fail(`E.SUN: ${err.message.slice(0, 300)}${err.code ? ` (${err.code})` : ""}`);
-    return fail("Something went wrong talking to E.SUN. Nothing was sent. Try again in a moment.");
+    return fail("Something went wrong talking to E.SUN. This call sent nothing. Try again in a moment.");
   }
 }
 

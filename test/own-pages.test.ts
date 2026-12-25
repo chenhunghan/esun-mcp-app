@@ -266,7 +266,7 @@ describe("approving on the owner's own computer", () => {
     expect(p.html).not.toContain("PIN for E.SUN");
     for (const wrong of [PIN, PASSWORD]) await p.press("Buy", { "certificate-password": wrong });
     expect(p.status).toBe(400);
-    expect(await p.see("Own computer: approve", "2 Wrong password")).toContain("That isn't the certificate's password. Nothing was sent.");
+    expect(await p.see("Own computer: approve", "2 Wrong password")).toContain("That isn't the certificate's password. Try again.");
     expect(sent()).toBe(0);
     await p.press("Buy", { "certificate-password": CERTIFICATE });
     expect(p.text).toContain("Sent to E.SUN");
@@ -288,11 +288,11 @@ describe("approving on the owner's own computer", () => {
     }
     await p.press("Buy");
     await p.press("Buy", { "certificate-password": CERTIFICATE });
-    expect(await p.see("Own computer: approve", "2 Too many wrong passwords")).toContain("Too many wrong passwords. Nothing was sent.");
+    expect(await p.see("Own computer: approve", "2 Too many wrong passwords")).toContain("Too many wrong passwords. Try again in");
     expect(sent()).toBe(0);
     await p.open(at);
     await p.press("Don't buy");
-    expect(p.text).toContain("OK, nothing was bought.");
+    expect(p.text).toContain("OK, this wasn't bought.");
   });
 
   it("asks for the PIN in demo mode, which has no certificate", async () => {

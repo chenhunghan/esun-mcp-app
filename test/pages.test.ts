@@ -4,7 +4,7 @@ import { accountFor, demoMode } from "../src/backend.js";
 import { openCredentials, saveCredentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
 import { encryptionKey } from "../src/env.js";
-import { EsunError } from "../src/esun/client.js";
+import { EsunError, LOGIN_UNREADABLE } from "../src/esun/client.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICKET_TTL_MS } from "../src/orders.js";
 import { readAmount } from "../src/setup.js";
@@ -798,6 +798,24 @@ describe("settings", () => {
     expect(p.text).toContain("Choose your key file");
   });
 
+  it("asks for the login again once the server's key changed, and keeps the saved one", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    await saveLogin(env);
+    const saved = await owner.credentials();
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    const p = await signedIn(server, "/setup?at=login");
+    esun.refuse = { message: "The saved login can't be opened", code: LOGIN_UNREADABLE };
+    await p.press("See if it works");
+    expect(await p.see("E.SUN login", "2 The server's key changed")).toContain("Add your login again");
+    await p.open("/setup?at=new-password");
+    await p.press("Next", { password: "another" });
+    expect(p.text).toContain("Add your login again");
+    expect(await owner.credentials()).toEqual(saved);
+    await p.follow("Start");
+    expect(p.text).toContain("Choose your key file");
+  });
+
   it("tries each password typed on the same page, and nothing once the login is removed", async () => {
     const server = testServer();
     const { env, esun } = server;
@@ -1018,7 +1036,7 @@ describe("approving an order", () => {
     expect((await owner.budget()).usedTwd).toBe(0);
     // "No" wins over a PIN in the same request
     await post(at, { answer: "no", pin: PIN });
-    expect(p.text).toContain("OK, nothing was bought.");
+    expect(p.text).toContain("OK, this wasn't bought.");
     expect(sent()).toBe(0);
   });
 
@@ -1028,14 +1046,14 @@ describe("approving an order", () => {
     await p.open(at);
     const pin = await p.copy().press("Buy");
     await p.press("Don't buy");
-    expect(await p.see("Approve", "3 Not bought")).toContain("OK, nothing was bought.");
+    expect(await p.see("Approve", "3 Not bought")).toContain("OK, this wasn't bought.");
     await pin.press("Buy", { pin: PIN });
-    expect(pin.text).toContain("OK, nothing was bought.");
+    expect(pin.text).toContain("OK, this wasn't bought.");
     expect(sent()).toBe(0);
-    expect((await p.open(at)).text).toContain("OK, nothing was bought.");
+    expect((await p.open(at)).text).toContain("OK, this wasn't bought.");
   });
 
-  it("doesn't say nothing was bought when it was sent already", async () => {
+  it("doesn't say it wasn't bought when it was sent already", async () => {
     const { p, place, sent } = await desk();
     await p.open(await place());
     const no = p.copy();
@@ -1044,6 +1062,68 @@ describe("approving an order", () => {
     await no.press("Don't buy");
     expect(no.text).toContain("Already sent to E.SUN");
     expect(sent()).toBe(1);
+  });
+
+  it("says that only this one wasn't sent when another one like it was, or may have been", async () => {
+    const { p, place, esun, sent } = await desk();
+    const answer = async (at: string, yes: boolean) => {
+      await p.open(at);
+      if (!yes) return p.press("Don't buy");
+      await p.press("Buy");
+      return p.press("Buy", { pin: PIN });
+    };
+    await answer(await place(), true);
+    const second = await place({ price: 35 });
+    await answer(second, false);
+    const said = "OK, this one wasn't sent. You said yes to another one like it, which was sent. Check your orders in the E.SUN app.";
+    expect(await p.see("Approve", "3 Not bought, another one was")).toContain(said);
+    expect((await p.open(second)).text).toContain(said);
+
+    esun.client.placeOrder = async () => {
+      throw new EsunError("timed out", undefined, true);
+    };
+    await answer(await place({ shares: 1000 }), true);
+    await answer(await place({ shares: 1000 }), false);
+    expect(await p.see("Approve", "3 Not bought, another one may have been")).toContain("another one like it, which may have been sent.");
+    expect(sent()).toBe(1);
+  });
+
+  it("says before the answer when another one like it was sent, or may have been, and asks for nothing more", async () => {
+    const { p, place, esun, owner, sent } = await desk();
+    const buy = async (at: string) => {
+      await p.open(at);
+      await p.press("Buy");
+      return p.press("Buy", { pin: PIN });
+    };
+    await p.open(await place());
+    await p.press("Don't buy");
+    expect((await p.open(await place())).text).not.toContain("another one like it");
+    await buy(await place());
+
+    const said = "You said yes to another one like it, which was sent. Check your orders in the E.SUN app first.";
+    const again = await place({ price: 35 });
+    await p.open(again);
+    const asked = await p.see("Approve", "1 Buy, another one was sent");
+    expect(asked).toContain(`${said} Buy Don't buy`);
+    expect(asked).toContain("The other one: Buy 3,000 shares (3 lots) of 2884 at 36.00 TWD");
+    await p.press("Buy");
+    expect(await p.see("Approve", "2 PIN, another one was sent")).toContain(said);
+    await p.press("Buy", { pin: PIN });
+    expect(p.text).toContain("Sent to E.SUN");
+    expect(sent()).toBe(2);
+    expect((await p.open(await place({ shares: 2000 }))).text).not.toContain("another one like it");
+
+    esun.client.placeOrder = async () => {
+      throw new EsunError("timed out", undefined, true);
+    };
+    await buy(await place({ shares: 1000 }));
+    const third = await place({ shares: 1000 });
+    expect((await p.open(third)).text).toContain("another one like it, which may have been sent. Check your orders");
+    owner.answeredTickets = (async () => {
+      throw new Error("Network connection lost.");
+    }) as never;
+    expect((await p.open(third)).text).toMatch(/^Real money Buy 1,000 shares/);
+    expect(p.text).not.toContain("another one like it");
   });
 
   it("sends once on a double press, and both get the same answer", async () => {
@@ -1075,7 +1155,7 @@ describe("approving an order", () => {
     later(TICKET_TTL_MS + 1000);
     await p.press("Buy", { pin: PIN });
     expect(p.status).toBe(404);
-    expect(await p.see("Approve", "Expired")).toContain("This order has expired Nothing was sent.");
+    expect(await p.see("Approve", "Expired")).toContain("This order has expired It wasn't sent.");
 
     await p.open(await place({ price: 35 }));
     await p.press("Buy");
@@ -1101,7 +1181,7 @@ describe("approving an order", () => {
     await p.open(await place({ side: "sell" }));
     expect(await p.see("Approve", "1 Sell")).toContain("Practice, no real money Sell 3,000 shares of E.SUN FHC? 108,000 TWD At least 36.00 each, stock 2884 玉山金.");
     await p.press("Don't sell");
-    expect(p.text).toContain("nothing was sold");
+    expect(p.text).toContain("OK, this wasn't sold.");
 
     const no = await standing();
     const at = await change(no, 36.5);
@@ -1173,7 +1253,7 @@ describe("approving an order", () => {
       throw new EsunError("Not enough money to buy", "AGR0021");
     };
     await answer(await place());
-    expect(await p.see("Approve", "3 Refused by E.SUN")).toContain("It didn't go through E.SUN refused it: Not enough money to buy (AGR0021). Nothing was changed.");
+    expect(await p.see("Approve", "3 Refused by E.SUN")).toContain("It wasn't accepted It didn't go through: Not enough money to buy (AGR0021). It changed nothing at E.SUN.");
 
     esun.client.placeOrder = async () => {
       throw new EsunError("timed out", undefined, true);

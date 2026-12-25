@@ -583,7 +583,8 @@ function monthsBefore(year: number, month: number, day: number, months: number):
 /**
  * The query string for getTransactions(range). The SDK takes "today" from the
  * UTC calendar date, so before 08:00 in Taiwan it asks for yesterday; this
- * uses the Taiwan (UTC+8) date, which is the trading day the user means.
+ * uses the Taiwan (UTC+8) date, which is the trading day the user means. The SDK
+ * also ends whole months yesterday, which would leave out today's fills.
  */
 export function transactionsQuery(range: TransactionRange, now: number): string {
   const r = String(range).toLowerCase();
@@ -594,6 +595,5 @@ export function transactionsQuery(range: TransactionRange, now: number): string 
   const today = new Date(Date.UTC(y, m, d));
   if (r === "0d") return `queryType=0&queryStarted=${ymd(today)}&queryEnded=${ymd(today)}`;
   const start = monthsBefore(y, m, d, r === "1m" ? 1 : 3);
-  const yesterday = new Date(Date.UTC(y, m, d - 1));
-  return `queryType=0&queryStarted=${ymd(start)}&queryEnded=${ymd(yesterday)}`;
+  return `queryType=0&queryStarted=${ymd(start)}&queryEnded=${ymd(today)}`;
 }

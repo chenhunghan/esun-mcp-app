@@ -131,7 +131,7 @@ describe("the server on this computer and the deployed one", { timeout: 60_000 }
     await call("esun_order_limits");
 
     await call("esun_place_order", { ...BUY, shares: 5000 });
-    expect(await approve()).toContain("Nothing was sent");
+    expect(await approve()).toContain("This wasn&#39;t sent to E.SUN");
     expect((await result()).structuredContent).toMatchObject({ status: "refused" });
     await call("esun_place_order", { ...BUY, shares: 6000 });
 

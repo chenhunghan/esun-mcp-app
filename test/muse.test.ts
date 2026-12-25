@@ -58,6 +58,21 @@ it("lets Muse use what only reads, and has it ask before anything else", async (
   expect(names(part(text, "Check"))).toEqual(["esun_holdings"]);
 });
 
+it("tells every assistant to be proactive about information, in routines too, and never about orders", async () => {
+  const testing = testEnv();
+  const app = await assistantOf(testing, new Account(testing, new FakeEsun()));
+  const said = app.getInstructions()!;
+  const about = part(await guide(), "Be proactive");
+  for (const text of [said, about]) {
+    expect(text).toMatch(/without waiting to be asked/);
+    expect(text).toMatch(/Use the reading tools on your own initiative, without asking first, also in a routine/);
+    expect(text).toMatch(/Not orders, price changes or cancels: /);
+  }
+  expect(said.match(/Be proactive[^\n]*?ask each time\./)![0].split(" ").length).toBeLessThanOrEqual(60);
+  expect(part(await guide(), "Ask the user each time")).toContain("Never allow these without asking, also not in a routine:");
+  expect(part(await guide(), "Check")).toContain("routine");
+});
+
 it("is what the message for Muse points to", async () => {
   const message = `It's at ${ORIGIN}. Follow ${ORIGIN}/muse.md for the setup.`;
   expect((await (await visit(`${ORIGIN}/?for=muse`)).text()).replaceAll("&#39;", "'")).toContain(message);

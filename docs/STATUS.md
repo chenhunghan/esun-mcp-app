@@ -41,7 +41,7 @@ What the real runs taught us, beyond E.SUN's docs:
 - **No replay protection:** the same signed bytes sent twice made two orders. This is why writes must never be retried.
 - **The simulation fills orders,** although E.SUN's docs say it never does. In trading hours 23 of 29 orders filled whole at once, at their own price; the other 6 stood, with no pattern we can see. An order without a limit price fills at 0.0.
 - **Prices are never checked,** in or outside trading hours: any price, on or off the ladder or the day's band, was accepted. So the simulation can't show whether our own price checks match production's.
-- **Pre-orders** can't be repriced or partly cancelled (`AG00006`). The next day they have an order number as well, keep their pre-order number, and fill like the others.
+- **Pre-orders** can't be repriced or partly cancelled (`AG00006`). The next day they have an order number as well, keep their pre-order number, and fill like the others. Both numbers find an order here.
 - **A fill message counts shares** where the order row counts lots, and can come before the order's own message. Our client only takes the order number from it and reads the orders again, so neither matters to it.
 - **After the close,** at 14:58, a regular order becomes a pre-order; odd lots and after-hours sessions are refused with a 6-digit code and a Chinese message. At 15:29 every session takes pre-orders.
 - **Clock:** a timestamp 5 seconds off is accepted and one 20 seconds off refused (HTTP 401 `AWA0005`), either way. At 10 seconds the runs disagree.
@@ -116,7 +116,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - Order safety:
   - Tickets need the PIN (or confirmation in chat), and run at most once. The page shows the order first and asks for the PIN on the next one; "Don't buy" ends the ticket.
   - Never retried; lost answers are "unconfirmed".
-  - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
+  - Limit orders only, within the day's limit band when they still trade that day (the answer says when it wasn't checked); budgets, which a price rise books against too; orders off by default.
 - OAuth with the PIN, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`. `test/browser/` presses the buttons in Chromium, where a second press or Cancel could go wrong.
 - `npm run probe` for the first contact with E.SUN.
@@ -126,7 +126,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 - **Holdings' share count isn't confirmed:** `esun_holdings` adds today's filled buys and sells and the adjustments to yesterday's balance (`qtyL + qtyBm - qtySm + qtyC`), from [Fugle's field definitions](https://developer.fugle.tw/docs/trading/reference/nodejs/). No doc gives that sum, and the simulation doesn't carry shares over to the next day, so compare it with E.SUN's app on a day with trades. Short positions get no total. Whether the market value and profit count today's trades isn't known either.
 - **A fill's order number doesn't match the order's:** `esun_fills` passes on E.SUN's 14-character `orderNo`, while an order's number has 5 characters.
-- **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
+- **Stream:** it doesn't know about holidays. An order that waits through one is looked at that day too, and again at the next open. Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
 - **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message and the `/muse.md` it points to haven't been tried: Muse connected before the server had them.

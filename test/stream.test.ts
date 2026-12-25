@@ -261,6 +261,67 @@ describe("the order stream", () => {
     expect(evening.storage.alarm).toBeNull();
   });
 
+  /** An order that waits as a pre-order until `trades`, and the clock moved from alarm to alarm. */
+  async function waiting(sentAt: number, trades: number, req = BUY) {
+    const t = setup(sentAt);
+    await t.place(req);
+    const o = t.fake.placed[0]!;
+    const read = t.fake.orders.bind(t.fake);
+    t.fake.orders = async () => {
+      Object.assign(o, Date.now() < trades ? { ordNo: "", preOrdNo: "P0000123", ordStatus: "1" } : { ordNo: "A0001", ordStatus: "2" });
+      return read();
+    };
+    await t.stream.wake("order");
+    const runUntil = async (at: number) => {
+      while (t.storage.alarm !== null && t.storage.alarm < at) await t.fire();
+    };
+    return { ...t, o, runUntil };
+  }
+
+  it.each([
+    [13, 36],
+    [14, 0],
+    [14, 49],
+    [14, 58],
+    [20, 0],
+  ])("watches an order sent at %i:%i, after its session, on the next day", async (h, m) => {
+    const tuesday = taipei(2026, 12, 22, 8, 30);
+    const t = await waiting(taipei(2026, 12, 21, h, m), tuesday);
+    await t.runUntil(tuesday);
+    expect(t.storage.alarm).toBe(tuesday);
+    await t.fire();
+    expect((await t.stream.status()).connected).toBe(true);
+    await t.runUntil(taipei(2026, 12, 25, 0));
+    expect(t.storage.alarm).toBeNull();
+  });
+
+  it.each([
+    ["regular", 10],
+    ["intraday_odd", 10],
+    ["emerging", 10],
+    ["after_hours_odd", 14],
+    ["after_hours", 14],
+  ] as const)("records the fill of an order sent before a holiday, on the day it trades: %s", async (session, hour) => {
+    // Friday 2027-01-01 is a holiday
+    const monday = taipei(2027, 1, 4, 8, 30);
+    const t = await waiting(taipei(2026, 12, 31, 20), monday, { ...BUY, session, shares: session.endsWith("odd") ? 100 : 2000 });
+    await t.runUntil(monday);
+    expect(t.storage.alarm).toBe(monday);
+    await t.runUntil(taipei(2027, 1, 4, hour, 20));
+    Object.assign(t.o, { matQtyShare: t.o.orgQtyShare });
+    await t.runUntil(taipei(2027, 1, 7, 0));
+    expect((await t.ids()).filter((id) => id.includes(":filled:"))).toHaveLength(1);
+    expect(t.storage.alarm).toBeNull();
+  });
+
+  it("stops looking for an order that waits once it's cancelled", async () => {
+    const t = await waiting(taipei(2026, 12, 21, 14), taipei(2026, 12, 22, 8, 30));
+    Object.assign(t.o, { celQtyShare: 2000 });
+    await t.runUntil(taipei(2026, 12, 23, 0));
+    expect(t.storage.alarm).toBeNull();
+    expect(t.sockets.every((ws) => ws.closed)).toBe(true);
+  });
+
   it("stays asleep when nothing is open once the grace after an order is over", async () => {
     const t = setup();
     await t.stream.wake("watch");

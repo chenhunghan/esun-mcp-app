@@ -1,8 +1,11 @@
 // One order ticket, confirmed on the approval page and in the chat at the same
-// time, and refused with "Don't buy" from another window, with execute() and
-// decline() split at each await. Any request can end between two
-// steps, a vault call can fail, and E.SUN's answer can be lost or come back
-// as an error from the session object after E.SUN took the order.
+// time, and refused from another window with "Don't buy" or a no in the chat,
+// with execute() and decline() split at each await. Any request can end
+// between two steps, a vault call can fail, and E.SUN's answer can be lost,
+// come back as an error from the session object after E.SUN took the order, or
+// be replaced by a gateway's, which looks like one of E.SUN's own at another
+// status.
+import { surelyRefused } from "../src/esun/client.js";
 import { DEFAULT_SETTINGS, Vault } from "../src/vault.js";
 import { memoryStorage } from "./storage.js";
 
@@ -30,7 +33,7 @@ let reservedDay: Record<Runner, string> = { page: "", chat: "" };
 let atEsun: Record<Runner, "nothing" | "placed" | "maybe"> = { page: "nothing", chat: "nothing" };
 // What each confirmation told the person (the approval page or the chat reply)
 let reply: Record<Runner, Said> = { page: "nothing yet", chat: "nothing yet" };
-// "Don't buy", and what it told the person
+// The no, and what it told the person
 let no: "idle" | "too late" | "done" = "idle";
 let answerToNo: Said = "nothing yet";
 // What esun_order_result last told the assistant
@@ -39,7 +42,7 @@ let result: Said = "nothing yet";
 export const prepare = async () => {
   if (prepared) return;
   prepared = true;
-  await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+  await vault.saveSettings({ ...DEFAULT_SETTINGS, orders: "on", confirm: "chat" });
   await vault.createTicket(ID, "sealed order", TICKET_TTL_MS);
 };
 
@@ -58,7 +61,7 @@ const said = (t: { state: string; expired: boolean; result?: string } | null): S
 
 export const take = async (r: Runner) => {
   if (!prepared || phase[r] !== "idle") return;
-  const sealed = await vault.takeTicket(ID);
+  const sealed = await vault.takeTicket(ID, r);
   phase = { ...phase, [r]: sealed === null ? "untaken" : "took" };
 };
 
@@ -95,20 +98,25 @@ export const explainTooLate = async (works: boolean) => {
   answerToNo = works ? said(await vault.ticketResult(ID)) : "running";
 };
 
-// Opening the ticket or reserving throws; the tool answers "Nothing was sent"
+// Opening the ticket or reserving throws; the tool answers "This call sent nothing"
 export const vaultFailsBeforeSend = (r: Runner) => {
   if (phase[r] !== "took") return;
   phase = { ...phase, [r]: "gone" };
   reply = { ...reply, [r]: "nothing sent" };
 };
 
+type Answer = "accepted" | "refused" | "repeated" | "gateway" | "lost" | "rpcError";
+const ERRORS: Partial<Record<Answer, [status: number, code: string]>> = { refused: [400, "AG00000"], repeated: [400, "AGA0004"], gateway: [503, "AG00004"] };
+
 // "lost" and "rpcError" both reach execute as a thrown error that isn't
-// E.SUN's refusal, so both are "unconfirmed"
-export const send = (r: Runner, answer: "accepted" | "refused" | "lost" | "rpcError") => {
+// E.SUN's refusal, so both are "unconfirmed". "repeated": something on the way
+// sent the request twice, and this answers the second.
+export const send = (r: Runner, answer: Answer) => {
   if (phase[r] !== "reserved") return;
-  if (answer === "accepted" || answer === "rpcError") atEsun = { ...atEsun, [r]: "placed" };
-  if (answer === "lost") atEsun = { ...atEsun, [r]: "maybe" };
-  const s: Status = answer === "accepted" ? "sent" : answer === "refused" ? "failed" : "unconfirmed";
+  if (answer === "accepted" || answer === "rpcError" || answer === "repeated") atEsun = { ...atEsun, [r]: "placed" };
+  if (answer === "lost" || answer === "gateway") atEsun = { ...atEsun, [r]: "maybe" };
+  const error = ERRORS[answer];
+  const s: Status = answer === "accepted" ? "sent" : error && surelyRefused(...error) ? "failed" : "unconfirmed";
   status = { ...status, [r]: s };
   phase = { ...phase, [r]: s === "failed" ? "releasing" : "settling" };
 };
@@ -152,7 +160,7 @@ export const atMostOnce = () => sentOrMaybe() <= 1;
 // An order that may exist stays booked
 export const budgetCoversOrders = () => bookedTwd() >= sentOrMaybe() * AMOUNT_TWD;
 
-// Neither confirmation's own send nor the other's, and never one after "Don't buy" was taken
+// Neither confirmation's own send nor the other's, and never one after the no was taken
 export const replyNeverDeniesASend = () => !((deniesASend(reply.page) || deniesASend(reply.chat) || deniesASend(answerToNo)) && sentOrMaybe() > 0);
 
 export const resultNeverDeniesASend = () => !(deniesASend(result) && sentOrMaybe() > 0);

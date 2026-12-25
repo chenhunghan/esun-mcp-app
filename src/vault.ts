@@ -3,6 +3,7 @@
  * input gates make each one atomic: no request can slip in between a check
  * and its write.
  */
+import { moneyIn, type Money } from "./esun/client.js";
 
 /** The subset of DurableObjectStorage the vault uses, so tests can pass a Map. */
 export interface VaultStorage {
@@ -96,6 +97,9 @@ export type Ending = "connect" | "cancel";
 export function taipeiDay(now: number): string {
   return new Date(now + 8 * 3_600_000).toISOString().slice(0, 10);
 }
+
+/** Each kind of money has its own budget a day: practice doesn't use up what the owner allows for real orders. */
+const budgetKey = (day: string, money: Money) => `budget:${money === "real" ? "" : `${money}:`}${day}`;
 
 export class Vault {
   constructor(
@@ -257,7 +261,8 @@ export class Vault {
   private async peek(bucket: string, limit: number, windowMs: number): Promise<Limited> {
     const now = this.now();
     const hits = ((await this.storage.get<number[]>(`rate:${bucket}`)) ?? []).filter((t) => now - t < windowMs);
-    return hits.length >= limit ? { ok: false, retryAfterMs: windowMs - (now - hits[0]!) } : { ok: true };
+    // Not simply the oldest: there are more than the limit once the owner lowered it
+    return hits.length >= limit ? { ok: false, retryAfterMs: windowMs - (now - hits[hits.length - limit]!) } : { ok: true };
   }
 
   /**
@@ -324,12 +329,12 @@ export class Vault {
   // ---- Order budget ----
 
   /**
-   * Checks the owner's limits and books the order's value against today's
-   * budget in one step. Call `releaseOrder` if E.SUN never received it.
-   * Changes and cancels pass amountTwd 0: they count against the hourly limit only.
+   * Checks the owner's limits and books `amountTwd` against today's budget in
+   * one step; `orderValueTwd` is what the per-order limit applies to. Call
+   * `releaseOrder` if E.SUN never received it. `shrinks`: a cancel or a lower
+   * price, which goes through also when the day's limit is below what's used.
    */
-  /** Books `amountTwd` against today's budget; `orderValueTwd` is what the per-order limit applies to. */
-  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd): Promise<Reservation> {
+  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd, shrinks = false, money: Money = "real"): Promise<Reservation> {
     const s = await this.settings();
     if (s.orders !== "on") {
       return { ok: false, reason: "orders_off", message: "Orders are turned off in the settings." };
@@ -338,8 +343,8 @@ export class Vault {
       return { ok: false, reason: "per_order", message: `This order is about ${orderValueTwd.toLocaleString("en-US")} TWD; the limit for one order is ${s.perOrderLimitTwd.toLocaleString("en-US")} TWD.` };
     }
     const day = taipeiDay(this.now());
-    const used = (await this.storage.get<number>(`budget:${day}`)) ?? 0;
-    if (used + amountTwd > s.dailyLimitTwd) {
+    const used = (await this.storage.get<number>(budgetKey(day, money))) ?? 0;
+    if (!shrinks && used + amountTwd > s.dailyLimitTwd) {
       return {
         ok: false,
         reason: "daily",
@@ -350,24 +355,29 @@ export class Vault {
     if (!hourly.ok) {
       return { ok: false, reason: "hourly", message: `At most ${s.actionsPerHour} orders, changes and cancels an hour. Try again in ${Math.ceil(hourly.retryAfterMs / 60_000)} minutes.` };
     }
-    await this.storage.put(`budget:${day}`, used + amountTwd);
+    await this.storage.put(budgetKey(day, money), used + amountTwd);
     return { ok: true, id: crypto.randomUUID(), day, amountTwd, usedTwd: used + amountTwd };
   }
 
   /** Gives an order's value back to its day's budget: only when E.SUN never received it. */
-  async releaseOrder(day: string, amountTwd: number): Promise<void> {
-    const used = (await this.storage.get<number>(`budget:${day}`)) ?? 0;
-    await this.storage.put(`budget:${day}`, Math.max(0, used - amountTwd));
+  async releaseOrder(day: string, amountTwd: number, money: Money = "real"): Promise<void> {
+    const used = (await this.storage.get<number>(budgetKey(day, money))) ?? 0;
+    await this.storage.put(budgetKey(day, money), Math.max(0, used - amountTwd));
   }
 
-  /** With the environment of the login the limits are for, in one step: with another login they may be others. */
-  async budget(): Promise<{ day: string; usedTwd: number; settings: OrderSettings; environment: CredentialInfo["environment"] | null }> {
+  /**
+   * With the environment of the login the limits are for, in one step: with
+   * another login they may be others. What's used is that login's money, or
+   * `money`; without either only made-up orders can be prepared.
+   */
+  async budget(money?: Money): Promise<{ day: string; usedTwd: number; settings: OrderSettings; environment: CredentialInfo["environment"] | null }> {
     const day = taipeiDay(this.now());
+    const environment = (await this.credentials())?.info.environment ?? null;
     return {
       day,
-      usedTwd: (await this.storage.get<number>(`budget:${day}`)) ?? 0,
+      usedTwd: (await this.storage.get<number>(budgetKey(day, money ?? (environment ? moneyIn(environment) : "demo")))) ?? 0,
       settings: await this.settings(),
-      environment: (await this.credentials())?.info.environment ?? null,
+      environment,
     };
   }
 
@@ -377,10 +387,11 @@ export class Vault {
     await this.storage.put(`ticket:${id}`, { sealed, until: this.now() + ttlMs, state: "pending" });
   }
 
-  /** The ticket's sealed order, once: a second take (a double click, a replay) gets null. */
-  async takeTicket(id: string): Promise<string | null> {
+  /** The ticket's sealed order, once: a second take (a double click, a replay) gets null. So does a yes in the chat once the owner wants the approval page. */
+  async takeTicket(id: string, by: OrderSettings["confirm"] = "page"): Promise<string | null> {
     const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
     if (!t || t.state !== "pending" || t.until <= this.now()) return null;
+    if (by === "chat" && (await this.settings()).confirm !== "chat") return null;
     await this.storage.put(`ticket:${id}`, { ...t, state: "taken" });
     return t.sealed;
   }
@@ -410,6 +421,15 @@ export class Vault {
     return t ? { state: t.state, expired: t.until <= this.now(), sealed: t.sealed, ...(t.result ? { result: t.result } : {}) } : null;
   }
 
+  /** The tickets of the last day that a person said yes or no to, oldest first. */
+  async answeredTickets(): Promise<{ id: string; sealed: string; result?: string }[]> {
+    const tickets = await this.storage.list<{ sealed: string; until: number; state: string; result?: string }>({ prefix: "ticket:" });
+    return [...tickets]
+      .filter(([, t]) => t.state !== "pending" && t.until > this.now() - 86_400_000)
+      .sort(([, a], [, b]) => a.until - b.until)
+      .map(([key, t]) => ({ id: key.slice("ticket:".length), sealed: t.sealed, ...(t.result && { result: t.result }) }));
+  }
+
   // ---- Order and fill events ----
 
   /** Adds an event once per eventId; returns its sequence number, or null for a duplicate. */
@@ -432,7 +452,9 @@ export class Vault {
 
   /** The sealed copy of today's orders that changes were last found against, and its version. */
   async orderSnapshot(): Promise<{ sealed: string | null; version: number }> {
-    return { sealed: await this.cacheGet(ORDER_SNAPSHOT), version: (await this.storage.get<number>("order-snapshot-version")) ?? 0 };
+    // Also past its time: a pre-order may wait over a long holiday
+    const kept = await this.storage.get<{ sealed: string }>(`cache:${ORDER_SNAPSHOT}`);
+    return { sealed: kept?.sealed ?? null, version: (await this.storage.get<number>("order-snapshot-version")) ?? 0 };
   }
 
   /**

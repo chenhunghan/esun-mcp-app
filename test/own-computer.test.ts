@@ -253,7 +253,7 @@ describe("approving on the owner's own computer", () => {
     const { id } = await c.prepare();
     const wrong = await c.approve(id, "nope");
     expect(wrong.status).toBe(400);
-    expect(wrong.html).toContain("Nothing was sent");
+    expect(wrong.html).toContain("isn&#39;t the certificate&#39;s password. Try again.");
     expect(await ticketOutcome(c.env, id)).toMatchObject({ state: "pending" });
     expect((await c.vault.budget()).usedTwd).toBe(0);
     expect(emulator.orders).toHaveLength(0);

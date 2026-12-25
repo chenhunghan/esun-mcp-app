@@ -24,7 +24,7 @@ import { moneyIn, type Money } from "./esun/client.js";
 import { OrderRuleError, SESSIONS, TIME_IN_FORCE, TRADES } from "./esun/rules.js";
 import { orderEvents, readEvents, refreshOrderEvents } from "./events.js";
 import * as fmt from "./format.js";
-import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, type Outcome, type Prepared } from "./orders.js";
+import { confirmedAlike, decline, describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, whatCame, type Outcome, type Prepared } from "./orders.js";
 import { registerMarketTools } from "./market.js";
 import { skills } from "./skills.js";
 import { about, fail, guarded, json, ok, told } from "./tool-result.js";
@@ -61,16 +61,20 @@ function outcomeResult(o: Outcome): CallToolResult {
   return o.status === "failed" || o.status === "unconfirmed" ? { ...r, isError: true } : r;
 }
 
+const UNCHECKED = "This server couldn't check the price against the limit band of the day it trades.";
+
 function awaitingPage(p: Prepared, secret: string): CallToolResult {
   return told(
-    `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
+    `Not sent yet: ${p.description}.${p.bandUnchecked ? ` ${UNCHECKED}` : ""}\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
     p.money,
     { status: "awaiting_confirmation", ticket: p.id, description: p.description, approveUrl: p.approveUrl, expiresAt: p.expiresAt },
   );
 }
 
 const instructionsFor = (env: Env) =>
-  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Answers about the account say whose money it is in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account); tell the user which. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
+  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Answers about the account say whose money it is in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account); tell the user which. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.
+
+- Be proactive with information: tell the user what matters without waiting to be asked. Use the reading tools on your own initiative, without asking first, also in a routine. Offer one: a summary after the close (13:30) on trading days, or a warning when the balance doesn't cover coming settlements. Not orders, price changes or cancels: ask each time.`;
 
 export async function createServer(o: ServerOptions): Promise<McpServer> {
   const { env, origin, account } = o;
@@ -197,9 +201,10 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     },
     () =>
       guarded(origin, async () => {
-        const b = await vault.budget();
+        const demo = demoMode(env);
+        const b = await vault.budget(demo ? "demo" : undefined);
         const s = b.settings;
-        const money = demoMode(env) ? "demo" : b.environment && moneyIn(b.environment);
+        const money = demo ? "demo" : b.environment && moneyIn(b.environment);
         return about(money, {
           ordersOn: s.orders === "on",
           confirmation: confirmIn(env, s),
@@ -236,24 +241,27 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
 
   /** Asks in the chat (owner allows it, app can) or hands out the approval page. */
   async function confirmThen(ctx: ServerContext, args: unknown, prepare: () => Promise<Prepared>) {
+    const argsKey = await sha256Hex(JSON.stringify(args));
+    const state = ctx.mcpReq.requestState<{ ticket: string; args: string; money?: Money }>();
+    const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
+    // Before anything else is looked at: the same question may be answered twice, and the first yes may have sent the order
+    if (state && answer.kind !== "missing") {
+      const result = (o: Outcome) => outcomeResult({ ...o, ...(state.money && { money: state.money }) });
+      const yes = answer.kind === "elicit" && answer.action === "accept" && acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm)?.place === true;
+      if (!yes) return result(await decline(env, state.ticket, "The user didn't confirm this in the chat"));
+      if (state.args === argsKey) return result(await execute(env, account, state.ticket, undefined, "chat"));
+    }
     const settings = await vault.settings();
     if (settings.orders !== "on") {
-      return fail(`Orders are turned off on this server. The owner can turn them on at ${origin}/setup. Nothing was sent.`);
+      return fail(`Orders are turned off on this server, so this wasn't sent. The owner can turn them on at ${origin}/setup.`);
     }
     if (confirmIn(env, settings) === "chat" && canAskInChat(ctx)) {
-      const argsKey = await sha256Hex(JSON.stringify(args));
-      const state = ctx.mcpReq.requestState<{ ticket: string; args: string; money?: Money }>();
-      if (state && state.args === argsKey) {
-        const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
-        if (answer.kind !== "missing") {
-          const c = acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm);
-          if (answer.kind === "elicit" && answer.action === "accept" && c?.place === true) return outcomeResult(await execute(env, account, state.ticket));
-          return told("Not sent: the user didn't confirm it. Nothing was sent to E.SUN.", state.money, { status: "declined" });
-        }
-      }
       const p = await prepare();
+      // Only for the person to know: if it can't be looked up, the question comes without it
+      const another = await confirmedAlike(env, p.id, p.ticket).catch(() => undefined);
+      const before = another ? `\n\nYou said yes to another one like it, which ${whatCame(another)}: ${another.description}. Check today's orders first.` : "";
       return inputRequired({
-        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}`, requestedSchema: Confirm }) },
+        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}${p.bandUnchecked ? `. ${UNCHECKED}` : ""}${before}`, requestedSchema: Confirm }) },
         requestState: await codec.mint({ ticket: p.id, args: argsKey, money: p.money }, ctx),
       });
     }
@@ -319,8 +327,8 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         const t = await ticketOutcome(env, ticket).catch(() => null);
         if (!t) return fail("This ticket's state couldn't be read just now. Ask again in a moment. If the user confirmed it, check today's orders before preparing it again: it may have gone through.");
         if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
-        if (t.state === "unknown") return ok("No such ticket: it expired before anyone confirmed it, or was cancelled because the E.SUN key changed. Nothing was sent.", { state: "unknown" });
-        if (t.state === "expired") return told("This ticket expired before anyone confirmed it. Nothing was sent.", t.money, { state: "expired" });
+        if (t.state === "unknown") return ok("No such ticket. If the E.SUN key changed meanwhile, that cancelled it before anyone confirmed it, and it wasn't sent. Otherwise check the ticket.", { state: "unknown" });
+        if (t.state === "expired") return told("This ticket expired before anyone confirmed it, so it wasn't sent.", t.money, { state: "expired" });
         // For the description only: a ticket taken just before it expired is gone here but still running
         const d = await describeTicket(env, ticket).catch(() => null);
         const what = d ? `: ${d.description}` : "";

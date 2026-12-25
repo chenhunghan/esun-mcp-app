@@ -314,32 +314,37 @@ describe("transactionsQuery", () => {
     expect(convert.transactionsQuery("0d", at("2026-12-21T15:59:00Z"))).toBe("queryType=0&queryStarted=2026-12-21&queryEnded=2026-12-21");
   });
 
-  it("asks for whole months up to yesterday, as the SDK's captured requests do", () => {
-    // Captured at 2026-12-21 14:09 UTC (22:09 in Taiwan), where both calendars agree
+  it("asks for whole months up to today, where the SDK stops the day before", () => {
+    // The time of the SDK's captured requests: 2026-12-21 14:09 UTC (22:09 in Taiwan), where both calendars agree
     const now = at("2026-12-21T14:09:16Z");
-    expect(convert.transactionsQuery("1m", now)).toBe("queryType=0&queryStarted=2026-11-21&queryEnded=2026-12-20");
-    expect(convert.transactionsQuery("3m", now)).toBe("queryType=0&queryStarted=2026-09-21&queryEnded=2026-12-20");
+    expect(convert.transactionsQuery("1m", now)).toBe("queryType=0&queryStarted=2026-11-21&queryEnded=2026-12-21");
+    expect(convert.transactionsQuery("3m", now)).toBe("queryType=0&queryStarted=2026-09-21&queryEnded=2026-12-21");
     expect(convert.transactionsQuery("3d", now)).toBe("queryType=2");
     expect(convert.transactionsQuery("0D" as "0d", now)).toBe("queryType=0&queryStarted=2026-12-21&queryEnded=2026-12-21");
   });
 
-  it("matches the captured requests' query strings", () => {
+  it("matches the captured requests' query strings, but for the last day of whole months", () => {
     const captured = read("test/fixtures/esun/requests.jsonl")
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as { t: string; url: string; path: string })
       .filter((r) => r.path.endsWith("/inventory/transactions"));
     const ranges = results.filter((r) => r.call === "getTransactions").map((r) => r.args[0] as "0d");
-    expect(captured.slice(0, 4).map((r, i) => convert.transactionsQuery(ranges[i]!, Date.parse(r.t)))).toEqual(captured.slice(0, 4).map((r) => r.url.split("?")[1]));
+    expect(captured.slice(0, 4).map((r, i) => convert.transactionsQuery(ranges[i]!, Date.parse(r.t)))).toEqual(
+      captured.slice(0, 4).map((r, i) => {
+        const query = r.url.split("?")[1]!;
+        return ranges[i]!.endsWith("m") ? query.replace(/queryEnded=.*/, "queryEnded=2026-12-21") : query;
+      }),
+    );
   });
 
   it("clamps to the end of a shorter month, as chrono's checked_sub_months does", () => {
-    expect(convert.transactionsQuery("1m", at("2026-03-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2026-02-28&queryEnded=2026-03-30");
-    expect(convert.transactionsQuery("1m", at("2028-03-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2028-02-29&queryEnded=2028-03-30");
-    expect(convert.transactionsQuery("3m", at("2026-05-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2026-02-28&queryEnded=2026-05-30");
-    expect(convert.transactionsQuery("1m", at("2026-01-01T04:00:00Z"))).toBe("queryType=0&queryStarted=2025-12-01&queryEnded=2025-12-31");
+    expect(convert.transactionsQuery("1m", at("2026-03-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2026-02-28&queryEnded=2026-03-31");
+    expect(convert.transactionsQuery("1m", at("2028-03-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2028-02-29&queryEnded=2028-03-31");
+    expect(convert.transactionsQuery("3m", at("2026-05-31T04:00:00Z"))).toBe("queryType=0&queryStarted=2026-02-28&queryEnded=2026-05-31");
+    expect(convert.transactionsQuery("1m", at("2026-01-01T04:00:00Z"))).toBe("queryType=0&queryStarted=2025-12-01&queryEnded=2026-01-01");
     // 00:30 on 1 March in Taiwan is still 28 February in UTC; the SDK would ask from 28 January
-    expect(convert.transactionsQuery("1m", at("2026-02-28T16:30:00Z"))).toBe("queryType=0&queryStarted=2026-02-01&queryEnded=2026-02-28");
+    expect(convert.transactionsQuery("1m", at("2026-02-28T16:30:00Z"))).toBe("queryType=0&queryStarted=2026-02-01&queryEnded=2026-03-01");
   });
 
   it("refuses other ranges", () => {

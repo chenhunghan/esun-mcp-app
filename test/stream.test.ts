@@ -322,6 +322,23 @@ describe("the order stream", () => {
     expect(t.sockets.every((ws) => ws.closed)).toBe(true);
   });
 
+  it("waits through demo mode with the real account's order, without asking for anything", async () => {
+    const tuesday = taipei(2026, 12, 22, 8, 30);
+    const t = await waiting(taipei(2026, 12, 21, 20), tuesday);
+    t.env.ESUN_DEMO = "1";
+    const asked = t.fake.calls.length;
+    await t.fire();
+    await t.runUntil(tuesday + 60 * MIN);
+    expect(t.fake.calls).toHaveLength(asked);
+    expect(t.urls).toEqual([]);
+    delete t.env.ESUN_DEMO;
+    await t.fire();
+    expect((await t.stream.status()).connected).toBe(true);
+    Object.assign(t.o, { matQtyShare: 2000 });
+    await t.runUntil(taipei(2026, 12, 23, 0));
+    expect((await t.ids()).filter((id) => id.includes(":filled:"))).toHaveLength(1);
+  });
+
   it("stays asleep when nothing is open once the grace after an order is over", async () => {
     const t = setup();
     await t.stream.wake("watch");

@@ -191,6 +191,9 @@ export function orderNumber(o: Pick<OrderResult, "ordNo" | "preOrdNo">): string 
   return o.ordNo || o.preOrdNo;
 }
 
+/** ordStatus of an order placed outside trading hours, waiting for the next session */
+export const PRE_ORDER = "1";
+
 /** Whether E.SUN reports an error on an order: its code for none is empty or all zeros. */
 export function hasError(o: Pick<OrderResult, "errCode">): boolean {
   return /[^0]/.test(o.errCode);

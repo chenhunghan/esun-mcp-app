@@ -344,6 +344,7 @@ sequenceDiagram
 ```
 
 - **Orders are live when:** an order was sent in the last 15 minutes, or today's orders still have open shares in a session that is trading.
+- **An order for a later day** (sent after its session, or before a holiday) is looked at from the next open on, each weekday until it trades or is gone.
 - **Without a socket** (E.SUN closed it, or it can't connect), today's orders are still read at least every 5 minutes or so while they're live.
 - **At the close** the orders are read once more before it sleeps, so a last fill isn't missed. If E.SUN can't be read, it tries each minute for a quarter of an hour.
 - **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
@@ -431,6 +432,7 @@ sequenceDiagram
 - **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Only the page that got a right password takes the order or books it, the order is sent at most once, and it's signed with the key of the account the person was shown.
 - **`verify/request-key.tla.ts`:** the key is replaced or removed while a request runs. The request is signed with the key its token belongs to, and no login or market-data token outlives a removed key. Restated, like the session model.
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.
+- **`verify/stream-waiting.tla.ts`:** an order sent at any time of the day, with a holiday on any of the days around it, is watched until the session it trades in is over, and not for long after. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
 - **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
 - **`verify/limits.tla.ts`:** the owner sets the day's limit below what's used while price changes wait. Cancels and lower prices still go through, and nothing that makes an order bigger does.

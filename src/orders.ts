@@ -8,7 +8,7 @@ import { asksForCertificate, demoMode } from "./backend.js";
 import { Sealer, UnsealError, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type Money, type OpenedKey } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, PRE_ORDER, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { wakeStream } from "./stream.js";
@@ -17,8 +17,6 @@ import type { OrderSettings, Reservation } from "./vault.js";
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
 
-/** ordStatus of an order placed outside trading hours, waiting for the next session */
-const PRE_ORDER = "1";
 /** priceFlag of an order at a limit price; the others name no price */
 const LIMIT = "0";
 

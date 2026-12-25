@@ -3,9 +3,9 @@
  * to 15:05, and then only while an order was sent in the last 15 minutes or
  * today's orders have shares open in a session that is trading. Otherwise it
  * closes the socket and sleeps until an alarm (a later session's open orders,
- * or the next open after an order sent out of hours) or until woken: an
- * object holding an outbound socket can't hibernate, so it's billed for every
- * second it stays connected.
+ * or the next open after an order sent out of hours, and each open after that
+ * while it still waits) or until woken: an object holding an outbound socket
+ * can't hibernate, so it's billed for every second it stays connected.
  *
  * Frames don't mint events: each burst triggers a read of today's orders,
  * and the same comparison the pollers run records what changed, so a change
@@ -16,7 +16,7 @@ import { accountFor, demoMode } from "./backend.js";
 import { streamOf, vaultOf, type Env } from "./env.js";
 import { NotConfiguredError } from "./esun/client.js";
 import { wsMessage } from "./esun/convert.js";
-import { hasError, openShares } from "./esun/rules.js";
+import { hasError, openShares, PRE_ORDER } from "./esun/rules.js";
 import type { OrderResult } from "./esun/types.js";
 import { recordOrderChanges } from "./events.js";
 import { SessionClient } from "./session.js";
@@ -104,6 +104,8 @@ export function liveSpans(orders: OrderResult[], now: number): [number, number][
     .filter(([, to]) => to > now);
 }
 
+const waits = (o: OrderResult) => o.ordStatus === PRE_ORDER && openShares(o) > 0 && !hasError(o);
+
 export function backoffMs(failures: number): number {
   const base = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, failures - 1));
   return Math.round(base * (0.8 + 0.2 * Math.random()));
@@ -113,6 +115,8 @@ interface State {
   graceUntil: number;
   /** An order was sent out of hours: check today's orders at the next open */
   armed: boolean;
+  /** An order was still a pre-order when they were last read: it trades on a later day, as after a holiday */
+  waiting: boolean;
   failures: number;
   retryAt: number;
   reconnects: number[];
@@ -129,6 +133,7 @@ interface State {
 const INITIAL: State = {
   graceUntil: 0,
   armed: false,
+  waiting: false,
   failures: 0,
   retryAt: 0,
   reconnects: [],
@@ -234,7 +239,7 @@ export class EsunStream extends DurableObject<Env> {
         if (!checked && now < s.finalCheckBy) return now + TICK_MS;
       }
       Object.assign(s, { spans: [], checkedAt: 0, finalCheckBy: 0, failures: 0, retryAt: 0 });
-      return s.armed && !demoMode(this.env) ? nextOpen(now + 1) : null;
+      return (s.armed || s.waiting) && !demoMode(this.env) ? nextOpen(now + 1) : null;
     }
     s.finalCheckBy = now + FINAL_CHECK_MS;
     const inGrace = now < s.graceUntil;
@@ -247,10 +252,10 @@ export class EsunStream extends DurableObject<Env> {
       if (!s.spans.some(([from, to]) => from <= now && now < to)) {
         this.disconnect();
         const later = s.spans.map(([from]) => from).filter((from) => from > now);
-        if (!checked && (s.armed || s.spans.length)) return now + TICK_MS;
+        if (!checked && (s.armed || s.waiting || s.spans.length)) return now + TICK_MS;
         if (later.length) return Math.min(...later);
-        Object.assign(s, { armed: false, finalCheckBy: 0 });
-        return null;
+        Object.assign(s, { armed: s.waiting, finalCheckBy: 0 });
+        return s.waiting ? nextOpen(now + 1) : null;
       }
     }
     if (this.ws && now - this.lastFrameAt >= SILENCE_MS) this.disconnect();
@@ -267,11 +272,12 @@ export class EsunStream extends DurableObject<Env> {
       const { orders, stale } = await recordOrderChanges(this.env, accountFor(this.env), true);
       // An older answer can't end a session that just closed: its last fills may be missing
       if (!stale || !s.spans.length) s.spans = liveSpans(orders, now);
+      if (!stale) s.waiting = orders.some(waits);
       s.checkedAt = stale ? now - CHECK_MS + TICK_MS : now;
       return !stale;
     } catch (err) {
       if (err instanceof NotConfiguredError) {
-        Object.assign(s, { spans: [], checkedAt: now, armed: false });
+        Object.assign(s, { spans: [], checkedAt: now, armed: false, waiting: false });
         return true;
       }
       s.checkedAt = now - CHECK_MS + TICK_MS;
@@ -291,7 +297,7 @@ export class EsunStream extends DurableObject<Env> {
     try {
       res = await this.openSocket(await session.streamUrl(), CONNECT_TIMEOUT_MS);
     } catch (err) {
-      if (err instanceof NotConfiguredError) Object.assign(s, { graceUntil: 0, armed: false, spans: [], checkedAt: now });
+      if (err instanceof NotConfiguredError) Object.assign(s, { graceUntil: 0, armed: false, waiting: false, spans: [], checkedAt: now });
       this.failed(s, now);
       return;
     }

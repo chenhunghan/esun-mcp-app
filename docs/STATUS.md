@@ -126,7 +126,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 
 - **Holdings' share count isn't confirmed:** `esun_holdings` adds today's filled buys and sells and the adjustments to yesterday's balance (`qtyL + qtyBm - qtySm + qtyC`), from [Fugle's field definitions](https://developer.fugle.tw/docs/trading/reference/nodejs/). No doc gives that sum, and the simulation doesn't carry shares over to the next day, so compare it with E.SUN's app on a day with trades. Short positions get no total. Whether the market value and profit count today's trades isn't known either.
 - **A fill's order number doesn't match the order's:** `esun_fills` passes on E.SUN's 14-character `orderNo`, while an order's number has 5 characters.
-- **Stream:** it doesn't know about holidays (it finds nothing open and sleeps). Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
+- **Stream:** it doesn't know about holidays. An order that waits through one is looked at that day too, and again at the next open. Trading hours come from memory and aren't checked against TWSE or TPEx. `wakeStream` after an order isn't wrapped in `waitUntil`.
 - **Cache generation is global:** dropping the order caches also stops other reads in flight (settlements, market status) from being stored, which can cost a rate-limited read.
 - **Probe redaction:** it reports digit counts (`digits(5)`), which hint at the size of amounts.
 - **The pages' words about other apps** (which buttons to press in ChatGPT and Claude, the message for Muse) come from their help pages on 2026-12-23. The Muse message and the `/muse.md` it points to haven't been tried: Muse connected before the server had them.

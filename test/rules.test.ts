@@ -26,7 +26,12 @@ describe("toOrderObject", () => {
   });
 
   it("sends lots in the after-hours fixed-price session too", () => {
-    expect(toOrderObject({ ...base, session: "after_hours" }, 1000).quantity).toBe("2");
+    expect(toOrderObject({ ...base, price: undefined, session: "after_hours" }, 1000)).toMatchObject({ quantity: "2", apCode: "2", priceFlag: "0", price: "" });
+  });
+
+  it("takes a price in every session but that one, which trades at the day's closing price", () => {
+    expect(() => toOrderObject({ ...base, session: "after_hours" }, 1000)).toThrow(/closing price.*leave the price out/);
+    expect(() => toOrderObject({ ...base, price: undefined }, 1000)).toThrow(/limit price above 0/);
   });
 
   it("sends shares in odd-lot sessions", () => {
@@ -104,9 +109,15 @@ describe("describeOrder", () => {
     expect(describeOrder(base, 1000)).toBe("Buy 2,000 shares (2 lots) of 2884 at 25.00 TWD, ROD, cash, regular session (about 50,000 TWD)");
     expect(notional({ shares: 350, price: 101.5 })).toBe(35525);
   });
+
+  it("states the most an order without a price can come to", () => {
+    expect(describeOrder({ ...base, price: undefined, session: "after_hours" }, 1000, 30.45)).toBe(
+      "Buy 2,000 shares (2 lots) of 2884 at the day's closing price, at most 30.45 TWD, ROD, cash, after hours session (at most 60,900 TWD)",
+    );
+  });
 });
 
-import { cancelQuantity, openShares, toOrderRef } from "../src/esun/rules.js";
+import { cancelQuantity, openShares, priceChangeBooking, toOrderRef } from "../src/esun/rules.js";
 import type { OrderResult } from "../src/esun/types.js";
 
 // An intraday odd-lot order as E.SUN reports it: 1005 shares is 1.005 lots, which × 1000 is 1004.999… in floating point
@@ -178,5 +189,16 @@ describe("changing and cancelling placed orders", () => {
     expect(cancelQuantity({ apCode: "1" }, "all", 1000)).toBe(0);
     expect(() => cancelQuantity({ apCode: "1" }, 1500, 1000)).toThrow(OrderRuleError);
     expect(() => cancelQuantity({ apCode: "5" }, 0, 1000)).toThrow(OrderRuleError);
+  });
+});
+
+describe("what counts against the owner's limits", () => {
+  it("is every started TWD, and no more than that", () => {
+    expect([[100, 1.1], [1, 40.45], [9, 40.05], [499_000, 27.85]].map(([shares, price]) => notional({ shares: shares!, price: price! }))).toEqual([110, 41, 361, 13_897_150]);
+    const small = { orgQtyShare: 9, matQtyShare: 0, celQtyShare: 0, odPrice: 40, avgPrice: 0 };
+    expect(priceChangeBooking(small, 40.05)).toEqual({ amountTwd: 1, orderValueTwd: 361 });
+    expect(priceChangeBooking(small, 40)).toEqual({ amountTwd: 0, orderValueTwd: 0 });
+    // 1 share at 40 and 2 at 41 cost 122: the average has more decimals than a price
+    expect(priceChangeBooking({ ...small, matQtyShare: 3, avgPrice: 122 / 3 }, 41)).toEqual({ amountTwd: 6, orderValueTwd: 368 });
   });
 });

@@ -54,6 +54,11 @@ export const DEFAULT_SETTINGS: OrderSettings = {
 
 export type Limited = { ok: true } | { ok: false; retryAfterMs: number };
 
+/** What a login at E.SUN is for: "owner" is a press or a yes of theirs, "cancel" an assistant reading the orders to prepare one */
+export type LoginBy = "usual" | "cancel" | "owner";
+
+export type LoginAttempt = { ok: true } | { ok: false; retryAfterMs: number; /** Because the last one didn't work */ paused: boolean };
+
 export type PinAttempt = { ok: true; at: number } | { ok: false; retryAfterMs: number };
 
 export type Reservation =
@@ -83,6 +88,20 @@ interface SetupSteps {
 }
 
 const PIN = { perClient: { limit: 5, windowMs: 15 * 60_000 }, all: { limit: 20, windowMs: 86_400_000 } };
+const DAY_MS = 86_400_000;
+/** Below E.SUN's own limits, leaving room for the owner's other tools */
+const LOGINS = {
+  perMinute: 8,
+  perDay: 200,
+  /** Of those, only for the owner and for cancelling an order */
+  keptPerDay: 40,
+  /** An assistant may ask for a cancel again and again */
+  cancelsApartMs: 60_000,
+  /** After a login that didn't work and that E.SUN didn't refuse, doubled each time: an outage takes about 150 a day */
+  pauseMs: 30_000,
+  longestPauseMs: 10 * 60_000,
+};
+const PAUSE = "login-pause";
 const KEEP_EVENTS = 1000;
 const ORDER_SNAPSHOT = "order-snapshot";
 const SETUP = "setup-steps";
@@ -263,6 +282,40 @@ export class Vault {
     const hits = ((await this.storage.get<number[]>(`rate:${bucket}`)) ?? []).filter((t) => now - t < windowMs);
     // Not simply the oldest: there are more than the limit once the owner lowered it
     return hits.length >= limit ? { ok: false, retryAfterMs: windowMs - (now - hits[hits.length - limit]!) } : { ok: true };
+  }
+
+  /**
+   * Whether the server may log in at E.SUN now. Counted before it's sent, and
+   * only when every limit has room. The usual ones pause after a login that
+   * didn't work, so that an outage can't use up what cancelling an order needs.
+   */
+  async loginAttempt(by: LoginBy): Promise<LoginAttempt> {
+    const at = this.now();
+    const wait = async (bucket: string, limit: number, windowMs: number) => {
+      const room = await this.peek(bucket, limit, windowMs);
+      return room.ok ? 0 : room.retryAfterMs;
+    };
+    const pause = await this.storage.get<{ until: number; ms: number }>(PAUSE);
+    const always = Math.max(await wait("esun-login", LOGINS.perMinute, 60_000), await wait("esun-login-day", LOGINS.perDay, DAY_MS));
+    const paused = Math.max(0, (pause?.until ?? 0) - at);
+    const usual = Math.max(paused, await wait("esun-login-usual", LOGINS.perDay - LOGINS.keptPerDay, DAY_MS));
+    let kept = Number.POSITIVE_INFINITY;
+    if (by !== "usual") kept = Math.max(await wait("esun-login-kept", LOGINS.keptPerDay, DAY_MS), by === "cancel" ? await wait("esun-login-kept", 1, LOGINS.cancelsApartMs) : 0);
+    const retryAfterMs = Math.max(always, Math.min(usual, kept));
+    if (retryAfterMs > 0) return { ok: false, retryAfterMs, paused: retryAfterMs === paused };
+    await this.hit("esun-login", at, 60_000);
+    await this.hit("esun-login-day", at, DAY_MS);
+    await this.hit(`esun-login-${usual ? "kept" : "usual"}`, at, DAY_MS);
+    if (!usual) {
+      const ms = Math.min(pause ? pause.ms * 2 : LOGINS.pauseMs, LOGINS.longestPauseMs);
+      await this.storage.put(PAUSE, { until: at + ms, ms });
+    }
+    return { ok: true };
+  }
+
+  /** A login worked or E.SUN refused it, so there's nothing to wait for. */
+  async loginAnswered(): Promise<void> {
+    await this.storage.delete(PAUSE);
   }
 
   /**

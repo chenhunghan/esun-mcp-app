@@ -94,6 +94,12 @@ export function tradesToday(apCode: string, now: number): boolean {
   return hours !== undefined && weekday(now) && now < span(now, hours)[1] - LAST_REPORTS * MIN;
 }
 
+/** Whether an order of this session sent now goes into the session that's open. */
+export function tradesNow(apCode: string, now: number): boolean {
+  const hours = SESSION_MINUTES[apCode];
+  return hours !== undefined && now >= span(now, hours)[0] && tradesToday(apCode, now);
+}
+
 /** The first window opening at or after `now`. */
 export function nextOpen(now: number): number {
   for (let d = 0; d < 8; d++) {
@@ -214,6 +220,8 @@ export class EsunStream extends DurableObject<Env> {
   private run(change?: (s: State, now: number) => void): Promise<void> {
     return this.serial(async () => {
       const now = Date.now();
+      // Woken in demo mode: what the real account waits for stays as it is until that's off
+      if (demoMode(this.env)) return this.ctx.storage.setAlarm(now + CHECK_MS);
       const s = await this.load();
       let next: number | null;
       try {
@@ -240,14 +248,14 @@ export class EsunStream extends DurableObject<Env> {
 
   /** The next alarm, or null to sleep until woken. */
   private async decide(s: State, now: number): Promise<number | null> {
-    if (demoMode(this.env) || !inWindow(now) || s.connectedMs >= MAX_CONNECTED_MS_PER_DAY) {
+    if (!inWindow(now) || s.connectedMs >= MAX_CONNECTED_MS_PER_DAY) {
       this.disconnect();
-      if (s.finalCheckBy && !demoMode(this.env)) {
+      if (s.finalCheckBy) {
         const checked = await this.check(s, now);
         if (!checked && now < s.finalCheckBy) return now + TICK_MS;
       }
       Object.assign(s, { spans: [], checkedAt: 0, finalCheckBy: 0, failures: 0, retryAt: 0 });
-      return (s.armed || s.waiting) && !demoMode(this.env) ? nextOpen(now + 1) : null;
+      return s.armed || s.waiting ? nextOpen(now + 1) : null;
     }
     s.finalCheckBy = now + FINAL_CHECK_MS;
     const inGrace = now < s.graceUntil;

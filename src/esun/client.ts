@@ -19,6 +19,7 @@ import type {
   TransactionRange,
   Market,
 } from "./types.js";
+import type { LoginBy } from "../vault.js";
 
 /** The key that signs orders, opened for one order with the certificate's password, and the version of the saved key it belongs to */
 export interface OpenedKey {
@@ -39,7 +40,8 @@ export interface Read<T> {
 
 export interface EsunClient {
   inventories(): Promise<Read<Holding[]>>;
-  orders(): Promise<Read<OrderResult[]>>;
+  /** `by`: what a login would be for, if it takes one */
+  orders(by?: LoginBy): Promise<Read<OrderResult[]>>;
   /** Dates as YYYY-MM-DD */
   orderHistory(start: string, end: string, market?: Market): Promise<Read<OrderHistoryEntry[]>>;
   transactions(range: TransactionRange): Promise<Read<FillSummary[]>>;

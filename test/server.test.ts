@@ -2,6 +2,7 @@ import type { ClientOptions } from "@modelcontextprotocol/client";
 import { describe, expect, it, vi } from "vitest";
 import { Account } from "../src/account.js";
 import { FakeEsun } from "../src/esun/fake.js";
+import { vaultOf } from "../src/env.js";
 import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
 import { assistantOf, text } from "./support/client.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -84,7 +85,7 @@ describe("MCP server", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const env = testEnv({ ESUN_DEMO: "1" });
-      await env.VAULT.get(env.VAULT.idFromName("owner")).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+      await vaultOf(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
       const client = await assistantOf(env, new Account(env, new FakeEsun()));
       const prepare = async (hour: number) => {
         vi.setSystemTime(Date.UTC(2026, 11, 21, hour - 8));
@@ -95,6 +96,22 @@ describe("MCP server", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("says when there are more order updates than fit in one answer", async () => {
+    const { client, esun, owner } = await connect({ orders: "on" });
+    await esun.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "25", bsFlag: "R" });
+    await client.callTool({ name: "esun_order_updates", arguments: {} });
+    const [first] = await owner.events(0);
+    for (let i = 2; i <= 51; i++) await owner.appendEvent({ ...first!, eventId: `e${i}` });
+    const page = await client.callTool({ name: "esun_order_updates", arguments: {} });
+    expect(page.structuredContent).toMatchObject({ cursor: 50, more: true });
+    expect(text(page)).toContain("There are more: ask again now with since=50.");
+    const rest = await client.callTool({ name: "esun_order_updates", arguments: { since: 50 } });
+    expect(rest.structuredContent).toMatchObject({ cursor: 51, more: false });
+    expect(text(rest)).toContain("Next time pass since=51.");
+    // Exactly full isn't more
+    expect((await client.callTool({ name: "esun_order_updates", arguments: { since: 1 } })).structuredContent).toMatchObject({ cursor: 51, more: false });
   });
 
   it("never says it wasn't sent for a confirmed ticket, even after its 10 minutes", async () => {

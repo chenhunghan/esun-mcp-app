@@ -70,7 +70,8 @@ export function orders(rows: (OrderResult | OrderHistoryEntry)[]) {
       trade: TRADE_NAME[o.trade] ?? o.trade,
       priceType: PRICE_TYPE[o.priceFlag] ?? o.priceFlag,
       timeInForce: TIF[o.bsFlag] ?? o.bsFlag,
-      price: o.odPrice,
+      // An after-hours order trades at the day's closing price, and E.SUN lists it at 0
+      ...(o.apCode !== SESSIONS.after_hours && { price: o.odPrice }),
       averageFillPrice: o.avgPrice,
       orderedShares: o.orgQtyShare,
       filledShares: o.matQtyShare,

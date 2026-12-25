@@ -3,6 +3,7 @@ import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { execute } from "../src/orders.js";
+import { vaultOf } from "../src/env.js";
 import { DEFAULT_SETTINGS } from "../src/vault.js";
 import { assistantOf, text } from "./support/client.js";
 import { testEnv } from "./support/env.js";
@@ -70,7 +71,7 @@ it("has its own share of the day's limit: practice and made-up orders use up not
   const env = testEnv();
   const send = async (money: "practice" | "real") => {
     await login(env, money === "real" ? "production" : "simulation");
-    await ownerOf(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+    await vaultOf(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
     const account = new Account(env, new FakeEsun(money));
     const app = await assistantOf(env, account);
     const limits = async () => (await app.callTool({ name: "esun_order_limits", arguments: {} })).structuredContent;

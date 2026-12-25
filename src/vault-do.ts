@@ -1,14 +1,15 @@
 /**
  * The vault as a Durable Object (SQLite storage): "owner" (everything the
- * server keeps, see ./vault.ts) and "keyring" (the generated encryption key).
- * Both share one class: another class would need a new migration in every
+ * server keeps, see ./vault.ts), "demo" (the same for demo mode) and "keyring"
+ * (the generated encryption key).
+ * All share one class: another class would need a new migration in every
  * deployed copy's config.
  */
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
-import { Vault, type CredentialInfo, type Ending, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
+import { Vault, type CredentialInfo, type Ending, type LoginBy, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
 
 export class EsunVault extends DurableObject<Env> {
   private vault: Vault;
@@ -70,6 +71,12 @@ export class EsunVault extends DurableObject<Env> {
   }
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
+  }
+  loginAttempt(by: LoginBy) {
+    return this.vault.loginAttempt(by);
+  }
+  loginAnswered() {
+    return this.vault.loginAnswered();
   }
   pinAttempt(client: string, pinTag: string) {
     return this.vault.pinAttempt(client, pinTag);

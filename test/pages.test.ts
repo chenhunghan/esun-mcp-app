@@ -19,7 +19,9 @@ vi.mock("../src/market.js", async (original) => {
     ...market,
     stockToday: async (_env: unknown, symbol: string) => {
       const t = await new market.FakeMarket().ticker(symbol).catch(() => null);
-      return t && { name: t.name, nameEn: t.nameEn, band: null };
+      // On that day only: the orders here cost more than its limit up
+      const band = t?.date === new Date().toISOString().slice(0, 10) ? { limitUp: t.limitUp!, limitDown: t.limitDown! } : null;
+      return t && { name: t.name, nameEn: t.nameEn, date: t.date, band };
     },
   };
 });
@@ -1218,7 +1220,6 @@ describe("approving an order", () => {
     [{ trade: "short", side: "sell" }, "Sells shares you borrow and must buy back (融券)."],
     [{ trade: "short" }, "Gives back shares you borrowed (融券)."],
     [{ trade: "day_trade_sell", side: "sell" }, "You must buy them back today (當沖)."],
-    [{ session: "after_hours" }, "at the day's closing price (盤後定價)."],
     [{ session: "after_hours_odd", shares: 10 }, "as an odd lot (盤後零股)."],
     [{ session: "emerging" }, "no daily price limits (興櫃)."],
     [{ timeInForce: "IOC" }, "What doesn't trade at once is cancelled (IOC)."],
@@ -1230,6 +1231,23 @@ describe("approving an order", () => {
     expect(p.html).toContain('class="warn"');
     await p.press(order.side === "sell" ? "Sell" : "Buy");
     expect(await p.see("Unusual orders", `PIN: ${note}`)).toContain(note);
+  });
+
+  it("says that an order after the close trades at the closing price, and the most that can come to", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 21, 6, 5) });
+    const { p, place, standing, cancel, owner } = await desk();
+    await owner.saveSettings({ perOrderLimitTwd: 200_000, dailyLimitTwd: 200_000 });
+    const order = { session: "after_hours", price: undefined } as const;
+    await p.open(await place(order));
+    const note = "at the day's closing price (盤後定價).";
+    expect(await p.see("Unusual orders", note)).toContain(note);
+    expect(p.text).toContain("At most 91,350 TWD At the day's closing price, at most 30.45 each,");
+    await p.press("Buy");
+    expect(await p.see("Unusual orders", `PIN: ${note}`)).toContain(note);
+    expect(p.text).toContain("for at most 91,350 TWD.");
+    await p.open(await cancel(await standing(order)));
+    expect(p.text).toContain(note);
+    expect(p.text).not.toContain("0.00");
   });
 
   it("fits a page with everything unusual at once, and has nothing to point out on a plain order", async () => {

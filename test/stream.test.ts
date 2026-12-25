@@ -264,7 +264,9 @@ describe("the order stream", () => {
   /** An order that waits as a pre-order until `trades`, and the clock moved from alarm to alarm. */
   async function waiting(sentAt: number, trades: number, req = BUY) {
     const t = setup(sentAt);
-    await t.place(req);
+    // At the closing price it can only have been sent with another tool then
+    if (req.session === "after_hours") await t.fake.placeOrder(toOrderObject({ ...req, price: undefined }, 1000));
+    else await t.place(req);
     const o = t.fake.placed[0]!;
     const read = t.fake.orders.bind(t.fake);
     t.fake.orders = async () => {
@@ -320,6 +322,23 @@ describe("the order stream", () => {
     await t.runUntil(taipei(2026, 12, 23, 0));
     expect(t.storage.alarm).toBeNull();
     expect(t.sockets.every((ws) => ws.closed)).toBe(true);
+  });
+
+  it("waits through demo mode with the real account's order, without asking for anything", async () => {
+    const tuesday = taipei(2026, 12, 22, 8, 30);
+    const t = await waiting(taipei(2026, 12, 21, 20), tuesday);
+    t.env.ESUN_DEMO = "1";
+    const asked = t.fake.calls.length;
+    await t.fire();
+    await t.runUntil(tuesday + 60 * MIN);
+    expect(t.fake.calls).toHaveLength(asked);
+    expect(t.urls).toEqual([]);
+    delete t.env.ESUN_DEMO;
+    await t.fire();
+    expect((await t.stream.status()).connected).toBe(true);
+    Object.assign(t.o, { matQtyShare: 2000 });
+    await t.runUntil(taipei(2026, 12, 23, 0));
+    expect((await t.ids()).filter((id) => id.includes(":filled:"))).toHaveLength(1);
   });
 
   it("stays asleep when nothing is open once the grace after an order is over", async () => {

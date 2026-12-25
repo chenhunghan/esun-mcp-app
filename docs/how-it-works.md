@@ -123,6 +123,8 @@ sequenceDiagram
 
 **What seals the data:** the `TOKEN_ENCRYPTION_KEY` secret. If that isn't set, the server uses a key it generated once and keeps in a separate `EsunVault` instance named `keyring`.
 
+**Demo mode** (`ESUN_DEMO=1`) keeps everything in an instance of its own, named `demo`, so nothing that's set or done in it stays for the real account, and that one's login, settings and waiting orders are there again when it's off. On the owner's own computer it has a folder of its own instead.
+
 **Between the steps** the key file, the password and the certificate wait in the vault, each sealed. They're never in a page, an address or a cookie.
 
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password. The address of a step names its set too.
@@ -183,7 +185,8 @@ sequenceDiagram
   - A 401 for the request itself (a missing header `AWA0001`, a malformed nonce `AWA0004`, a clock that's off `AWA0005`) doesn't log in again: a new token wouldn't help, and logins are scarce.
   - Each request is signed with the key its token belongs to, also when the owner replaces the key while it runs.
   - Saving a new key logs in with that key. A login still running with the old key can't stand in for it, even when the old key was removed first.
-  - The server allows itself at most 8 logins a minute and 200 a day.
+  - The server allows itself at most 8 logins a minute and 200 a day. 40 of the 200 are only for what the owner presses or says yes to, and for reading the orders to cancel one.
+  - After a login that got no answer of E.SUN's own, the next one waits: 30 seconds, then twice as long each time, up to 10 minutes. The 40 don't wait for that. An assistant preparing a cancel can use one a minute.
   - A login E.SUN refused isn't tried again with the same key and password, since wrong tries could lock the account. That's kept in the object's storage until a login works or another key or password is saved. Until then every call gets `LOGIN_REFUSED`, with what E.SUN said and where the owner can fix it. A call that read the key before another was saved doesn't log in with the old one any more. An address that isn't on the key's list (`AGA0002`), a problem with the request itself, too many requests and an outage don't count, so the next call tries again. Only `AGA0000` is documented as a wrong password. Codes nobody has seen, and a 401 with an empty body, count as a refusal to be careful. Any other 401 comes from something in front of E.SUN and is tried again.
   - The login survives the object being evicted.
 - **The signature on every request except login:**
@@ -216,6 +219,8 @@ sequenceDiagram
 ```
 
 - **The question names the environment**: the simulation, or production with real money.
+- **Amounts are counted in cents and rounded up** to whole TWD, so many small orders can't go over a limit.
+- **An after-hours order** (`after_hours`, 盤後定價) has no price: it trades at the day's closing price. It's shown and counted at today's limit up, the most that can be, also when it sells. So it's prepared only from 14:00 to 14:28 on a trading day, when market data has today's limit up, and it isn't sent when it's confirmed later. Before 14:00 E.SUN takes it as a pre-order, and nobody has seen for which day.
 - **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing. It and a cancel go through also when the owner has set the day's limit below what's used. Only a limit order's price can be changed.
 - **A price change or cancel** is prepared from today's orders as E.SUN lists them at that moment. If the read limit is reached, it's refused rather than prepared from the cached copy.
 
@@ -424,6 +429,7 @@ sequenceDiagram
 - **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused in another window, all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost or be replaced by a gateway's. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says that it wasn't sent when it was.
 - **`verify/chat.tla.ts`:** a question in the chat answered twice, with a yes or a no in any order, while the owner may turn orders off or choose the approval page. It's sent at most once and never after a no, and a no to the assistant's next question names the order sent before.
 - **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner, not when they asked about an earlier one. It restates the session object's logic, since the checker can't load the Workers runtime.
+- **`verify/login-outage.tla.ts`:** E.SUN's login is away while the apps keep asking. A cancel is never held back by the server's own limits, and there are at most 200 logins a day. Restated too.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
 - **`verify/pre-order-number.tla.ts`:** an evening's order gets its order number, and maybe another date, the next day, also when an answer from before that comes late, while the server may be updated from a version that kept one number of each order. It's announced once and each filled share is recorded once.

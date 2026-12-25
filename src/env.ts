@@ -48,8 +48,17 @@ export interface Env {
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
+export function demoMode(env: Env): boolean {
+  return env.ESUN_DEMO === "1";
+}
+
+/**
+ * On Cloudflare the demo keeps everything apart, so nothing that's set in it is
+ * there for the real account. On the owner's own computer it has a folder of its
+ * own. The login and the order stream have no demo: made-up data needs neither.
+ */
 export function vaultOf(env: Env) {
-  return env.VAULT.get(env.VAULT.idFromName("owner"));
+  return env.VAULT.get(env.VAULT.idFromName(demoMode(env) && !env.OWN_COMPUTER ? "demo" : "owner"));
 }
 
 export type VaultStub = ReturnType<typeof vaultOf>;
@@ -68,21 +77,14 @@ export function streamOf(env: Env) {
   return env.STREAM.get(env.STREAM.idFromName("owner"), NEAR_TAIWAN);
 }
 
-let generatedKey: Promise<string> | undefined;
+// The key itself, never a promise of it: Cloudflare doesn't settle one whose request has ended, and every later request would wait on it
+let generatedKey: string | undefined;
 
 /**
  * The key that seals the vault: TOKEN_ENCRYPTION_KEY when it's set, else one
  * generated on first use and kept in its own Durable Object ("keyring"), so
  * deploying asks for nothing but the PIN.
  */
-export function encryptionKey(env: Env): Promise<string> {
-  const secret = env.TOKEN_ENCRYPTION_KEY?.trim();
-  if (secret) return Promise.resolve(secret);
-  generatedKey ??= env.VAULT.get(env.VAULT.idFromName("keyring"))
-    .generatedKey()
-    .catch((err: unknown) => {
-      generatedKey = undefined;
-      throw err;
-    });
-  return generatedKey;
+export async function encryptionKey(env: Env): Promise<string> {
+  return env.TOKEN_ENCRYPTION_KEY?.trim() || (generatedKey ??= await env.VAULT.get(env.VAULT.idFromName("keyring")).generatedKey());
 }

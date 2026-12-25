@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
-import type { Env } from "../src/env.js";
+import { accountFor } from "../src/backend.js";
+import { vaultOf, type Env } from "../src/env.js";
 import { LOGIN_UNREADABLE, NotConfiguredError } from "../src/esun/client.js";
 import { toBase64 } from "../src/esun/sign.js";
-import { execute, preparePlace } from "../src/orders.js";
+import { execute, prepareCancel, preparePlace } from "../src/orders.js";
 import { EsunSession, SessionClient } from "../src/session.js";
 import { DEFAULT_SETTINGS, type Vault } from "../src/vault.js";
 import { assistantOf, text } from "./support/client.js";
@@ -407,6 +408,57 @@ async function withOrders() {
   return { ...t, vault, wake, account: new Account(t.env, t.client) };
 }
 
+const passes = (ms: number) => void vi.setSystemTime(Date.now() + ms);
+
+describe("while E.SUN can't be logged in to", () => {
+  /** Hours of failing logins while the orders are looked at every half minute */
+  async function outage(hours: number) {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 21, 1) });
+    const t = await withOrders();
+    esun.overrides.set("/User/Login", () => new Response("<html>Maintenance</html>", { status: 503 }));
+    for (let i = 0; i < hours * 120; i++, passes(30_000)) await t.client.orders().catch(() => undefined);
+    return t;
+  }
+
+  it("an order can be cancelled a minute after it's back, also after an assistant has tried to all the while", async () => {
+    const { env, account } = await outage(2);
+    expect(esun.logins()).toBeLessThan(20);
+    for (let i = 0; i < 20; i++, passes(20_000)) await expect(prepareCancel(env, ORIGIN, account, "A0001", "all")).rejects.toThrow(/try again in|HTTP 503/);
+    expect(esun.logins()).toBeLessThan(30);
+    esun.overrides.delete("/User/Login");
+    passes(60_000);
+    expect((await prepareCancel(env, ORIGIN, account, "A0001", "all")).ticket).toMatchObject({ kind: "cancel" });
+  });
+
+  it("what the owner presses goes through at once, and ends the wait for everything else", async () => {
+    const { client, session } = await outage(1);
+    esun.overrides.delete("/User/Login");
+    await expect(client.orders()).rejects.toThrow(/The last login at E\.SUN didn't work, so the next one waits; try again in/);
+    expect(await session.check("a press", 1, true)).toBeNull();
+    await session.forget();
+    expect((await client.orders()).data.length).toBeGreaterThan(0);
+  });
+
+  it("an order the owner has said yes to is sent once it's back", async () => {
+    const { env, account, client, session } = await withOrders();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    await session.forget();
+    esun.overrides.set("/User/Login", () => new Response("", { status: 503 }));
+    await expect(account.balance()).rejects.toThrow(/503/);
+    await expect(client.orders()).rejects.toThrow(/so the next one waits/);
+    esun.overrides.delete("/User/Login");
+    expect((await execute(env, account, p.id)).status).toBe("sent");
+  });
+
+  it("a cancel that joins a login which has to wait tries for itself", async () => {
+    const { client } = await outage(1);
+    esun.overrides.delete("/User/Login");
+    const [usual, cancel] = await Promise.allSettled([client.balance(), client.orders("cancel")]);
+    expect([usual.status, cancel.status]).toEqual(["rejected", "fulfilled"]);
+  });
+});
+
 describe("a login E.SUN refused", () => {
   const says = (code: string, message = "refused", status = 400) => esun.overrides.set("/User/Login", () => Response.json({ error: { code, message } }, { status }));
   const restarted = (t: Awaited<ReturnType<typeof setup>>) => new EsunSession({ storage: t.storage } as unknown as DurableObjectState, t.env);
@@ -500,7 +552,8 @@ describe("a login E.SUN refused", () => {
   it("doesn't count as refused when a 401 breaks off", async () => {
     const { session } = await setup();
     esun.overrides.set("/User/Login", () => new Response(new ReadableStream({ start: (c) => c.error(new Error("connection lost")) }), { status: 401 }));
-    for (let i = 0; i < 2; i++) expect((await session.call("balance", [])).ok).toBe(false);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 2; i++, passes(60_000)) expect((await session.call("balance", [])).ok).toBe(false);
     expect(esun.logins()).toBe(2);
   });
 
@@ -555,10 +608,11 @@ describe("a login E.SUN refused", () => {
     ["AGR0000", 429, 3],
     ["AG00004", 400, 3],
     ["AGA0000", 502, 3],
-  ])("%s with HTTP %i leads to %i logins for three reads", async (code, status, logins) => {
+  ])("%s with HTTP %i leads to %i logins for three reads, a minute apart", async (code, status, logins) => {
     const { session } = await setup();
     says(code, "no", status);
-    for (let i = 0; i < 3; i++) expect((await session.call("balance", [])).ok).toBe(false);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 3; i++, passes(60_000)) expect((await session.call("balance", [])).ok).toBe(false);
     expect(esun.logins()).toBe(logins);
   });
 
@@ -567,10 +621,46 @@ describe("a login E.SUN refused", () => {
       const { session } = await setup();
       const before = esun.logins();
       esun.overrides.set("/User/Login", () => new Response(body, { status }));
-      for (let i = 0; i < 2; i++) await session.call("balance", []);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      for (let i = 0; i < 2; i++, passes(60_000)) await session.call("balance", []);
       expect(esun.logins() - before, `${status} ${body}`).toBe(logins);
       if (logins === 1) expect(await session.check("a press", 1)).toEqual({ message: "E.SUN refused the login", code: "HTTP 401" });
     }
+  });
+});
+
+describe("demo mode over a real login", () => {
+  it("never asks the real account, and leaves its login, settings, limits and waiting orders as they were", async () => {
+    const { env, account, vault, client, wake } = await withOrders();
+    await saveCredentials(env, PRODUCTION);
+    await vault.saveSettings({ orders: "on", dailyLimitTwd: 80_000 });
+    expect((await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1000 })).id)).status).toBe("sent");
+    const waiting = await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1000 });
+    const before = structuredClone([await vault.credentials(), await vault.settings(), await vault.budget("real")]);
+    const asked = esun.calls.length;
+    const woken = wake.mock.calls.length;
+
+    env.ESUN_DEMO = "1";
+    const demo = accountFor(env);
+    expect(await vaultOf(env).settings()).toMatchObject({ orders: "off", confirm: DEFAULT_SETTINGS.confirm });
+    await vaultOf(env).saveSettings({ orders: "on", dailyLimitTwd: 500_000, perOrderLimitTwd: 500_000, confirm: "chat" });
+    expect((await execute(env, demo, (await preparePlace(env, ORIGIN, demo, BUY)).id)).status).toBe("sent");
+    const kept = await preparePlace(env, ORIGIN, demo, BUY);
+    expect((await execute(env, demo, waiting.id)).status).toBe("refused");
+    await vaultOf(env).clearCredentials();
+    expect(esun.calls).toHaveLength(asked);
+    expect(wake).toHaveBeenCalledTimes(woken);
+
+    delete env.ESUN_DEMO;
+    expect([await vault.credentials(), await vault.settings(), await vault.budget("real")]).toEqual(before);
+    expect((await execute(env, account, kept.id)).status).toBe("refused");
+    expect((await execute(env, account, waiting.id)).status).toBe("sent");
+    expect((await client.orders()).data.length).toBeGreaterThan(0);
+  });
+
+  it("on the owner's own computer stays in the demo folder's vault", () => {
+    const env = testEnv({ ESUN_DEMO: "1", OWN_COMPUTER: true } as unknown as Partial<Env>);
+    expect(vaultOf(env)).toBe(env.VAULT.get(env.VAULT.idFromName("owner")));
   });
 });
 

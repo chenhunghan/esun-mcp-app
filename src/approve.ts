@@ -11,7 +11,7 @@ import { approve } from "./approval.js";
 import { asksForCertificate } from "./backend.js";
 import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
-import { SESSIONS, TRADES } from "./esun/rules.js";
+import { notional, SESSIONS, TRADES } from "./esun/rules.js";
 import { ask, escapeHtml, field, page, pinField, takesLong, TICK, whose } from "./html.js";
 import { confirmedAlike, decline, describeTicket, ticketOutcome, whatCame, type Outcome, type StockName, type Ticket } from "./orders.js";
 import { pinIsDigits, sameOrigin } from "./pin.js";
@@ -63,17 +63,18 @@ function shown(ticket: Ticket): Shown {
   const number = `stock ${stockNo}${named?.nameEn && named.name ? ` ${named.name}` : ""}`;
   switch (ticket.kind) {
     case "place": {
-      const { request, amountTwd } = ticket;
+      const { request, amountTwd, atMost } = ticket;
       const verb = buy ? "Buy" : "Sell";
       const what = `${shares(request.shares)} of ${stock}`;
-      const bound = request.session === "after_hours" ? "At" : buy ? "At most" : "At least";
+      const bound = atMost ? `At the day's closing price, at most ${atMost.price.toFixed(2)}` : `${buy ? "At most" : "At least"} ${request.price?.toFixed(2)}`;
+      const total = `${atMost ? "at most " : ""}${twd(amountTwd)}`;
       return {
         title: `${verb} ${what}?`,
-        big: twd(amountTwd),
-        line: `${bound} ${request.price.toFixed(2)} each, ${number}.`,
+        big: total.replace(/^a/, "A"),
+        line: `${bound} each, ${number}.`,
         yes: verb,
         no: buy ? "Don't buy" : "Don't sell",
-        purpose: `To ${verb.toLowerCase()} ${what} for ${twd(amountTwd)}.`,
+        purpose: `To ${verb.toLowerCase()} ${what} for ${total}.`,
         kept: buy ? "OK, this wasn't bought." : "OK, this wasn't sold.",
       };
     }
@@ -82,7 +83,7 @@ function shown(ticket: Ticket): Shown {
       const what = `${shares(ticket.openShares)} of ${stock}`;
       return {
         title: `Change the price to ${price}?`,
-        big: twd(Math.round(ticket.openShares * ticket.price)),
+        big: twd(notional({ shares: ticket.openShares, price: ticket.price })),
         line: `To ${buy ? "buy" : "sell"} ${what}. The price is ${now} now, ${number}.`,
         yes: "Change it",
         no: `Keep ${now}`,
@@ -92,7 +93,7 @@ function shown(ticket: Ticket): Shown {
     }
     case "cancel": {
       const all = ticket.shares === ticket.openShares;
-      const at = ticket.ref.priceFlag === "0" ? ` at ${Number(ticket.ref.odPrice).toFixed(2)} each` : "";
+      const at = ticket.ref.priceFlag === "0" && ticket.ref.apCode !== SESSIONS.after_hours ? ` at ${Number(ticket.ref.odPrice).toFixed(2)} each` : "";
       return {
         title: all ? "Cancel your order?" : "Cancel part of your order?",
         big: all ? shares(ticket.openShares) : `${count(ticket.shares)} of ${shares(ticket.openShares)}`,

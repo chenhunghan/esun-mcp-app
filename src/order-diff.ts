@@ -43,13 +43,14 @@ export function diffOrders(before: OrderRow[], after: OrderRow[]): { id: string;
       ...(o.preOrderNo && { preOrderNo: o.preOrderNo }),
       symbol: o.symbol,
       side: o.side as "buy" | "sell",
-      price: o.price,
+      // Subscribers are promised a number
+      price: o.price ?? 0,
       orderedShares: o.orderedShares,
       filledShares: o.filledShares,
       cancelledShares: o.cancelledShares,
       openShares: o.openShares,
     };
-    const what = `${o.side} ${o.symbol} at ${o.price.toFixed(2)}`;
+    const what = `${o.side} ${o.symbol} at ${o.price === undefined ? "the day's closing price" : o.price.toFixed(2)}`;
     if (!known.length) {
       out.push({ id: `${keyOf(o)}:accepted`, event: { ...base, kind: "accepted", message: `Order ${o.orderNo} (${what}, ${o.orderedShares} shares) is at E.SUN.` } });
     }

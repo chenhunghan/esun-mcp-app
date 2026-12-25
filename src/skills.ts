@@ -20,6 +20,12 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - Every answer about the account has \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account). Say which, also when there's nothing to show. It's about that answer: the user can change the login, and earlier orders stay the earlier account's.
 - Market data doesn't have it: it isn't about the account.
 
+## Be proactive
+- Tell the user what matters without waiting to be asked, and offer a routine for it.
+- Use the reading tools on your own initiative, without asking first, also in a routine. Not orders, price changes or cancels: prepare one only when the user asked for it, and ask each time.
+- After the close (13:30) on trading days (\`esun_market_status\`): holdings, the day's fills, and orders that are open or didn't fill.
+- When \`esun_balance\` doesn't cover the coming \`esun_settlements\`: warn at once. With real money this matters most.
+
 ## Before an order
 1. Call \`esun_order_limits\`: orders may be off, and there is a daily budget, a per-order limit and an hourly limit set by the owner.
 2. Check holdings (\`esun_holdings\`) before a sell, and \`esun_balance\` before a buy if the amount matters. The balance can be asked of E.SUN once every 3 minutes; the answer says when it's from.

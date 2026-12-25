@@ -72,7 +72,9 @@ function awaitingPage(p: Prepared, secret: string): CallToolResult {
 }
 
 const instructionsFor = (env: Env) =>
-  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Answers about the account say whose money it is in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account); tell the user which. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.`;
+  `E.SUN Securities (玉山證券) brokerage account: holdings, orders, fills, settlements, balance, and Taiwan stock limit orders. Quantities are always shares. Answers about the account say whose money it is in \`money\`: \`real\`, \`practice\` (E.SUN's simulation, no real money) or \`demo\` (a made-up account); tell the user which. Orders, changes and cancels are prepared by the tools and run only after the user confirms them (${env.OWN_COMPUTER ? "" : "in the chat, or "}on an approval page with ${approvalSecret(env)}); never confirm for the user. Read the esun-trading skill before trading. Unofficial; not affiliated with E.SUN.
+
+- Be proactive with information: tell the user what matters without waiting to be asked. Use the reading tools on your own initiative, without asking first, also in a routine. Offer one: a summary after the close (13:30) on trading days, or a warning when the balance doesn't cover coming settlements. Not orders, price changes or cancels: ask each time.`;
 
 export async function createServer(o: ServerOptions): Promise<McpServer> {
   const { env, origin, account } = o;

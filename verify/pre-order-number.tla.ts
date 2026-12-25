@@ -1,7 +1,7 @@
 // An order placed in the evening gets an order number the next day, and maybe
 // that day's date. The evening's day had an order with the same number. The
 // server is updated at any time: before that, its copy kept only one number of
-// each order. The vault and the order diff are the real ones.
+// each order. An answer from before it traded may come late. The vault and the order diff are the real ones.
 import { diffOrders, mergeOrders, type OrderRow } from "../src/order-diff.js";
 import { Vault } from "../src/vault.js";
 import { memoryStorage } from "./storage.js";
@@ -18,6 +18,7 @@ let date = EVENING;
 let filled = 0;
 let daytimeListed = true;
 let checks = 0;
+let mayComeLate = false;
 let announcedBefore = false;
 // What the updated server recorded of the evening's order
 let accepted = 0;
@@ -60,6 +61,7 @@ export const update = () => {
 export const tradingStarts = (dateMoves: boolean) => {
   if (trades) return;
   trades = true;
+  mayComeLate = updated;
   if (dateMoves) date = NEXT_DAY;
 };
 
@@ -71,6 +73,18 @@ export const fill = () => {
 export const esunStopsListingTheDaytimeOrder = () => {
   if (!trades) return;
   daytimeListed = false;
+};
+
+export const lateAnswer = async () => {
+  if (!mayComeLate) return;
+  mayComeLate = false;
+  const listed = [row({ orderNo: "P0000123", status: "1", time: "20:00:00" }), row({})];
+  const snapshot = await vault.orderSnapshot();
+  const before = snapshot.sealed ? (JSON.parse(snapshot.sealed) as { rows: OrderRow[] }).rows : [];
+  const changes = diffOrders(before, listed);
+  await vault.commitOrderChanges(snapshot.version, [], JSON.stringify({ rows: mergeOrders(before, listed) }), 86_400_000, 0);
+  accepted += changes.filter((c) => c.event.orderNo === "P0000123" && c.event.kind === "accepted").length;
+  looked = true;
 };
 
 export const check = async () => {

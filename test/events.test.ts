@@ -178,6 +178,18 @@ describe("an order placed in the evening, which gets another number the next day
     expect(await said(env)).toEqual(["filled A0001 1000"]);
   });
 
+  it("is announced once when an answer from before it traded comes late", async () => {
+    const env = testEnv();
+    const { evening, nextDay } = await days("20261221");
+    await recordOrderChanges(env, listing([nextDay(1000)]));
+    await recordOrderChanges(env, listing([evening]));
+    await recordOrderChanges(env, listing([nextDay(2000)]));
+    expect(await said(env)).toEqual(["accepted A0001", "filled A0001 1000", "filled A0001 1000"]);
+    // The next evening's order with its number is another one
+    await recordOrderChanges(env, listing([nextDay(2000), { ...evening, ordDate: "20261222" }]));
+    expect((await said(env)).slice(3)).toEqual(["accepted P0000123"]);
+  });
+
   it("isn't taken for an order that had one of its numbers", async () => {
     const env = testEnv();
     const { o, evening, nextDay } = await days(FRIDAY);

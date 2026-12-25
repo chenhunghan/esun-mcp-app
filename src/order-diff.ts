@@ -16,13 +16,15 @@ const became = (p: OrderRow, o: OrderRow) =>
 
 /**
  * What an earlier copy has of this order. A pre-order gets an order number, and
- * maybe another date, once it trades. Version 0.3 kept one number of each row,
+ * maybe a later date, once it trades; an answer from before that may come late,
+ * and then the copy is ahead. Version 0.3 kept one number of each row,
  * so its copy may have the order twice: under each.
  */
 function earlier(before: OrderRow[], o: OrderRow): OrderRow[] {
   return before.filter(
     (p) =>
       keyOf(p) === keyOf(o) ||
+      (p.preOrderNo === o.orderNo && o.date < p.date && became(o, p)) ||
       (o.preOrderNo !== undefined &&
         ((p.orderNo === o.preOrderNo && became(p, o)) ||
           (!p.preOrderNo && p.orderNo === o.orderNo && p.date === o.date && p.time === o.time))),

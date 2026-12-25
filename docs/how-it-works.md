@@ -435,7 +435,7 @@ sequenceDiagram
 - **`verify/stream-waiting.tla.ts`:** an order sent at any time of the day, with a holiday on any of the days around it, is watched until the session it trades in is over, and not for long after. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
 - **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
-- **`verify/limits.tla.ts`:** the owner sets the day's limit below what's used while price changes wait. Cancels and lower prices still go through, and nothing that makes an order bigger does.
+- **`verify/limits.tla.ts`:** the owner sets the day's limit below what's used while price changes wait. Cancels and lower prices still go through, and nothing that books more does. An order is never worth more than what's booked for it, also when two price changes were prepared at the same price.
 - **`verify/practice.tla.ts`:** the owner goes from practice to real money and back on one day, also while an order is on its way. What's used is each money's own, and real orders stay within the day's limit.
 
 ## What's not verified yet

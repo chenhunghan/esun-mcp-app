@@ -92,8 +92,11 @@ export function mergeOrders(before: OrderRow[], after: OrderRow[]): OrderRow[] {
   const newest = [...before, ...after].reduce((day, o) => (o.date > day ? o.date : day), "");
   const rows = before.filter((o) => !seen.has(o) && o.date === newest);
   for (const o of after) {
-    const same = [o, ...earlier(before, o)];
-    const merged: OrderRow = { ...o, filledShares: most(same, "filledShares"), cancelledShares: most(same, "cancelledShares") };
+    const known = earlier(before, o);
+    const same = [o, ...known];
+    // Its order number shows that the copy is ahead of an answer that still has the pre-order
+    const latest = known.find((p) => p.preOrderNo !== undefined && p.preOrderNo === o.orderNo) ?? o;
+    const merged: OrderRow = { ...latest, filledShares: most(same, "filledShares"), cancelledShares: most(same, "cancelledShares") };
     const error = same.find((p) => p.error)?.error;
     if (error) merged.error = error;
     rows.push(merged);

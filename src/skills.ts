@@ -50,14 +50,15 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - E.SUN limits order queries to about 12 a minute; don't poll faster than every 10 seconds.
 `;
 
-const catalogs = new Map<string, Promise<SkillCatalog>>();
+// The values, not promises of them, which never settle once their request has ended
+const catalogs = new Map<string, SkillCatalog>();
 
 /** `approvalSecret`: what the approval page asks for. `inChat`: whether an order can also be confirmed there. */
-export function skills(approvalSecret: string, inChat: boolean): Promise<SkillCatalog> {
+export async function skills(approvalSecret: string, inChat: boolean): Promise<SkillCatalog> {
   const text = trading(approvalSecret, inChat);
   let catalog = catalogs.get(text);
   if (!catalog) {
-    catalog = SkillsExtension.load(memorySkillFiles({ "esun-trading/SKILL.md": text }), { prefix: "esun" });
+    catalog = await SkillsExtension.load(memorySkillFiles({ "esun-trading/SKILL.md": text }), { prefix: "esun" });
     catalogs.set(text, catalog);
   }
   return catalog;

@@ -97,6 +97,22 @@ function client(s: Setup = {}) {
   return { c, requests, tokens, fetch };
 }
 
+it("a stock's facts reach the next question when the first one never gets them, and a late answer doesn't replace a newer one", async () => {
+  const facts = { ...TICKER_2884, symbol: "1216", name: "older" };
+  let asked = 0;
+  let late!: (r: Response) => void;
+  const fetch = async () => (++asked === 1 ? new Promise<Response>((r) => (late = r)) : json({ ...facts, name: "newer" }));
+  // As in the server: a client for each question, over what all of them share
+  const question = () => new FugleClient({ getToken: async () => "TOKEN", rateLimit: async () => ({ ok: true }), fetch: fetch as typeof globalThis.fetch });
+  const first = question().ticker("1216");
+  await vi.waitFor(() => expect(asked).toBe(1));
+  expect((await question().ticker("1216")).name).toBe("newer");
+  late(json(facts));
+  expect((await first).name).toBe("older");
+  expect((await question().ticker("1216")).name).toBe("newer");
+  expect(asked).toBe(2);
+});
+
 describe("Fugle client", () => {
   it("sends E.SUN's token as X-SDK-TOKEN to Fugle's stock API", async () => {
     const { c, requests } = client({ routes: { "intraday/ticker/2884": () => json(TICKER_2884) } });

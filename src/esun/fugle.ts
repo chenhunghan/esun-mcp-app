@@ -363,25 +363,30 @@ export function parseHistoricalCandles(symbol: string, timeframe: HistoricalTime
   return { symbol, timeframe, oddLot: false, candles: candles.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)), asOf };
 }
 
-/** Answers kept briefly per isolate; a pending request is shared, a failed one forgotten. */
+/**
+ * Answers kept briefly per isolate, once they're there. Never a promise of one:
+ * Cloudflare doesn't settle it when the request that asked has ended, and every
+ * later one would wait on it.
+ */
 export class TtlCache {
-  private entries = new Map<string, { until: number; value: Promise<unknown> }>();
+  private entries = new Map<string, { until: number; asked: number; value: unknown }>();
+  private asked = 0;
 
   constructor(
     private max = 300,
     private now: () => number = Date.now,
   ) {}
 
-  get<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  async get<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
     const t = this.now();
     const hit = this.entries.get(key);
-    if (hit && hit.until > t) return hit.value as Promise<T>;
-    const value = load();
+    if (hit && hit.until > t) return hit.value as T;
+    const asked = ++this.asked;
+    const value = await load();
+    // A later question may have been answered first
+    if ((this.entries.get(key)?.asked ?? 0) > asked) return value;
     this.entries.delete(key);
-    this.entries.set(key, { until: t + ttlMs, value });
-    value.catch(() => {
-      if (this.entries.get(key)?.value === value) this.entries.delete(key);
-    });
+    this.entries.set(key, { until: t + ttlMs, asked, value });
     while (this.entries.size > this.max) this.entries.delete(this.entries.keys().next().value!);
     return value;
   }
@@ -404,6 +409,8 @@ export class FugleClient implements MarketSource {
   private cache: TtlCache;
   private now: () => number;
   private timeoutMs: number;
+  /** What this client is waiting for: one is made for each question, which may need the same facts twice */
+  private asked = new Map<string, Promise<unknown>>();
 
   constructor(private o: FugleClientOptions) {
     this.fetch = o.fetch ?? ((input, init) => fetch(input, init));
@@ -412,16 +419,22 @@ export class FugleClient implements MarketSource {
     this.timeoutMs = o.timeoutMs ?? 8_000;
   }
 
+  private kept<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+    const answer = (this.asked.get(key) as Promise<T> | undefined) ?? this.cache.get(key, ttlMs, load).finally(() => this.asked.delete(key));
+    this.asked.set(key, answer);
+    return answer;
+  }
+
   ticker(symbol: string): Promise<Ticker> {
     checkSymbol(symbol);
-    return this.cache.get(`ticker:${taipeiDay(this.now())}:${symbol}`, TTL.ticker, async () =>
+    return this.kept(`ticker:${taipeiDay(this.now())}:${symbol}`, TTL.ticker, async () =>
       parseTicker(symbol, await this.get(`intraday/ticker/${encodeURIComponent(symbol)}`, {}, "intraday"), this.stamp()),
     );
   }
 
   quote(symbol: string, oddLot = false): Promise<Quote> {
     checkSymbol(symbol);
-    return this.cache.get(`quote:${oddLot ? "odd" : "lot"}:${symbol}`, TTL.quote, async () => {
+    return this.kept(`quote:${oddLot ? "odd" : "lot"}:${symbol}`, TTL.quote, async () => {
       const t = await this.ticker(symbol);
       const body = await this.get(`intraday/quote/${encodeURIComponent(symbol)}`, { type: oddLot ? "oddlot" : undefined }, "intraday");
       return parseQuote(symbol, body, oddLot, t.boardLotShares, this.stamp());
@@ -431,7 +444,7 @@ export class FugleClient implements MarketSource {
   intradayCandles(symbol: string, timeframe: IntradayTimeframe, oddLot = false): Promise<Candles> {
     checkSymbol(symbol);
     if (!INTRADAY_TIMEFRAMES.includes(timeframe)) throw new MarketInputError(`Intraday candles come in ${INTRADAY_TIMEFRAMES.join(", ")} minutes.`);
-    return this.cache.get(`candles:${oddLot ? "odd" : "lot"}:${timeframe}:${symbol}`, TTL.intradayCandles, async () => {
+    return this.kept(`candles:${oddLot ? "odd" : "lot"}:${timeframe}:${symbol}`, TTL.intradayCandles, async () => {
       const t = await this.ticker(symbol);
       const body = await this.get(`intraday/candles/${encodeURIComponent(symbol)}`, { timeframe, type: oddLot ? "oddlot" : undefined }, "intraday");
       return parseIntradayCandles(symbol, timeframe, body, oddLot, t.boardLotShares, this.stamp());
@@ -442,7 +455,7 @@ export class FugleClient implements MarketSource {
     checkSymbol(symbol);
     checkRange(from, to);
     if (!HISTORICAL_TIMEFRAMES.includes(timeframe)) throw new MarketInputError(`Historical candles come as ${HISTORICAL_TIMEFRAMES.join(", ")}.`);
-    return this.cache.get(`history:${timeframe}:${from}:${to}:${symbol}`, TTL.historicalCandles, async () => {
+    return this.kept(`history:${timeframe}:${from}:${to}:${symbol}`, TTL.historicalCandles, async () => {
       const query = { timeframe, from, to, fields: "open,high,low,close,volume,turnover,change", sort: "asc" };
       const body = await this.get(`historical/candles/${encodeURIComponent(symbol)}`, query, "historical");
       return parseHistoricalCandles(symbol, timeframe, body, this.stamp());

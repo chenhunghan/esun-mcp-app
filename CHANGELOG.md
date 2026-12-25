@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.1](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.4.0...esun-mcp-app-v0.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* an order at the closing price is counted at the most it can cost, and is taken only while its session is open ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* an order at the closing price is never told as one at 0.00 ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* an order can still be cancelled after E.SUN was away for hours ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* an order can't go over your limits by a rounded amount ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* an order that waits for a later day is still watched after demo mode ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* keep working when the first visitor leaves while the server starts ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* order updates say when there are more than fit in one answer ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+* what's set in demo mode doesn't stay for the real account ([7383ab6](https://github.com/chenhunghan/esun-mcp-app/commit/7383ab6c7e5a42fd32fd3a8da3b12dbb7359e2fd))
+
 ## [0.4.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.3.0...esun-mcp-app-v0.4.0) (2026-12-25)
 
 

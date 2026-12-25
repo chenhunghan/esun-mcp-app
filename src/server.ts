@@ -275,12 +275,12 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
     {
       title: "Place an order",
       description:
-        "Prepares a Taiwan stock limit order and has the user confirm it before it's sent to E.SUN. Quantity is shares (1 lot = usually 1000 shares): whole lots in the regular or after_hours session, fewer than a lot in intraday_odd or after_hours_odd.",
+        "Prepares a Taiwan stock limit order and has the user confirm it before it's sent to E.SUN. Quantity is shares (1 lot = usually 1000 shares): whole lots in the regular or after_hours session, fewer than a lot in intraday_odd or after_hours_odd. An after_hours order trades at the day's closing price: it takes no price, and can be prepared only from 14:00 to 14:28 in Taiwan.",
       inputSchema: z.object({
         symbol: Symbol,
         side: z.enum(["buy", "sell"]),
         shares: z.number().int().positive(),
-        price: z.number().positive().describe("Limit price in TWD, on the tick ladder"),
+        price: z.number().positive().optional().describe("Limit price in TWD, on the tick ladder. Required, except in the after_hours session, which takes none"),
         session: z.enum(Object.keys(SESSIONS) as [keyof typeof SESSIONS, ...(keyof typeof SESSIONS)[]]).default("regular"),
         timeInForce: z.enum(TIME_IN_FORCE).default("ROD"),
         trade: z.enum(Object.keys(TRADES) as [keyof typeof TRADES, ...(keyof typeof TRADES)[]]).default("cash"),

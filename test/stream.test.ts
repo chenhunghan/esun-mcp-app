@@ -264,7 +264,9 @@ describe("the order stream", () => {
   /** An order that waits as a pre-order until `trades`, and the clock moved from alarm to alarm. */
   async function waiting(sentAt: number, trades: number, req = BUY) {
     const t = setup(sentAt);
-    await t.place(req);
+    // At the closing price it can only have been sent with another tool then
+    if (req.session === "after_hours") await t.fake.placeOrder(toOrderObject({ ...req, price: undefined }, 1000));
+    else await t.place(req);
     const o = t.fake.placed[0]!;
     const read = t.fake.orders.bind(t.fake);
     t.fake.orders = async () => {

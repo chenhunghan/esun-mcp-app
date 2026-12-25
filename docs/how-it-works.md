@@ -219,6 +219,8 @@ sequenceDiagram
 ```
 
 - **The question names the environment**: the simulation, or production with real money.
+- **Amounts are counted in cents and rounded up** to whole TWD, so many small orders can't go over a limit.
+- **An after-hours order** (`after_hours`, 盤後定價) has no price: it trades at the day's closing price. It's shown and counted at today's limit up, the most that can be, also when it sells. So it's prepared only from 14:00 to 14:28 on a trading day, when market data has today's limit up, and it isn't sent when it's confirmed later. Before 14:00 E.SUN takes it as a pre-order, and nobody has seen for which day.
 - **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing. It and a cancel go through also when the owner has set the day's limit below what's used. Only a limit order's price can be changed.
 - **A price change or cancel** is prepared from today's orders as E.SUN lists them at that moment. If the read limit is reached, it's refused rather than prepared from the cached copy.
 

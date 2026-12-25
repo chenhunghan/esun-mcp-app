@@ -237,7 +237,6 @@ describe("an order ticket", () => {
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31 })).rejects.toThrow(/outside today's limit band for 2884 \(24\.95–30\.45 TWD\)/);
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String), bandUnchecked: false });
-    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31, session: "after_hours" })).rejects.toThrow(/outside today's limit band/);
   });
 
   it.each([
@@ -265,6 +264,64 @@ describe("an order ticket", () => {
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
     const { orderNo } = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
     await expect(prepareChangePrice(env, ORIGIN, account, orderNo!, 31)).rejects.toThrow(/outside today's limit band/);
+  });
+});
+
+describe("an order at the day's closing price", () => {
+  const { price: _, ...CLOSING } = { ...BUY, session: "after_hours" as const };
+  const at = (hour: number, minute: number) => vi.useFakeTimers({ toFake: ["Date"], now: MORNING + (hour - 10) * HOUR + minute * 60_000 });
+  const demo = () => setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
+
+  it.each(["buy", "sell"] as const)("is sent without a price, and is shown and counted at today's limit up: %s", async (side) => {
+    at(14, 5);
+    const { env, client, account, owner } = await demo();
+    const sent = vi.spyOn(client, "placeOrder");
+    const p = await preparePlace(env, ORIGIN, account, { ...CLOSING, side });
+    expect(p.description).toContain("at the day's closing price, at most 30.45 TWD");
+    expect(p.description).toContain("(at most 60,900 TWD)");
+    expect(await execute(env, account, p.id)).toMatchObject({ status: "refused", limit: "per_order" });
+    await owner.saveSettings({ perOrderLimitTwd: 60_900 });
+    const { status, orderNo } = await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...CLOSING, side })).id);
+    expect(status).toBe("sent");
+    expect(sent.mock.calls.map(([o]) => [o.price, o.priceFlag])).toEqual([["", "0"]]);
+    expect((await owner.budget("practice")).usedTwd + (await owner.budget("real")).usedTwd + (await owner.budget("demo")).usedTwd).toBe(60_900);
+    expect((await prepareCancel(env, ORIGIN, account, orderNo!, "all")).description).toContain("at the day's closing price)");
+  });
+
+  it.each([
+    [10, 0],
+    [13, 59],
+    [14, 28],
+    [15, 30],
+    [38, 5],
+  ])("isn't prepared when the day it trades isn't known to be today: %i:%i", async (hour, minute) => {
+    at(hour, minute);
+    const { env, account } = await demo();
+    await expect(preparePlace(env, ORIGIN, account, CLOSING)).rejects.toThrow(/closing price.*wasn't prepared/);
+  });
+
+  it("isn't prepared when market data has no limit up, or can't be asked", async () => {
+    at(14, 5);
+    const { env, account } = await demo();
+    const facts = await marketFor(env).ticker("2884");
+    const ticker = vi.spyOn(marketFor(env), "ticker").mockResolvedValue({ ...facts, limitUp: null });
+    await expect(preparePlace(env, ORIGIN, account, CLOSING)).rejects.toThrow(/wasn't prepared/);
+    ticker.mockRejectedValue(new Error("away"));
+    await expect(preparePlace(env, ORIGIN, account, CLOSING).finally(() => ticker.mockRestore())).rejects.toThrow(/wasn't prepared/);
+  });
+
+  it("isn't sent or counted when it's confirmed too late, or was prepared before the most it can cost was known", async () => {
+    at(14, 25);
+    const { env, client, account, owner } = await demo();
+    await owner.saveSettings({ perOrderLimitTwd: 60_900 });
+    const late = await preparePlace(env, ORIGIN, account, CLOSING);
+    const { atMost: __, ...old } = late.ticket as Extract<typeof late.ticket, { kind: "place" }>;
+    await owner.createTicket("old", await new Sealer(() => encryptionKey(env)).seal("order:old", old), 60_000);
+    expect(await execute(env, account, "old")).toMatchObject({ status: "refused", message: expect.stringContaining("isn't sure any more") });
+    at(14, 28);
+    expect(await execute(env, account, late.id)).toMatchObject({ status: "refused", message: expect.stringContaining("wasn't sent") });
+    expect(client.calls).not.toContain("placeOrder");
+    expect((await owner.budget("demo")).usedTwd).toBe(0);
   });
 });
 

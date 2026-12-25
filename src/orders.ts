@@ -23,9 +23,22 @@ const LIMIT = "0";
 /** The stock's name, when market data gave one */
 export type StockName = Pick<StockToday, "name" | "nameEn">;
 
+/** What an after-hours order trades at is the day's closing price: at most that day's limit up */
+export interface AtMost {
+  price: number;
+  /** The one day it holds for */
+  day: string;
+}
+
+/** An order that arrives after its session is for the next day: longer than a login and an order take */
+const ON_ITS_WAY_MS = 2 * 60_000;
+
+/** Before the session opens E.SUN takes a pre-order, and nobody has seen for which day. */
+const tradesAtTheCloseOf = (day: string) => [0, ON_ITS_WAY_MS].every((ms) => tradesNow(SESSIONS.after_hours, Date.now() + ms)) && taipeiDay(Date.now()) === day;
+
 /** `key`: the version of the saved key it was prepared with, the only one it may be sent with */
 export type Ticket = { key: number; money: Money } & (
-  | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string; stock?: StockName }
+  | { kind: "place"; request: OrderRequest; order: OrderObject; amountTwd: number; description: string; memo: string; stock?: StockName; atMost?: AtMost }
   | { kind: "change_price"; ref: OrderRef; price: number; openShares: number; amountTwd: number; orderValueTwd: number; description: string; stock?: StockName }
   | { kind: "cancel"; ref: OrderRef; quantity: number; shares: number; openShares: number; description: string }
 );
@@ -93,13 +106,26 @@ async function checkLimitBand(env: Env, symbol: string, price: number, apCode: s
   return { bandUnchecked: !band, ...(stock && { stock: { name: stock.name, nameEn: stock.nameEn } }) };
 }
 
+async function closingAtMost(env: Env, symbol: string): Promise<{ atMost: AtMost; stock: StockName }> {
+  const stock = await stockToday(env, symbol);
+  const price = stock?.band?.limitUp;
+  if (!stock || !price || !tradesAtTheCloseOf(stock.date)) {
+    throw new OrderRuleError(
+      `An after_hours order trades at the day's closing price. The most that can be is known only on a trading day from 14:00 to 14:28 in Taiwan, and only when market data has today's limit up for ${symbol}. It isn't known now, so this wasn't prepared.`,
+    );
+  }
+  return { atMost: { price, day: stock.date }, stock: { name: stock.name, nameEn: stock.nameEn } };
+}
+
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
   const using = await keyInUse(env);
   const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
   const order = toOrderObject(request, unit);
-  const { bandUnchecked, ...named } = await checkLimitBand(env, order.stockNo, request.price, order.apCode);
-  const description = describeOrder(request, unit);
-  return { ...(await saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50), ...named })), bandUnchecked };
+  const closing = request.price === undefined ? await closingAtMost(env, order.stockNo) : undefined;
+  const price = closing?.atMost.price ?? Number(order.price);
+  const { bandUnchecked, ...named } = closing ? { ...closing, bandUnchecked: false } : await checkLimitBand(env, order.stockNo, price, order.apCode);
+  const description = describeOrder(request, unit, closing?.atMost.price);
+  return { ...(await saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional({ shares: request.shares, price }), description, memo: memo.slice(0, 50), ...named })), bandUnchecked };
 }
 
 async function findOrder(account: Account, orderNo: string, by?: LoginBy): Promise<OrderResult> {
@@ -141,7 +167,7 @@ export async function prepareCancel(env: Env, origin: string, account: Account, 
   const all = shares === "all" || preOrder;
   const quantity = cancelQuantity(o, all ? "all" : shares, unit);
   const what = all ? `all ${open} open shares` : `${shares} of ${open} open shares`;
-  return saveTicket(env, origin, using, { kind: "cancel", ref: toOrderRef(o), quantity, shares: all ? open : shares, openShares: open, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.odPrice})` });
+  return saveTicket(env, origin, using, { kind: "cancel", ref: toOrderRef(o), quantity, shares: all ? open : shares, openShares: open, description: `Cancel ${what} of order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo} at ${o.apCode === SESSIONS.after_hours ? "the day's closing price" : o.odPrice})` });
 }
 
 /** A write's error as E.SUN's: anything else came between us and E.SUN, so the order may exist. */
@@ -236,7 +262,11 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
     await vault.settleTicket(id, JSON.stringify(outcome));
     return outcome;
   }
-  // Not told by the amount: a small order's rise can round to 0 too
+  if (ticket.kind === "place" && ticket.order.apCode === SESSIONS.after_hours && !(ticket.atMost && tradesAtTheCloseOf(ticket.atMost.day))) {
+    const outcome: Outcome = { status: "refused", message: "This order trades at the day's closing price, and it isn't sure any more that it would trade today, so it wasn't sent to E.SUN. Prepare it again if you still want it." };
+    await vault.settleTicket(id, JSON.stringify(outcome));
+    return { ...outcome, money: ticket.money };
+  }
   const shrinks = ticket.kind === "cancel" || (ticket.kind === "change_price" && ticket.price < Number(ticket.ref.odPrice));
   const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined, shrinks, ticket.money);
   if (!reservation.ok) {

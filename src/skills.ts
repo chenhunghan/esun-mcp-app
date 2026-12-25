@@ -12,7 +12,7 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 
 ## Units
 - Always speak and pass **shares**. One lot (張) is usually 1,000 shares (股); the server converts.
-- Whole lots trade in the \`regular\` session (09:00–13:30). Fewer than a lot trades as odd lots: \`intraday_odd\` (09:00–13:30) or \`after_hours_odd\` (13:40–14:30). \`after_hours\` is the fixed-price session after the close (14:00–14:30), whole lots.
+- Whole lots trade in the \`regular\` session (09:00–13:30). Fewer than a lot trades as odd lots: \`intraday_odd\` (09:00–13:30) or \`after_hours_odd\` (13:40–14:30). \`after_hours\` is the fixed-price session after the close (14:00–14:30), whole lots: leave the price out, it trades at the day's closing price. It counts against the limits at today's limit up, the most that can be, so it can be prepared only from 14:00 to 14:28 on a trading day.
 - Prices are TWD on the exchange's tick ladder: 0.01 below 10, 0.05 below 50, 0.1 below 100, 0.5 below 500, 1 below 1000, 5 above; ETFs (codes starting 00), ETNs (02) and REITs (01, ending in T) 0.01 below 50 and 0.05 above.
 - This version places **limit orders only**.
 

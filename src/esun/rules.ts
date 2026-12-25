@@ -34,8 +34,8 @@ export interface OrderRequest {
   side: "buy" | "sell";
   /** Always shares, in every session */
   shares: number;
-  /** Limit price in TWD */
-  price: number;
+  /** Limit price in TWD; none in the after_hours session, which trades at the day's closing price */
+  price?: number;
   session: Session;
   timeInForce: TimeInForce;
   trade: Trade;
@@ -72,6 +72,24 @@ function cents(price: number): number | null {
   return Math.abs(c - price * 100) < 1e-6 ? c : null;
 }
 
+function noPrice(price: number | undefined): string {
+  if (price !== undefined) throw new OrderRuleError("An after_hours order trades at the day's closing price, not at a price of your own: leave the price out.");
+  // The only form E.SUN was seen to take
+  return "";
+}
+
+/** On the tick ladder, and written as the SDK does: 30.5, 31 */
+function limitPrice(price: number | undefined, symbol: string): string {
+  if (!price || !(price > 0) || !Number.isFinite(price)) throw new OrderRuleError("A limit price above 0 is required.");
+  const c = cents(price);
+  if (c === null) throw new OrderRuleError(`${price} has more than two decimals.`);
+  const tick = tickCents(price, symbol);
+  if (c % tick !== 0) {
+    throw new OrderRuleError(`${price} isn't on a valid tick: at this price ${symbol} moves in steps of ${(tick / 100).toFixed(2)} TWD.`);
+  }
+  return String(c / 100);
+}
+
 /**
  * The OrderObject for a request, with lots for the sessions that count lots.
  * `sharesPerLot` comes from E.SUN (volumePerUnit), 1000 for nearly every stock.
@@ -81,13 +99,7 @@ export function toOrderObject(req: OrderRequest, sharesPerLot: number): OrderObj
   if (!SYMBOL.test(symbol)) throw new OrderRuleError(`"${req.symbol}" isn't a Taiwan stock code (4 to 6 digits or letters).`);
   if (!Number.isSafeInteger(req.shares) || req.shares < 1) throw new OrderRuleError("Shares must be a whole number of at least 1.");
   if (!Number.isSafeInteger(sharesPerLot) || sharesPerLot < 1) throw new OrderRuleError("E.SUN gave no lot size for this stock.");
-  if (!(req.price > 0) || !Number.isFinite(req.price)) throw new OrderRuleError("A limit price above 0 is required.");
-  const c = cents(req.price);
-  if (c === null) throw new OrderRuleError(`${req.price} has more than two decimals.`);
-  const tick = tickCents(req.price, symbol);
-  if (c % tick !== 0) {
-    throw new OrderRuleError(`${req.price} isn't on a valid tick: at this price ${symbol} moves in steps of ${(tick / 100).toFixed(2)} TWD.`);
-  }
+  const price = req.session === "after_hours" ? noPrice(req.price) : limitPrice(req.price, symbol);
 
   let quantity: number;
   switch (req.session) {
@@ -127,8 +139,7 @@ export function toOrderObject(req: OrderRequest, sharesPerLot: number): OrderObj
   return {
     stockNo: symbol,
     buySell: side,
-    // As the SDK writes it: 30.5, 31
-    price: String(c / 100),
+    price,
     quantity: String(quantity),
     apCode: SESSIONS[req.session],
     priceFlag: "0",
@@ -145,12 +156,18 @@ export function notional(o: { shares: number; price: number }): number {
   return Math.ceil(valueCents(o) / 100);
 }
 
-/** One line a person can check: "Buy 2,000 shares (2 lots) of 2884 at 25.00 TWD, ROD, cash, regular session". */
-export function describeOrder(req: OrderRequest, sharesPerLot: number): string {
+/**
+ * One line a person can check: "Buy 2,000 shares (2 lots) of 2884 at 25.00 TWD,
+ * ROD, cash, regular session". `atMost`: the most the day's closing price can be,
+ * for an order without a price.
+ */
+export function describeOrder(req: OrderRequest, sharesPerLot: number, atMost?: number): string {
+  const price = atMost ?? req.price ?? 0;
+  const closing = req.session === "after_hours";
   const lots = req.session === "regular" || req.session === "after_hours" ? ` (${req.shares / sharesPerLot} lot${req.shares === sharesPerLot ? "" : "s"})` : "";
   const session = req.session.replaceAll("_", " ");
   const trade = req.trade.replaceAll("_", " ");
-  return `${req.side === "buy" ? "Buy" : "Sell"} ${req.shares.toLocaleString("en-US")} shares${lots} of ${req.symbol.toUpperCase()} at ${req.price.toFixed(2)} TWD, ${req.timeInForce}, ${trade}, ${session} session (about ${notional(req).toLocaleString("en-US")} TWD)`;
+  return `${req.side === "buy" ? "Buy" : "Sell"} ${req.shares.toLocaleString("en-US")} shares${lots} of ${req.symbol.toUpperCase()} at ${closing ? "the day's closing price, at most " : ""}${price.toFixed(2)} TWD, ${req.timeInForce}, ${trade}, ${session} session (${closing ? "at most" : "about"} ${notional({ shares: req.shares, price }).toLocaleString("en-US")} TWD)`;
 }
 
 const SHARE_SESSIONS = new Set(["3", "4", "5"]);

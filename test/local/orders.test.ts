@@ -53,7 +53,7 @@ describe("an order from the owner's own computer", { timeout: 30_000 }, () => {
     expect(page.html).toContain("Practice, no real money");
     expect((await owner.submit(new URL(approveUrl).pathname, { answer: "yes" })).html).toContain('name="certificate-password"');
     for (const wrong of [["pin", PIN], ["certificate-password", PIN], ["certificate-password", FAKE_ACCOUNT.password]] as const) {
-      expect((await owner.approve(approveUrl, { [wrong[0]]: wrong[1] })).html).toContain("Nothing was sent");
+      expect((await owner.approve(approveUrl, { [wrong[0]]: wrong[1] })).html).toContain("Try again");
     }
     expect(computer.count(ORDER)).toBe(0);
     expect((await call("esun_order_limits")).data).toMatchObject({ usedTodayTwd: 0 });

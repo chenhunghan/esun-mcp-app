@@ -36,6 +36,6 @@ async function openSigningKey(env: Env, request: Request, password: string): Pro
   const locked = saved && (await openCredentials(env, saved.sealed)).lockedKey;
   if (!locked) return { refused: "There's no key to open. Set up your E.SUN login first." };
   const tried = await limitedTry(env, request, "certificate", () => env.OWN_COMPUTER!.openKey(locked, password));
-  if ("lockedFor" in tried) return { refused: `Too many wrong passwords. Nothing was sent. Try again in ${tried.lockedFor}.` };
-  return tried.answer ? { version: saved.version, key: tried.answer } : { refused: "That isn't the certificate's password. Nothing was sent." };
+  if ("lockedFor" in tried) return { refused: `Too many wrong passwords. Try again in ${tried.lockedFor}.` };
+  return tried.answer ? { version: saved.version, key: tried.answer } : { refused: "That isn't the certificate's password. Try again." };
 }

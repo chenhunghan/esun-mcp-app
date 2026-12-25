@@ -101,8 +101,8 @@ export class EsunVault extends DurableObject<Env> {
   createTicket(id: string, sealed: string, ttlMs: number) {
     return this.vault.createTicket(id, sealed, ttlMs);
   }
-  takeTicket(id: string) {
-    return this.vault.takeTicket(id);
+  takeTicket(id: string, by?: OrderSettings["confirm"]) {
+    return this.vault.takeTicket(id, by);
   }
   peekTicket(id: string) {
     return this.vault.peekTicket(id);
@@ -115,6 +115,9 @@ export class EsunVault extends DurableObject<Env> {
   }
   ticketResult(id: string) {
     return this.vault.ticketResult(id);
+  }
+  answeredTickets() {
+    return this.vault.answeredTickets();
   }
   appendEvent(e: Omit<StoredEvent, "seq">) {
     return this.vault.appendEvent(e);

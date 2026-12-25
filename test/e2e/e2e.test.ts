@@ -87,8 +87,9 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
 
   it("drops an order the owner says no to", async () => {
     const { data } = await call("esun_place_order", { ...BUY, price: 35 });
-    expect((await owner.submit(new URL(data.approveUrl).pathname, { answer: "no" })).html).toContain("OK, nothing was bought.");
-    expect((await owner.approve(data.approveUrl)).html).toContain("OK, nothing was bought.");
+    expect((await owner.submit(new URL(data.approveUrl).pathname, { answer: "no" })).html).toContain("OK, this one wasn&#39;t sent.");
+    // The one before
+    expect((await owner.approve(data.approveUrl)).html).toContain("You said yes to another one like it, which was sent.");
     expect(worker.emulator.orders).toHaveLength(1);
     expect((await call("esun_order_result", { ticket: data.ticket })).data).toMatchObject({ status: "declined" });
   });
@@ -134,7 +135,7 @@ describe("the deployed server, against the emulator", { timeout: 30_000 }, () =>
     expect((await owner.open(data.approveUrl)).html).toContain("This order isn&#39;t here any more");
     await owner.approve(data.approveUrl);
     expect(worker.emulator.orders).toHaveLength(1);
-    expect((await call("esun_order_result", { ticket: data.ticket })).text).toContain("Nothing was sent");
+    expect((await call("esun_order_result", { ticket: data.ticket })).text).toContain("it wasn't sent");
   });
 
   it("asks for setup once the key is removed", async () => {

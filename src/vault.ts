@@ -387,10 +387,11 @@ export class Vault {
     await this.storage.put(`ticket:${id}`, { sealed, until: this.now() + ttlMs, state: "pending" });
   }
 
-  /** The ticket's sealed order, once: a second take (a double click, a replay) gets null. */
-  async takeTicket(id: string): Promise<string | null> {
+  /** The ticket's sealed order, once: a second take (a double click, a replay) gets null. So does a yes in the chat once the owner wants the approval page. */
+  async takeTicket(id: string, by: OrderSettings["confirm"] = "page"): Promise<string | null> {
     const t = await this.storage.get<{ sealed: string; until: number; state: string }>(`ticket:${id}`);
     if (!t || t.state !== "pending" || t.until <= this.now()) return null;
+    if (by === "chat" && (await this.settings()).confirm !== "chat") return null;
     await this.storage.put(`ticket:${id}`, { ...t, state: "taken" });
     return t.sealed;
   }
@@ -418,6 +419,15 @@ export class Vault {
   async ticketResult(id: string): Promise<{ state: string; expired: boolean; sealed: string; result?: string } | null> {
     const t = await this.storage.get<{ sealed: string; state: string; until: number; result?: string }>(`ticket:${id}`);
     return t ? { state: t.state, expired: t.until <= this.now(), sealed: t.sealed, ...(t.result ? { result: t.result } : {}) } : null;
+  }
+
+  /** The tickets of the last day that a person said yes or no to, oldest first. */
+  async answeredTickets(): Promise<{ id: string; sealed: string; result?: string }[]> {
+    const tickets = await this.storage.list<{ sealed: string; until: number; state: string; result?: string }>({ prefix: "ticket:" });
+    return [...tickets]
+      .filter(([, t]) => t.state !== "pending" && t.until > this.now() - 86_400_000)
+      .sort(([, a], [, b]) => a.until - b.until)
+      .map(([key, t]) => ({ id: key.slice("ticket:".length), sealed: t.sealed, ...(t.result && { result: t.result }) }));
   }
 
   // ---- Order and fill events ----

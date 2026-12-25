@@ -32,7 +32,7 @@ export async function guarded(origin: string, run: () => Promise<CallToolResult 
     if (err instanceof UnsealError) return fail(`The saved E.SUN key can't be opened (the server's key changed). The owner adds it again at ${origin}/setup.`);
     if (err instanceof EsunError && err.code === LOGIN_REFUSED) return fail(`${err.message} The owner opens ${origin}/setup and chooses "E.SUN login", then types the password again or presses "See if it works".`);
     if (err instanceof EsunError) return fail(`E.SUN: ${err.message.slice(0, 300)}${err.code ? ` (${err.code})` : ""}`);
-    return fail("Something went wrong talking to E.SUN. Nothing was sent. Try again in a moment.");
+    return fail("Something went wrong talking to E.SUN. This call sent nothing. Try again in a moment.");
   }
 }
 

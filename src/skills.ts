@@ -36,7 +36,7 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 ## Confirming
 - An order tool never sends right away. It ${inChat ? "either asks the user in the chat, or " : ""}returns an approval link: give the user the link (they confirm with ${approvalSecret}), then call \`esun_order_result\` with the ticket.
 - Never confirm on the user's behalf, never open the approval link yourself, and never place the same order again while a ticket is pending.
-- If a result says **unconfirmed**, the order may exist at E.SUN: check \`esun_orders\` before doing anything else, and never resend it blindly.
+- If a result says **unconfirmed**, or an order tool gave no answer, the order may exist at E.SUN: check \`esun_orders\` before doing anything else, and never resend it blindly.
 
 ## Watching orders
 - \`esun_order_updates\` lists what changed (accepted, filled, cancelled, errors) since a sequence number you keep. Apps that support MCP Events can subscribe to \`esun.order_updated\` instead.

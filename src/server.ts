@@ -24,7 +24,7 @@ import { moneyIn, type Money } from "./esun/client.js";
 import { OrderRuleError, SESSIONS, TIME_IN_FORCE, TRADES } from "./esun/rules.js";
 import { orderEvents, readEvents, refreshOrderEvents } from "./events.js";
 import * as fmt from "./format.js";
-import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, type Outcome, type Prepared } from "./orders.js";
+import { confirmedAlike, decline, describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome, whatCame, type Outcome, type Prepared } from "./orders.js";
 import { registerMarketTools } from "./market.js";
 import { skills } from "./skills.js";
 import { about, fail, guarded, json, ok, told } from "./tool-result.js";
@@ -237,24 +237,27 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
 
   /** Asks in the chat (owner allows it, app can) or hands out the approval page. */
   async function confirmThen(ctx: ServerContext, args: unknown, prepare: () => Promise<Prepared>) {
+    const argsKey = await sha256Hex(JSON.stringify(args));
+    const state = ctx.mcpReq.requestState<{ ticket: string; args: string; money?: Money }>();
+    const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
+    // Before anything else is looked at: the same question may be answered twice, and the first yes may have sent the order
+    if (state && answer.kind !== "missing") {
+      const result = (o: Outcome) => outcomeResult({ ...o, ...(state.money && { money: state.money }) });
+      const yes = answer.kind === "elicit" && answer.action === "accept" && acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm)?.place === true;
+      if (!yes) return result(await decline(env, state.ticket, "The user didn't confirm this in the chat"));
+      if (state.args === argsKey) return result(await execute(env, account, state.ticket, undefined, "chat"));
+    }
     const settings = await vault.settings();
     if (settings.orders !== "on") {
-      return fail(`Orders are turned off on this server. The owner can turn them on at ${origin}/setup. Nothing was sent.`);
+      return fail(`Orders are turned off on this server, so this wasn't sent. The owner can turn them on at ${origin}/setup.`);
     }
     if (confirmIn(env, settings) === "chat" && canAskInChat(ctx)) {
-      const argsKey = await sha256Hex(JSON.stringify(args));
-      const state = ctx.mcpReq.requestState<{ ticket: string; args: string; money?: Money }>();
-      if (state && state.args === argsKey) {
-        const answer = inputResponse(ctx.mcpReq.inputResponses, "confirm");
-        if (answer.kind !== "missing") {
-          const c = acceptedContent(ctx.mcpReq.inputResponses, "confirm", Confirm);
-          if (answer.kind === "elicit" && answer.action === "accept" && c?.place === true) return outcomeResult(await execute(env, account, state.ticket));
-          return told("Not sent: the user didn't confirm it. Nothing was sent to E.SUN.", state.money, { status: "declined" });
-        }
-      }
       const p = await prepare();
+      // Only for the person to know: if it can't be looked up, the question comes without it
+      const another = await confirmedAlike(env, p.id, p.ticket).catch(() => undefined);
+      const before = another ? `\n\nYou said yes to another one like it, which ${whatCame(another)}: ${another.description}. Check today's orders first.` : "";
       return inputRequired({
-        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}`, requestedSchema: Confirm }) },
+        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}${before}`, requestedSchema: Confirm }) },
         requestState: await codec.mint({ ticket: p.id, args: argsKey, money: p.money }, ctx),
       });
     }
@@ -320,8 +323,8 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
         const t = await ticketOutcome(env, ticket).catch(() => null);
         if (!t) return fail("This ticket's state couldn't be read just now. Ask again in a moment. If the user confirmed it, check today's orders before preparing it again: it may have gone through.");
         if (t.state === "done" && t.outcome) return outcomeResult(t.outcome);
-        if (t.state === "unknown") return ok("No such ticket: it expired before anyone confirmed it, or was cancelled because the E.SUN key changed. Nothing was sent.", { state: "unknown" });
-        if (t.state === "expired") return told("This ticket expired before anyone confirmed it. Nothing was sent.", t.money, { state: "expired" });
+        if (t.state === "unknown") return ok("No such ticket. If the E.SUN key changed meanwhile, that cancelled it before anyone confirmed it, and it wasn't sent. Otherwise check the ticket.", { state: "unknown" });
+        if (t.state === "expired") return told("This ticket expired before anyone confirmed it, so it wasn't sent.", t.money, { state: "expired" });
         // For the description only: a ticket taken just before it expired is gone here but still running
         const d = await describeTicket(env, ticket).catch(() => null);
         const what = d ? `: ${d.description}` : "";

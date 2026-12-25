@@ -492,7 +492,7 @@ describe("a login E.SUN refused", () => {
     says("AGA0000", "login error");
     const before = esun.logins();
     const out = await execute(env, account, p.id);
-    expect(out).toMatchObject({ status: "failed", message: expect.stringMatching(/login error \(AGA0000\).* Nothing was changed at E\.SUN\. Check the E\.SUN login/) });
+    expect(out).toMatchObject({ status: "failed", message: expect.stringMatching(/login error \(AGA0000\).* It changed nothing at E\.SUN\. Check the E\.SUN login/) });
     expect((await vault.budget()).usedTwd).toBe(0);
     expect(esun.logins()).toBe(before + 1);
     expect((await session.call("balance", [])).ok).toBe(false);
@@ -562,7 +562,7 @@ describe("a key replaced or removed meanwhile", () => {
     await saveCredentials(env, PRODUCTION);
     const out = await execute(env, account, p.id);
     expect(out.status).toBe("refused");
-    expect(out.message).toContain("Nothing was sent to E.SUN");
+    expect(out.message).toContain("so it wasn't sent to E.SUN");
     expect(esun.calls.some((c) => c.path === "/trade/order")).toBe(false);
     expect((await preparePlace(env, ORIGIN, account, BUY)).description).toContain("production: real money");
   });

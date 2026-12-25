@@ -4,7 +4,7 @@ import { Sealer } from "../src/crypto.js";
 import { encryptionKey } from "../src/env.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
-import { describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
+import { decline, describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { DEFAULT_SETTINGS } from "../src/vault.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -29,7 +29,7 @@ describe("an order ticket", () => {
     const first = await execute(env, account, p.id);
     expect(first.status).toBe("sent");
     expect(first.orderNo).toBe("F0001");
-    // A second click gets the first one's answer, not "nothing was sent"
+    // A second click gets the first one's answer, not "it wasn't sent"
     const again = await execute(env, account, p.id);
     expect(again).toEqual(first);
     expect(client.calls.filter((c) => c === "placeOrder")).toHaveLength(1);
@@ -52,7 +52,7 @@ describe("an order ticket", () => {
     for (let i = 0; i < 1000 && (await ticketOutcome(env, p.id)).state !== "running"; i++) await new Promise((r) => setTimeout(r, 0));
     const second = await execute(env, account, p.id);
     expect(second.status).toBe("unconfirmed");
-    expect(second.message).not.toMatch(/nothing was sent/i);
+    expect(second.message).not.toMatch(/nothing was sent|wasn't sent/i);
     expect(second.message).toContain("check today's orders");
     release();
     expect((await first).status).toBe("sent");
@@ -67,11 +67,72 @@ describe("an order ticket", () => {
     }
     await owner.settleTicket("answered", JSON.stringify({ status: "sent", message: "E.SUN accepted the cancel" }));
     expect(await describeTicket(env, "waiting")).toBeNull();
-    expect(await execute(env, account, "waiting")).toMatchObject({ status: "refused", message: expect.stringContaining("Nothing was sent to E.SUN") });
+    expect(await execute(env, account, "waiting")).toMatchObject({ status: "refused", message: expect.stringContaining("so it wasn't sent to E.SUN") });
     expect(await ticketOutcome(env, "waiting")).toMatchObject({ state: "done", outcome: { status: "refused" } });
     expect(client.calls).not.toContain("cancelQuantity");
     expect(await describeTicket(env, "answered")).toBeNull();
     expect(await ticketOutcome(env, "answered")).toMatchObject({ state: "done", outcome: { status: "sent" } });
+  });
+
+  it("says after a no only that this one wasn't sent, and names one like it that was or may have been", async () => {
+    const { env, client, account, owner } = await setup();
+    await owner.saveSettings({ dailyLimitTwd: 1_000_000, actionsPerHour: 60 });
+    const prepare = async (order: Partial<OrderRequest> = {}) => (await preparePlace(env, ORIGIN, account, { ...BUY, ...order })).id;
+    const no = async (order: Partial<OrderRequest> = {}) => decline(env, await prepare(order));
+    const yes = async (order: Partial<OrderRequest> = {}) => execute(env, account, await prepare(order));
+    const alone = await no();
+    expect(alone).toMatchObject({ status: "declined", message: expect.stringMatching(/so it wasn't sent to E\.SUN\.$/) });
+    // Neither one that was refused nor one the person said no to
+    await owner.saveSettings({ perOrderLimitTwd: 10_000 });
+    expect((await yes()).status).toBe("refused");
+    await owner.saveSettings({ perOrderLimitTwd: 50_000 });
+    expect(await no()).toEqual(alone);
+
+    const { orderNo } = await yes();
+    // The market moved, so the assistant asks with another price
+    const again = await prepare({ price: 24.95 });
+    const after = await decline(env, again);
+    expect(after).toMatchObject({ status: "declined", another: { status: "sent", description: expect.stringContaining("Buy 2,000 shares (2 lots) of 2884 at 25.00 TWD") } });
+    expect(after.message).toMatch(/so it wasn't sent to E\.SUN\. Another one like it was confirmed and sent: Buy 2,000 .* Check today's orders\.$/);
+    // Also when it's asked about later
+    expect((await ticketOutcome(env, again)).outcome).toMatchObject(after);
+    for (const other of [{ symbol: "0050", price: 177, shares: 10, session: "intraday_odd" }, { side: "sell" }, { shares: 1000 }] as const) expect(await no(other)).toEqual(alone);
+
+    client.modifyPrice = async () => {
+      throw new Error("Network connection lost.");
+    };
+    const change = async (price = 24.95) => (await prepareChangePrice(env, ORIGIN, account, orderNo!, price)).id;
+    expect((await execute(env, account, await change())).status).toBe("unconfirmed");
+    expect(await decline(env, await change())).toMatchObject({ another: { status: "unconfirmed" }, message: expect.stringContaining("Another one like it was confirmed and may have been sent: Change order F0001") });
+    expect((await decline(env, await change(24.9))).another).toBeUndefined();
+    expect((await decline(env, (await prepareCancel(env, ORIGIN, account, orderNo!, "all")).id)).another).toBeUndefined();
+    // Taken, and nothing on record of what came of it
+    await owner.takeTicket((await prepareCancel(env, ORIGIN, account, orderNo!, "all")).id);
+    const cancelling = async (shares: number | "all") => decline(env, (await prepareCancel(env, ORIGIN, account, orderNo!, shares)).id);
+    expect((await cancelling("all")).another).toMatchObject({ status: "unconfirmed" });
+    expect((await cancelling(1000)).another).toBeUndefined();
+  });
+
+  it("never says it wasn't sent when the vault can't be read after a yes, and never that a no counts that it didn't take", async () => {
+    const { env, client, account, owner } = await setup();
+    const lost = async (): Promise<never> => {
+      throw new Error("Network connection lost.");
+    };
+    const p = await preparePlace(env, ORIGIN, account, BUY);
+    const first = await execute(env, account, p.id);
+    const { takeTicket, declineTicket, ticketResult } = owner;
+    Object.assign(owner, { takeTicket: lost, declineTicket: lost });
+    expect(await execute(env, account, p.id)).toEqual(first);
+    expect(await decline(env, p.id)).toEqual(first);
+    owner.ticketResult = lost;
+    for (const said of [await execute(env, account, p.id), await decline(env, p.id)]) expect(said).toMatchObject({ status: "unconfirmed", message: expect.stringContaining("check today's orders") });
+
+    owner.ticketResult = ticketResult;
+    const waiting = await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1000 });
+    for (const said of [await execute(env, account, waiting.id), await decline(env, waiting.id)]) expect(said).toMatchObject({ status: "refused", message: expect.stringContaining("still waits") });
+    Object.assign(owner, { takeTicket, declineTicket });
+    expect((await decline(env, waiting.id)).status).toBe("declined");
+    expect(client.calls.filter((c) => c === "placeOrder")).toHaveLength(1);
   });
 
   it("is refused while orders are off, and nothing is sent", async () => {
@@ -114,7 +175,7 @@ describe("an order ticket", () => {
     expect((await owner.budget()).usedTwd).toBe(50_000);
   });
 
-  it("says nothing was sent when no key is set up", async () => {
+  it("doesn't send without a key", async () => {
     const client = new FakeEsun();
     client.placeOrder = async () => {
       throw new NotConfiguredError();

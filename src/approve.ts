@@ -13,7 +13,7 @@ import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
 import { SESSIONS, TRADES } from "./esun/rules.js";
 import { ask, escapeHtml, field, page, pinField, takesLong, TICK, whose } from "./html.js";
-import { decline, describeTicket, ticketOutcome, type Outcome, type StockName, type Ticket } from "./orders.js";
+import { confirmedAlike, decline, describeTicket, ticketOutcome, whatCame, type Outcome, type StockName, type Ticket } from "./orders.js";
 import { pinIsDigits, sameOrigin } from "./pin.js";
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -74,7 +74,7 @@ function shown(ticket: Ticket): Shown {
         yes: verb,
         no: buy ? "Don't buy" : "Don't sell",
         purpose: `To ${verb.toLowerCase()} ${what} for ${twd(amountTwd)}.`,
-        kept: buy ? "OK, nothing was bought." : "OK, nothing was sold.",
+        kept: buy ? "OK, this wasn't bought." : "OK, this wasn't sold.",
       };
     }
     case "change_price": {
@@ -106,25 +106,30 @@ function shown(ticket: Ticket): Shown {
   }
 }
 
-function warning(ticket: Ticket): string {
+/** Only for the person to know: if it can't be looked up, the page comes without it. */
+const anotherLike = (env: Env, id: string, ticket: Ticket) => confirmedAlike(env, id, ticket).catch(() => undefined);
+
+function warning(ticket: Ticket, another: Outcome["another"]): string {
   const notes = unusual(ticket.kind === "place" ? ticket.order : ticket.ref);
+  if (another) notes.push(`You said yes to another one like it, which ${whatCame(another)}. Check your orders in the E.SUN app first.`);
   return notes.length ? `<p class="warn">${notes.map(escapeHtml).join("<br>")}</p>` : "";
 }
 
 const address = (id: string) => `/approve/${escapeHtml(id)}`;
 
 /** The first screen. Only the next one can send anything. */
-function orderPage(id: string, ticket: Ticket, error?: string): Response {
+async function orderPage(env: Env, id: string, ticket: Ticket, error?: string): Promise<Response> {
   const s = shown(ticket);
+  const another = await anotherLike(env, id, ticket);
   const fees = ticket.kind === "place" ? " Fees and tax aren't counted." : "";
   return page({
     title: s.title,
     referrerPolicy: "same-origin",
     above: pill(ticket.money),
     ...(error && { error, status: 400 }),
-    body: `<p class="big">${escapeHtml(s.big)}</p><p>${escapeHtml(s.line)}</p>${warning(ticket)}
+    body: `<p class="big">${escapeHtml(s.big)}</p><p>${escapeHtml(s.line)}</p>${warning(ticket, another)}
 <form method="post" action="${address(id)}"><div class="end"><button class="go" name="answer" value="yes">${escapeHtml(s.yes)}</button><button class="quiet" name="answer" value="no">${escapeHtml(s.no)}</button></div></form>
-${ask("Details", `${escapeHtml(ticket.description)}.${fees} The market may have moved since your assistant asked. What's sent can't be taken back on this page.`)}`,
+${ask("Details", `${escapeHtml(ticket.description)}.${another ? ` The other one: ${escapeHtml(another.description)}.` : ""}${fees} The market may have moved since your assistant asked. What's sent can't be taken back on this page.`)}`,
   });
 }
 
@@ -151,15 +156,16 @@ function secretOf(env: Env): Secret {
   };
 }
 
-function secretPage(env: Env, id: string, ticket: Ticket, error?: string): Response {
+async function secretPage(env: Env, id: string, ticket: Ticket, error?: string): Promise<Response> {
   const s = shown(ticket);
+  const another = await anotherLike(env, id, ticket);
   const secret = secretOf(env);
   return page({
     title: secret.title,
     referrerPolicy: "same-origin",
     above: pill(ticket.money),
     ...(error && { error, status: 400 }),
-    body: `<p>${escapeHtml(s.purpose)}</p>${warning(ticket)}
+    body: `<p>${escapeHtml(s.purpose)}</p>${warning(ticket, another)}
 <form method="post" action="${address(id)}"><div class="fields">${secret.field(!!error)}</div>
 <div class="end"><button class="go"${SENDS}>${escapeHtml(s.yes)}</button><a class="quiet" href="${address(id)}">Go back</a>${secret.more}</div></form>`,
   });
@@ -173,7 +179,10 @@ function outcomePage(outcome: Outcome, o: { already?: boolean; ticket?: Ticket }
     case "sent":
       return page({ title: o.already ? "Already sent to E.SUN" : "Sent to E.SUN", above: `${above}${TICK}`, body: `<p>Ask your assistant if it went through.</p>${details}` });
     case "declined":
-      return page({ title: o.ticket ? shown(o.ticket).kept : "OK, nothing was sent.", body: `<p>Nothing was sent to E.SUN. You can close this page.</p>` });
+      if (outcome.another) {
+        return page({ title: "OK, this one wasn't sent.", above, body: `<p class="warn">You said yes to another one like it, which ${whatCame(outcome.another)}. Check your orders in the E.SUN app.</p>${details}` });
+      }
+      return page({ title: o.ticket ? shown(o.ticket).kept : "OK, this wasn't sent.", body: `<p>It wasn't sent to E.SUN. You can close this page.</p>` });
     case "unconfirmed":
       return page({ title: "We don't know if it was sent", above, body: `<p class="warn">Check your orders in the E.SUN app before you try again.</p>${details}` });
     default:
@@ -194,7 +203,7 @@ async function handled(env: Env, id: string, ticket?: Ticket): Promise<Response>
   if (t.state === "running") return outcomePage(UNKNOWN, ticket && { ticket });
   return page({
     title: t.state === "expired" ? "This order has expired" : "This order isn't here any more",
-    body: `<p>${t.state === "expired" ? "Nothing was sent." : "Nothing more will be sent."} Ask your assistant to prepare it again.</p>`,
+    body: `<p>${t.state === "expired" ? "It wasn't sent." : "Nothing more will be sent."} Ask your assistant to prepare it again.</p>`,
     status: 404,
   });
 }
@@ -226,13 +235,13 @@ export async function handleApprove(request: Request, env: Env, ctx?: Pick<Execu
     return handled(env, id, t?.ticket);
   }
   const { ticket } = t;
-  if (request.method !== "POST") return orderPage(id, ticket);
-  if (!sameOrigin(request)) return orderPage(id, ticket, "That didn't come from this page. Try again here.");
+  if (request.method !== "POST") return orderPage(env, id, ticket);
+  if (!sameOrigin(request)) return orderPage(env, id, ticket, "That didn't come from this page. Try again here.");
   let data: FormData;
   try {
     data = await request.formData();
   } catch {
-    return orderPage(id, ticket, "Something went wrong. Try again.");
+    return orderPage(env, id, ticket, "Something went wrong. Try again.");
   }
   if (data.get("answer") === "yes") return secretPage(env, id, ticket);
   if (data.get("answer") === "no") return decided(env, id, ticket, await decline(env, id));

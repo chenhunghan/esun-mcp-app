@@ -11,8 +11,8 @@ import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, typ
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, PRE_ORDER, preOrderNumber, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
-import { tradesToday, wakeStream } from "./stream.js";
-import { taipeiDay, type OrderSettings, type Reservation } from "./vault.js";
+import { tradesNow, tradesToday, wakeStream } from "./stream.js";
+import { taipeiDay, type LoginBy, type OrderSettings, type Reservation } from "./vault.js";
 
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
@@ -102,8 +102,8 @@ export async function preparePlace(env: Env, origin: string, account: Account, r
   return { ...(await saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50), ...named })), bandUnchecked };
 }
 
-async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
-  const { data, stale } = await account.orders(true);
+async function findOrder(account: Account, orderNo: string, by?: LoginBy): Promise<OrderResult> {
+  const { data, stale } = await account.orders(true, by);
   // An older copy may miss a fill or a new price, and the person would confirm what it says
   if (stale) throw new EsunError(`Today's orders can be read only so often, so order ${orderNo} can't be checked right now, and this wasn't sent. Try again in a minute.`);
   // A pre-order gets an order number when it trades; the person may only know the first one
@@ -131,7 +131,7 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
 
 export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {
   const using = await keyInUse(env);
-  const o = await findOrder(account, orderNo);
+  const o = await findOrder(account, orderNo, "cancel");
   const unit = await account.volumePerUnit(o.stockNo);
   const open = openShares(o);
   if (o.celable !== "1" || open === 0) throw new EsunError(`Order ${orderNo} has nothing left to cancel.`);

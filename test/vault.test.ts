@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, taipeiDay, Vault, type CredentialInfo, type SetupParts } from "../src/vault.js";
+import { DEFAULT_SETTINGS, taipeiDay, Vault, type CredentialInfo, type LoginBy, type SetupParts } from "../src/vault.js";
 import { EsunVault } from "../src/vault-do.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 
@@ -462,6 +462,59 @@ describe("credentials", () => {
     expect(await vault.saveCredentials("a", info)).toBe(1);
     await vault.clearCredentials();
     expect(await vault.saveCredentials("b", info)).toBe(2);
+  });
+});
+
+describe("logins at E.SUN", () => {
+  const DAY = 86_400_000;
+  /** Asks every ten seconds for a day while no login is answered, and gives when it was let through. */
+  async function dayOf(by: LoginBy) {
+    const times: number[] = [];
+    for (const end = now + DAY; now < end; now += 10_000) if ((await vault.loginAttempt(by)).ok) times.push(now);
+    return times;
+  }
+
+  it("wait longer and longer while E.SUN doesn't answer, and not at all once it did", async () => {
+    const [first, ...times] = await dayOf("usual");
+    expect(times.slice(0, 7).map((t) => (t - first!) / 1000)).toEqual([30, 90, 210, 450, 930, 1530, 2130]);
+    expect(times.length + 1).toBeLessThanOrEqual(150);
+    await vault.loginAnswered();
+    expect(await vault.loginAttempt("usual")).toEqual({ ok: true });
+  });
+
+  it("are at most 200 a day whoever asks, and a cancel waits a minute at first and ten at most", async () => {
+    const usual: number[] = [];
+    const cancels: number[] = [];
+    for (const end = now + DAY; now < end; now += 5_000) {
+      if ((await vault.loginAttempt("usual")).ok) usual.push(now);
+      const r = await vault.loginAttempt("cancel");
+      if (r.ok) cancels.push(now);
+      else expect(r.retryAfterMs).toBeLessThanOrEqual(cancels.length < 40 ? 60_000 : 600_000);
+    }
+    expect(usual.length + cancels.length).toBeLessThanOrEqual(200);
+    expect(cancels.length).toBeGreaterThanOrEqual(40);
+  });
+
+  it("keep 40 a day for the owner and for cancels when the usual ones are used up", async () => {
+    for (let i = 0; i < 160; i++, now += 8_000) {
+      expect(await vault.loginAttempt("usual")).toEqual({ ok: true });
+      await vault.loginAnswered();
+    }
+    expect(await vault.loginAttempt("usual")).toMatchObject({ ok: false, paused: false });
+    for (let i = 0; i < 40; i++, now += 60_000) expect(await vault.loginAttempt(i % 2 ? "owner" : "cancel")).toEqual({ ok: true });
+    for (const by of ["usual", "cancel", "owner"] as const) expect(await vault.loginAttempt(by)).toMatchObject({ ok: false });
+  });
+
+  it("are at most 8 a minute, also for the owner, and count only when every limit has room", async () => {
+    for (let i = 0; i < 8; i++) expect((await vault.loginAttempt("owner")).ok).toBe(true);
+    for (let i = 0; i < 300; i++) expect(await vault.loginAttempt("owner")).toMatchObject({ ok: false, retryAfterMs: 60_000 });
+    now += 60_000;
+    expect((await vault.loginAttempt("owner")).ok).toBe(true);
+  });
+
+  it("still count those of the version before", async () => {
+    await storage.put("rate:esun-login-day", Array.from({ length: 200 }, () => now - 60 * 60_000));
+    for (const by of ["usual", "cancel", "owner"] as const) expect(await vault.loginAttempt(by)).toMatchObject({ ok: false, retryAfterMs: DAY - 60 * 60_000 });
   });
 });
 

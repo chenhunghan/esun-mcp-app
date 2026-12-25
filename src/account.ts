@@ -8,7 +8,7 @@ import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import type { EsunClient, Read } from "./esun/client.js";
 import type { Market, TransactionRange } from "./esun/types.js";
-import { taipeiDay } from "./vault.js";
+import { taipeiDay, type LoginBy } from "./vault.js";
 
 interface Policy {
   /** Serve the cached answer without asking E.SUN while it's younger than this, and from the same day in Taiwan */
@@ -94,8 +94,9 @@ export class Account {
   inventories(force = false) {
     return this.cached("inventories", "inventories", () => this.client.inventories(), force);
   }
-  orders(force = false) {
-    return this.cached("orders", "orders", () => this.client.orders(), force);
+  /** `by`: what a login would be for, if it takes one */
+  orders(force = false, by?: LoginBy) {
+    return this.cached("orders", "orders", () => this.client.orders(by), force);
   }
   orderHistory(start: string, end: string, market: Market = "0") {
     return this.cached("orders", `order-history:${start}:${end}:${market}`, () => this.client.orderHistory(start, end, market));

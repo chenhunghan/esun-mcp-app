@@ -9,7 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
-import { Vault, type CredentialInfo, type Ending, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
+import { Vault, type CredentialInfo, type Ending, type LoginBy, type OrderSettings, type SetupParts, type StoredEvent } from "./vault.js";
 
 export class EsunVault extends DurableObject<Env> {
   private vault: Vault;
@@ -71,6 +71,12 @@ export class EsunVault extends DurableObject<Env> {
   }
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
+  }
+  loginAttempt(by: LoginBy) {
+    return this.vault.loginAttempt(by);
+  }
+  loginAnswered() {
+    return this.vault.loginAnswered();
   }
   pinAttempt(client: string, pinTag: string) {
     return this.vault.pinAttempt(client, pinTag);

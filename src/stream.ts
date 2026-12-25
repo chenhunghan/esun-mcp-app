@@ -94,6 +94,12 @@ export function tradesToday(apCode: string, now: number): boolean {
   return hours !== undefined && weekday(now) && now < span(now, hours)[1] - LAST_REPORTS * MIN;
 }
 
+/** Whether an order of this session sent now goes into the session that's open. */
+export function tradesNow(apCode: string, now: number): boolean {
+  const hours = SESSION_MINUTES[apCode];
+  return hours !== undefined && now >= span(now, hours)[0] && tradesToday(apCode, now);
+}
+
 /** The first window opening at or after `now`. */
 export function nextOpen(now: number): number {
   for (let d = 0; d < 8; d++) {

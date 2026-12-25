@@ -1,5 +1,5 @@
 import type { ClientOptions } from "@modelcontextprotocol/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Account } from "../src/account.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
@@ -78,6 +78,23 @@ describe("MCP server", () => {
     expect(esun.calls).not.toContain("placeOrder");
     const result = await client.callTool({ name: "esun_order_result", arguments: { ticket: s.ticket } });
     expect(text(result)).toMatch(/not (been )?confirmed|waiting/i);
+  });
+
+  it("says that a price wasn't checked when the order trades on a later day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const env = testEnv({ ESUN_DEMO: "1" });
+      await env.VAULT.get(env.VAULT.idFromName("owner")).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+      const client = await assistantOf(env, new Account(env, new FakeEsun()));
+      const prepare = async (hour: number) => {
+        vi.setSystemTime(Date.UTC(2026, 11, 21, hour - 8));
+        return text(await client.callTool({ name: "esun_place_order", arguments: { symbol: "2884", side: "buy", shares: 1000, price: 25 } }));
+      };
+      expect(await prepare(10)).not.toContain("couldn't check the price");
+      expect(await prepare(20)).toContain("couldn't check the price against the limit band of the day it trades");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never says it wasn't sent for a confirmed ticket, even after its 10 minutes", async () => {

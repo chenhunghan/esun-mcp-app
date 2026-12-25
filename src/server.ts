@@ -61,9 +61,11 @@ function outcomeResult(o: Outcome): CallToolResult {
   return o.status === "failed" || o.status === "unconfirmed" ? { ...r, isError: true } : r;
 }
 
+const UNCHECKED = "This server couldn't check the price against the limit band of the day it trades.";
+
 function awaitingPage(p: Prepared, secret: string): CallToolResult {
   return told(
-    `Not sent yet: ${p.description}.\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
+    `Not sent yet: ${p.description}.${p.bandUnchecked ? ` ${UNCHECKED}` : ""}\n\nAsk the user to confirm it at ${p.approveUrl} with ${secret} (once, within 10 minutes). Then call esun_order_result with ticket "${p.id}". Don't send this order again meanwhile.`,
     p.money,
     { status: "awaiting_confirmation", ticket: p.id, description: p.description, approveUrl: p.approveUrl, expiresAt: p.expiresAt },
   );
@@ -257,7 +259,7 @@ export async function createServer(o: ServerOptions): Promise<McpServer> {
       const another = await confirmedAlike(env, p.id, p.ticket).catch(() => undefined);
       const before = another ? `\n\nYou said yes to another one like it, which ${whatCame(another)}: ${another.description}. Check today's orders first.` : "";
       return inputRequired({
-        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}${before}`, requestedSchema: Confirm }) },
+        inputRequests: { confirm: inputRequired.elicit({ message: `Send this to E.SUN?\n\n${p.description}${p.bandUnchecked ? `. ${UNCHECKED}` : ""}${before}`, requestedSchema: Confirm }) },
         requestState: await codec.mint({ ticket: p.id, args: argsKey, money: p.money }, ctx),
       });
     }

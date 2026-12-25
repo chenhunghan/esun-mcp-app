@@ -30,7 +30,7 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 - \`esun_ticker\`: facts for the day: reference price, limit band, day-trade eligibility, board lot, and warning flags (attention 注意股, disposition 處置股 with slower matching, suspended). Mention any warning to the user.
 - \`esun_candles\`: today's minute bars, or daily/weekly/monthly bars for under a year. Ask for only the rows you need.
 - Quotes can lag the exchange by a few seconds and are reused for up to 3 seconds; \`trialMatching\` means pre-open or pre-close trial prices, not trades. Volumes and book sizes are shares.
-- A limit price outside the day's band is rejected: keep it between \`limitDown\` and \`limitUp\`, on the tick ladder, and say how far it is from the last price.
+- A limit price outside the day's band is rejected: keep it between \`limitDown\` and \`limitUp\`, on the tick ladder, and say how far it is from the last price. The band is the one of the quote's \`date\`: an order that waits for the next trading day gets that day's own, and the server says that it couldn't check it.
 - Market data has its own rate limits; don't poll quotes in a loop.
 
 ## Confirming

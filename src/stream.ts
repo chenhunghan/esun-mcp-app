@@ -28,19 +28,21 @@ const DAY = 24 * HOUR;
 const TAIPEI_OFFSET = 8 * HOUR;
 
 const OPEN_MINUTE_TAIPEI = 8 * 60 + 30;
-const CLOSE_MINUTE_TAIPEI = 15 * 60 + 5;
+/** After each close, for the closing call's reports */
+const LAST_REPORTS = 5;
+const CLOSE_MINUTE_TAIPEI = 15 * 60 + LAST_REPORTS;
 /**
- * When each session's orders can still change, by apCode, with five minutes
- * after each close for the closing call's reports: regular 08:30–13:30,
- * after-hours fixed price 14:00–14:30, after-hours odd lots 13:40–14:30,
- * emerging board 09:00–15:00, intraday odd lots 09:00–13:30.
+ * When each session's orders can still change, by apCode, with some minutes
+ * after each close: regular 08:30–13:30, after-hours fixed price 14:00–14:30,
+ * after-hours odd lots 13:40–14:30, emerging board 09:00–15:00, intraday odd
+ * lots 09:00–13:30.
  */
 const SESSION_MINUTES: Record<string, [number, number]> = {
-  "1": [OPEN_MINUTE_TAIPEI, 13 * 60 + 35],
-  "2": [14 * 60, 14 * 60 + 35],
-  "3": [13 * 60 + 40, 14 * 60 + 35],
+  "1": [OPEN_MINUTE_TAIPEI, 13 * 60 + 30 + LAST_REPORTS],
+  "2": [14 * 60, 14 * 60 + 30 + LAST_REPORTS],
+  "3": [13 * 60 + 40, 14 * 60 + 30 + LAST_REPORTS],
   "4": [9 * 60, CLOSE_MINUTE_TAIPEI],
-  "5": [9 * 60, 13 * 60 + 35],
+  "5": [9 * 60, 13 * 60 + 30 + LAST_REPORTS],
 };
 
 const GRACE_MS = 15 * MIN;
@@ -84,6 +86,12 @@ function span(now: number, [from, to]: [number, number]): [number, number] {
 export function inWindow(now: number): boolean {
   const [from, to] = span(now, [OPEN_MINUTE_TAIPEI, CLOSE_MINUTE_TAIPEI]);
   return weekday(now) && now >= from && now < to;
+}
+
+/** Whether an order of this session still trades today when it's sent now, or waits for a later day. Holidays aren't known here either. */
+export function tradesToday(apCode: string, now: number): boolean {
+  const hours = SESSION_MINUTES[apCode];
+  return hours !== undefined && weekday(now) && now < span(now, hours)[1] - LAST_REPORTS * MIN;
 }
 
 /** The first window opening at or after `now`. */

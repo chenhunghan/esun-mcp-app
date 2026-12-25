@@ -11,8 +11,8 @@ import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, typ
 import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, PRE_ORDER, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
-import { wakeStream } from "./stream.js";
-import type { OrderSettings, Reservation } from "./vault.js";
+import { tradesToday, wakeStream } from "./stream.js";
+import { taipeiDay, type OrderSettings, type Reservation } from "./vault.js";
 
 /** How long a prepared order can be confirmed. Prices move: keep it short. */
 export const TICKET_TTL_MS = 10 * 60_000;
@@ -38,6 +38,8 @@ export interface Prepared {
   /** The approval page, for apps that can't ask in the chat */
   approveUrl: string;
   expiresAt: string;
+  /** Its price wasn't compared with a limit band: it trades on a later day, or market data had none of today */
+  bandUnchecked?: boolean;
 }
 
 export interface Outcome {
@@ -77,25 +79,28 @@ async function saveTicket(env: Env, origin: string, { key, money, where }: Await
 }
 
 /**
- * Refuses a price outside today's limit band; passes when the band can't be had
- * (no market data, emerging board). Gives the stock's name, for the page.
+ * Refuses a price outside today's limit band. An order for a later day has that
+ * day's band, which nobody has yet: it passes unchecked, as it does without
+ * market data of today. Gives the stock's name, for the page.
  */
-async function checkLimitBand(env: Env, symbol: string, price: number): Promise<{ stock?: StockName }> {
-  const today = await stockToday(env, symbol);
-  const band = today?.band;
+async function checkLimitBand(env: Env, symbol: string, price: number, apCode: string): Promise<{ bandUnchecked: boolean; stock?: StockName }> {
+  const stock = await stockToday(env, symbol);
+  const now = Date.now();
+  const bandUnchecked = !stock || stock.date !== taipeiDay(now) || !tradesToday(apCode, now);
+  const band = bandUnchecked ? null : stock.band;
   if (band && (price > band.limitUp || price < band.limitDown)) {
     throw new OrderRuleError(`${price.toFixed(2)} TWD is outside today's limit band for ${symbol} (${band.limitDown.toFixed(2)}–${band.limitUp.toFixed(2)} TWD). E.SUN would refuse it.`);
   }
-  return today ? { stock: { name: today.name, nameEn: today.nameEn } } : {};
+  return { bandUnchecked, ...(stock && { stock: { name: stock.name, nameEn: stock.nameEn } }) };
 }
 
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
   const using = await keyInUse(env);
   const unit = await account.volumePerUnit(request.symbol.trim().toUpperCase());
   const order = toOrderObject(request, unit);
-  const named = await checkLimitBand(env, order.stockNo, request.price);
+  const { bandUnchecked, ...named } = await checkLimitBand(env, order.stockNo, request.price, order.apCode);
   const description = describeOrder(request, unit);
-  return saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50), ...named });
+  return { ...(await saveTicket(env, origin, using, { kind: "place", request, order, amountTwd: notional(request), description, memo: memo.slice(0, 50), ...named })), bandUnchecked };
 }
 
 async function findOrder(account: Account, orderNo: string): Promise<OrderResult> {
@@ -118,11 +123,11 @@ export async function prepareChangePrice(env: Env, origin: string, account: Acco
   if (o.priceFlag !== LIMIT || o.apCode === SESSIONS.after_hours) throw new EsunError(`Order ${orderNo} isn't a limit order, so it has no price to change. Cancel it and place a limit order instead.`);
   // Throws if the new price is off the tick ladder
   toOrderObject({ symbol: o.stockNo, side: o.buySell === "B" ? "buy" : "sell", shares: unit, price, session: "regular", timeInForce: "ROD", trade: "cash" }, unit);
-  const named = await checkLimitBand(env, o.stockNo, price);
+  const { bandUnchecked, ...named } = await checkLimitBand(env, o.stockNo, price, o.apCode);
   const { amountTwd, orderValueTwd } = priceChangeBooking(o, price);
   const booked = amountTwd > 0 ? `; books ${amountTwd.toLocaleString("en-US")} TWD more against today's order limit` : "";
   const description = `Change order ${orderNo} (${o.buySell === "B" ? "buy" : "sell"} ${o.stockNo}, ${openShares(o)} shares open) from ${o.odPrice} to ${price.toFixed(2)} TWD${booked}`;
-  return saveTicket(env, origin, using, { kind: "change_price", ref: toOrderRef(o), price, openShares: openShares(o), amountTwd, orderValueTwd, description, ...named });
+  return { ...(await saveTicket(env, origin, using, { kind: "change_price", ref: toOrderRef(o), price, openShares: openShares(o), amountTwd, orderValueTwd, description, ...named })), bandUnchecked };
 }
 
 export async function prepareCancel(env: Env, origin: string, account: Account, orderNo: string, shares: number | "all"): Promise<Prepared> {

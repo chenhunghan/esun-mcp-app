@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Account, POLICIES } from "../src/account.js";
 import { Sealer } from "../src/crypto.js";
 import { encryptionKey } from "../src/env.js";
@@ -17,6 +17,12 @@ async function setup(orders: "on" | "off" = "on", client = new FakeEsun(), extra
   await owner.saveSettings({ ...DEFAULT_SETTINGS, orders });
   return { env, owner, client, account: new Account(env, client) };
 }
+
+// A Monday, the day of the demo market data
+const MORNING = Date.UTC(2026, 11, 21, 2);
+const HOUR = 3_600_000;
+
+afterEach(() => void vi.useRealTimers());
 
 describe("an order ticket", () => {
   it("is sent once, after confirmation, and only once", async () => {
@@ -226,9 +232,29 @@ describe("an order ticket", () => {
 
   it("refuses a price outside today's limit band before it becomes a ticket", async () => {
     // Demo market data: 2884's band is 24.95–30.45
+    vi.useFakeTimers({ toFake: ["Date"], now: MORNING });
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
     await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31 })).rejects.toThrow(/outside today's limit band for 2884 \(24\.95–30\.45 TWD\)/);
-    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String) });
+    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 30.45 })).resolves.toMatchObject({ approveUrl: expect.any(String), bandUnchecked: false });
+    await expect(preparePlace(env, ORIGIN, account, { ...BUY, price: 31, session: "after_hours" })).rejects.toThrow(/outside today's limit band/);
+  });
+
+  it.each([
+    ["once its session is over", MORNING + 3.5 * HOUR],
+    ["in the evening", MORNING + 10 * HOUR],
+    ["the next morning, while market data is still the day before's", MORNING + 21 * HOUR],
+    ["on Sunday", MORNING - 24 * HOUR],
+  ])("isn't held to the limit band of another day than it trades on: %s", async (_when, now) => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
+    for (const price of [31, 25]) await expect(preparePlace(env, ORIGIN, account, { ...BUY, price })).resolves.toMatchObject({ bandUnchecked: true });
+  });
+
+  it("holds a new price to today's limit band while the order's session trades", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MORNING });
+    const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
+    const { orderNo } = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    await expect(prepareChangePrice(env, ORIGIN, account, orderNo!, 31)).rejects.toThrow(/outside today's limit band/);
   });
 });
 

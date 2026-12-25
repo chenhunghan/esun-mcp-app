@@ -47,15 +47,17 @@ export function marketFor(env: Env): MarketSource {
 export interface StockToday {
   name: string;
   nameEn: string | null;
+  /** The trading day it's about: the last one until market data moves on to the next */
+  date: string;
   /** Null for a stock without one (emerging) */
   band: { limitUp: number; limitDown: number } | null;
 }
 
-/** A stock's name and today's price band, or null when market data can't say (no key, unknown code, Fugle down). */
+/** A stock's name and its last trading day's price band, or null when market data can't say (no key, unknown code, Fugle down). */
 export async function stockToday(env: Env, symbol: string): Promise<StockToday | null> {
   try {
-    const { name, nameEn, limitUp, limitDown } = await marketFor(env).ticker(symbol.toUpperCase());
-    return { name, nameEn, band: limitUp === null || limitDown === null ? null : { limitUp, limitDown } };
+    const { name, nameEn, date, limitUp, limitDown } = await marketFor(env).ticker(symbol.toUpperCase());
+    return { name, nameEn, date, band: limitUp === null || limitDown === null ? null : { limitUp, limitDown } };
   } catch {
     return null;
   }

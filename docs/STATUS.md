@@ -116,7 +116,7 @@ Never tested on purpose, since they could lock or suspend the account: wrong pas
 - Order safety:
   - Tickets need the PIN (or confirmation in chat), and run at most once. The page shows the order first and asks for the PIN on the next one; "Don't buy" ends the ticket.
   - Never retried; lost answers are "unconfirmed".
-  - Limit orders only, within the limit band; budgets, which a price rise books against too; orders off by default.
+  - Limit orders only, within the day's limit band when they still trade that day (the answer says when it wasn't checked); budgets, which a price rise books against too; orders off by default.
 - OAuth with the PIN, a sealed vault, the Deploy-to-Cloudflare updater and release-please.
 - Pages for people who aren't technical: one question each, few words, held to WCAG 2.2 AA and to what password managers need. `test/pages.test.ts` (and `test/own-pages.test.ts` for your own computer) walks every flow, pressing only what's on the page, and checks each page against the rules in `test/support/pages.ts`. `test/browser/` presses the buttons in Chromium, where a second press or Cancel could go wrong.
 - `npm run probe` for the first contact with E.SUN.

@@ -209,7 +209,7 @@ sequenceDiagram
 
   A->>W: tools/call esun_place_order {symbol, side, price, shares}
   W->>V: which key is in use? (its version goes on the ticket)
-  W->>W: orders on? limit order? tick size, lots, session,<br/>today's limit band (from market data)
+  W->>W: orders on? limit order? tick size, lots, session,<br/>today's limit band (from market data),<br/>if it still trades today
   W->>V: within per-order, daily and hourly limits?
   W->>V: store ticket (sealed, 10 minutes, runs once)
   W-->>A: "Buy 1,000 2330 at 30.45 … · production: real money"<br/>+ /approve/TICKET link<br/>(or the in-chat question, 4c)

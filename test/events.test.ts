@@ -44,6 +44,29 @@ describe("order events", () => {
     expect(fills.map((e) => e.data.shares)).toEqual([1000, 1000]);
   });
 
+  it("can be read again after the server's key changed, but for the ones from before", async () => {
+    const env = testEnv();
+    const o = await anOrder();
+    const see = (...numbers: string[]) => recordOrderChanges(env, listing(numbers.map((ordNo) => ({ ...o, ordNo }))));
+    await see("A0001", "A0002", "A0003");
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    expect(await readEvents(env, 0, 100)).toEqual([]);
+    await see("A0004", "A0005", "A0006");
+    expect((await readEvents(env, 0, 100)).map((e) => e.data.orderNo)).toEqual(["A0004", "A0005", "A0006"]);
+    // Also with fewer asked for than there are to pass over
+    expect((await readEvents(env, 0, 2)).map((e) => [e.seq, e.data.orderNo])).toEqual([
+      [4, "A0004"],
+      [5, "A0005"],
+    ]);
+  });
+
+  it("are never passed over because the server's key can't be used at all", async () => {
+    const env = testEnv();
+    await recordOrderChanges(env, listing([await anOrder()]));
+    env.TOKEN_ENCRYPTION_KEY = "short";
+    await expect(readEvents(env, 0, 100)).rejects.toThrow(/TOKEN_ENCRYPTION_KEY/);
+  });
+
   it("don't come from an answer for a key that was replaced meanwhile", async () => {
     const env = testEnv();
     const key = (account: string, environment: Credentials["environment"]) => saveCredentials(env, { account, environment, entry: "https://x" } as Credentials);

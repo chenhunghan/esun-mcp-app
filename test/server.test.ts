@@ -98,6 +98,22 @@ describe("MCP server", () => {
     }
   });
 
+  it("says when there are more order updates than fit in one answer", async () => {
+    const { client, esun, owner } = await connect({ orders: "on" });
+    await esun.placeOrder({ apCode: "1", trade: "0", buySell: "B", stockNo: "2884", quantity: "1", priceFlag: "0", price: "25", bsFlag: "R" });
+    await client.callTool({ name: "esun_order_updates", arguments: {} });
+    const [first] = await owner.events(0);
+    for (let i = 2; i <= 51; i++) await owner.appendEvent({ ...first!, eventId: `e${i}` });
+    const page = await client.callTool({ name: "esun_order_updates", arguments: {} });
+    expect(page.structuredContent).toMatchObject({ cursor: 50, more: true });
+    expect(text(page)).toContain("There are more: ask again now with since=50.");
+    const rest = await client.callTool({ name: "esun_order_updates", arguments: { since: 50 } });
+    expect(rest.structuredContent).toMatchObject({ cursor: 51, more: false });
+    expect(text(rest)).toContain("Next time pass since=51.");
+    // Exactly full isn't more
+    expect((await client.callTool({ name: "esun_order_updates", arguments: { since: 1 } })).structuredContent).toMatchObject({ cursor: 51, more: false });
+  });
+
   it("never says it wasn't sent for a confirmed ticket, even after its 10 minutes", async () => {
     let now = Date.now();
     const { client, env } = await connect({ orders: "on" }, () => now);

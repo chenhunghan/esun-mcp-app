@@ -4,7 +4,7 @@ import { accountFor, demoMode } from "../src/backend.js";
 import { openCredentials, saveCredentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
 import { encryptionKey } from "../src/env.js";
-import { EsunError } from "../src/esun/client.js";
+import { EsunError, LOGIN_UNREADABLE } from "../src/esun/client.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { decline, execute, prepareCancel, prepareChangePrice, preparePlace, TICKET_TTL_MS } from "../src/orders.js";
 import { readAmount } from "../src/setup.js";
@@ -795,6 +795,24 @@ describe("settings", () => {
     expect(esun.forgotten).toBe(1);
     expect((await p.follow("Back to settings")).text).toContain("Not set up yet");
     await p.open("/setup?at=login");
+    expect(p.text).toContain("Choose your key file");
+  });
+
+  it("asks for the login again once the server's key changed, and keeps the saved one", async () => {
+    const server = testServer();
+    const { env, esun, owner } = server;
+    await saveLogin(env);
+    const saved = await owner.credentials();
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    const p = await signedIn(server, "/setup?at=login");
+    esun.refuse = { message: "The saved login can't be opened", code: LOGIN_UNREADABLE };
+    await p.press("See if it works");
+    expect(await p.see("E.SUN login", "2 The server's key changed")).toContain("Add your login again");
+    await p.open("/setup?at=new-password");
+    await p.press("Next", { password: "another" });
+    expect(p.text).toContain("Add your login again");
+    expect(await owner.credentials()).toEqual(saved);
+    await p.follow("Start");
     expect(p.text).toContain("Choose your key file");
   });
 

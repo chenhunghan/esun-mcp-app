@@ -7,10 +7,10 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { openCredentials, type Credentials } from "./credentials.js";
-import { Sealer } from "./crypto.js";
+import { Sealer, UnsealError } from "./crypto.js";
 import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { ESUN_CODE, EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type EsunClient, type OpenedKey, type Read } from "./esun/client.js";
+import { ESUN_CODE, EsunError, KEY_CHANGED, LOGIN_REFUSED, LOGIN_UNREADABLE, moneyIn, NotConfiguredError, type EsunClient, type OpenedKey, type Read } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -68,7 +68,7 @@ class LoginRefused extends EsunError {
   }
 }
 
-/** Why the owner's login didn't work. Without a `code`, E.SUN said nothing about the login, and it may well be right. */
+/** Why the owner's login didn't work. The `code` is E.SUN's, or LOGIN_UNREADABLE; without one, E.SUN said nothing about the login, and it may well be right. */
 export interface LoginFailure {
   message: string;
   code?: string;
@@ -132,6 +132,7 @@ function loginFailure(err: unknown): LoginFailure {
   if (err instanceof LoginRefused) return err.said;
   const said = answerOf(err);
   if (said) return said;
+  if (err instanceof EsunError && err.code === LOGIN_UNREADABLE) return { message: err.message, code: err.code };
   return { message: err instanceof EsunError || err instanceof NotConfiguredError ? err.message : "Unexpected error talking to E.SUN" };
 }
 
@@ -180,7 +181,9 @@ export class EsunSession extends DurableObject<Env> {
     const { version } = stored;
     this.newest = Math.max(this.newest, version);
     if (this.loaded?.version === version) return this.loaded;
-    const creds = await openCredentials(this.env, stored.sealed);
+    const creds = await openCredentials(this.env, stored.sealed).catch((err: unknown) => {
+      throw err instanceof UnsealError ? new EsunError("The saved login can't be opened: the server's key changed", LOGIN_UNREADABLE) : err;
+    });
     const key = creds.keyPkcs8 ? importSigningKey(fromBase64(creds.keyPkcs8)) : null;
     // Settled here so a bad key surfaces when an order is signed, not as an unhandled rejection
     key?.catch(() => undefined);

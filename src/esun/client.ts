@@ -72,6 +72,9 @@ export const KEY_CHANGED = "KEY_CHANGED";
 /** This server's own code: E.SUN refused the saved login, and nobody has asked to try it again */
 export const LOGIN_REFUSED = "LOGIN_REFUSED";
 
+/** This server's own code: the saved login was sealed with another server key */
+export const LOGIN_UNREADABLE = "LOGIN_UNREADABLE";
+
 /** As E.SUN writes its codes: a gateway's own are numbers, and this server's have one letter */
 export const ESUN_CODE = /^[A-Z]{2,3}\d{4,5}$/;
 /** The refusals of the system behind E.SUN's API, such as a session that's closed */

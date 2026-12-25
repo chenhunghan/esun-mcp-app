@@ -3,11 +3,12 @@ import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
-import { NotConfiguredError } from "../src/esun/client.js";
+import { LOGIN_UNREADABLE, NotConfiguredError } from "../src/esun/client.js";
 import { toBase64 } from "../src/esun/sign.js";
 import { execute, preparePlace } from "../src/orders.js";
 import { EsunSession, SessionClient } from "../src/session.js";
 import { DEFAULT_SETTINGS, type Vault } from "../src/vault.js";
+import { assistantOf, text } from "./support/client.js";
 import { MemoryStorage } from "./support/memory-storage.js";
 import { ORIGIN, testEnv } from "./support/env.js";
 import { BASE, pemToDer, requests } from "./support/esun-vectors.js";
@@ -69,6 +70,25 @@ async function setup(creds: Credentials | null = CREDS) {
   (env as unknown as { ESUN: unknown }).ESUN = { idFromName: () => "owner", get: () => session };
   return { env: env as Env, storage, session, client: new SessionClient(env) };
 }
+
+describe("a saved login from before the server's key changed", () => {
+  it("is asked for again, by the tools and the settings, without asking E.SUN", async () => {
+    const { env, session, client } = await setup();
+    const saved = await env.VAULT.get(env.VAULT.idFromName("owner")).credentials();
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    const assistant = await assistantOf(env as Parameters<typeof assistantOf>[0], new Account(env, client));
+    for (const [name, args] of [["esun_balance", {}], ["esun_quote", { symbol: "2884" }]] as const) {
+      const r = await assistant.callTool({ name, arguments: args });
+      expect(r.isError, name).toBe(true);
+      expect(text(r), name).toMatch(/can't be opened .*adds it again at/);
+    }
+    for (const again of [false, true]) expect(await session.check(`p${again}`, saved!.version, again)).toMatchObject({ code: LOGIN_UNREADABLE });
+    // An order that can't have been sent is never told as one that may exist
+    expect(await session.call("placeOrder", [{}, "", saved!.version])).toMatchObject({ ok: false, code: LOGIN_UNREADABLE, maybeSent: false });
+    expect(esun.calls).toEqual([]);
+    expect(await env.VAULT.get(env.VAULT.idFromName("owner")).credentials()).toEqual(saved);
+  });
+});
 
 describe("the E.SUN session", () => {
   it("logs in once for calls that arrive together, and reads", async () => {

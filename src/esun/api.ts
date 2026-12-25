@@ -2,7 +2,7 @@
  * E.SUN's trading API over fetch, with the headers and signatures the official
  * SDK 2.2.0 sends. Stateless: the caller keeps the login token.
  */
-import { EsunError } from "./client.js";
+import { EsunError, surelyRefused } from "./client.js";
 import { makeNonce, requestSignature } from "./sign.js";
 
 export interface ApiOptions {
@@ -124,10 +124,9 @@ export class EsunApi {
     if (!res.ok) {
       const error = (json as { error?: { code?: unknown; message?: unknown } } | null | undefined)?.error;
       if (error && (typeof error.code === "string" || typeof error.code === "number")) {
-        throw new EsunError(typeof error.message === "string" && error.message ? error.message : "E.SUN refused the request", String(error.code), false, res.status);
+        throw new EsunError(typeof error.message === "string" && error.message ? error.message : "E.SUN refused the request", String(error.code), write && !surelyRefused(res.status, String(error.code)), res.status);
       }
-      // No error body: a gateway failure in front of E.SUN may come after the order was taken
-      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && res.status >= 500, res.status, text === "");
+      throw new EsunError(`E.SUN answered HTTP ${res.status}`, undefined, write && !surelyRefused(res.status), res.status, text === "");
     }
     if (json === undefined || json === null) throw new EsunError("E.SUN's answer wasn't understood", "A00001", write, res.status);
     return json;

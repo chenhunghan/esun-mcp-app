@@ -1,8 +1,10 @@
 // One order ticket, confirmed on the approval page and in the chat at the same
 // time, and refused with "Don't buy" from another window, with execute() and
 // decline() split at each await. Any request can end between two
-// steps, a vault call can fail, and E.SUN's answer can be lost or come back
-// as an error from the session object after E.SUN took the order.
+// steps, a vault call can fail, and E.SUN's answer can be lost, come back as
+// an error from the session object after E.SUN took the order, or be replaced
+// by a gateway's, which looks like one of E.SUN's own at another status.
+import { surelyRefused } from "../src/esun/client.js";
 import { DEFAULT_SETTINGS, Vault } from "../src/vault.js";
 import { memoryStorage } from "./storage.js";
 
@@ -102,13 +104,18 @@ export const vaultFailsBeforeSend = (r: Runner) => {
   reply = { ...reply, [r]: "nothing sent" };
 };
 
+type Answer = "accepted" | "refused" | "repeated" | "gateway" | "lost" | "rpcError";
+const ERRORS: Partial<Record<Answer, [status: number, code: string]>> = { refused: [400, "AG00000"], repeated: [400, "AGA0004"], gateway: [503, "AG00004"] };
+
 // "lost" and "rpcError" both reach execute as a thrown error that isn't
-// E.SUN's refusal, so both are "unconfirmed"
-export const send = (r: Runner, answer: "accepted" | "refused" | "lost" | "rpcError") => {
+// E.SUN's refusal, so both are "unconfirmed". "repeated": something on the way
+// sent the request twice, and this answers the second.
+export const send = (r: Runner, answer: Answer) => {
   if (phase[r] !== "reserved") return;
-  if (answer === "accepted" || answer === "rpcError") atEsun = { ...atEsun, [r]: "placed" };
-  if (answer === "lost") atEsun = { ...atEsun, [r]: "maybe" };
-  const s: Status = answer === "accepted" ? "sent" : answer === "refused" ? "failed" : "unconfirmed";
+  if (answer === "accepted" || answer === "rpcError" || answer === "repeated") atEsun = { ...atEsun, [r]: "placed" };
+  if (answer === "lost" || answer === "gateway") atEsun = { ...atEsun, [r]: "maybe" };
+  const error = ERRORS[answer];
+  const s: Status = answer === "accepted" ? "sent" : error && surelyRefused(...error) ? "failed" : "unconfirmed";
   status = { ...status, [r]: s };
   phase = { ...phase, [r]: s === "failed" ? "releasing" : "settling" };
 };

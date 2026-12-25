@@ -178,7 +178,7 @@ function outcomePage(outcome: Outcome, o: { already?: boolean; ticket?: Ticket }
       return page({ title: "We don't know if it was sent", above, body: `<p class="warn">Check your orders in the E.SUN app before you try again.</p>${details}` });
     default:
       return page({
-        title: outcome.status === "failed" ? "It didn't go through" : "It wasn't sent",
+        title: outcome.status === "failed" ? "It wasn't accepted" : "It wasn't sent",
         above,
         body: `<p>${escapeHtml(outcome.message)}</p>${outcome.limit ? `<div class="end"><a class="quiet" href="/setup?at=orders">${outcome.limit === "orders_off" ? "Turn orders on" : "Change your limits"}</a></div>` : ""}`,
       });

@@ -250,12 +250,12 @@ sequenceDiagram
   alt order number back
     E-->>S: order number
     S-->>You: "Sent", with the order number
-  else E.SUN refused it (error body)
+  else E.SUN refused it (4xx with its own error code)
     E-->>S: error code
-    S-->>You: "E.SUN refused it: …" and the amount is released
+    S-->>You: "It didn't go through: …" and the amount is released
   else 401 for the token, before E.SUN read the order
     S->>E: log in again with the same key, send once more
-  else timeout, connection lost, 5xx, unreadable answer, or EsunSession's answer lost
+  else timeout, connection lost, 5xx, any other answer, or EsunSession's answer lost
     S-->>You: "Unconfirmed: check today's orders before trying again"<br/>the amount stays booked
   end
 ```
@@ -263,7 +263,7 @@ sequenceDiagram
 - **Two pages, because a password manager may press a form's only button by itself** once it has filled in the PIN. The first page has no field and can't send anything; the second has the PIN and one button. It's only the answer to "Buy" and has no address, so no link from an assistant can skip the first page. Both are about the same ticket, which never changes, so what was shown is what's sent.
 - **"Don't buy" needs no PIN:** it can only stop an order. `esun_order_result` then says that you said no.
 - **An order goes only to the account it was prepared for.** If the key is replaced after you confirm but before the order leaves, it's refused and the amount is released.
-- **Only E.SUN's own refusal is "failed".** Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
+- **Only E.SUN's own refusal is "failed":** a 401 or 429, or another 4xx with an error code of E.SUN's. A 408 isn't one, nor is `AGA0004` ("Invalid Nonce"): every request has its own nonce, so that one had arrived before. Any other error once the order is on its way is "unconfirmed". After E.SUN answers, nothing else (storing the result, clearing the cache) can turn the answer into "nothing was sent".
 - **`esun_order_result`** says "nothing was sent" only for a ticket nobody confirmed. A confirmed ticket with no result yet is "being sent": if it stays that way, check today's orders before preparing it again. The same holds when the ticket can't be read.
 - **While E.SUN answers** the pressed button says "Sending…", and a second press on that page sends nothing. That's only for the eyes. After the browser's Stop or Back, in another window or without scripts it's a button like any other, and what keeps an order from being sent twice is the ticket: it's taken once.
 - **A second confirmation** (a double click, a repeated chat answer) gets the first one's answer, or "may be on its way" while the first is still sending. The page waits up to 20 seconds for that answer first.
@@ -418,7 +418,7 @@ sequenceDiagram
 
 `npm run verify` (also in CI) model-checks the flows above with [TLA-ts](https://tla-ts.com): every order of steps that concurrent requests can take, against the real `Vault` and order diff.
 - **`verify/pin.tla.ts`:** guesses sent at once stay within 5 per window; the owner's right PINs never lock them out.
-- **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused with "Don't buy", all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
+- **`verify/orders.tla.ts`:** one ticket confirmed on the page and in the chat and refused with "Don't buy", all at once; any request can end mid-way, a vault call can fail, and E.SUN's answer can be lost or be replaced by a gateway's. The order reaches E.SUN at most once, stays booked if it may exist, and no answer says "nothing was sent" when something was.
 - **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner, not when they asked about an earlier one. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.

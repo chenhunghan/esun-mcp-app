@@ -10,7 +10,7 @@ import { openCredentials, type Credentials } from "./credentials.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, sessionOf, vaultOf, type Env } from "./env.js";
 import { EsunApi, type LoginResult } from "./esun/api.js";
-import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type EsunClient, type OpenedKey, type Read } from "./esun/client.js";
+import { ESUN_CODE, EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type EsunClient, type OpenedKey, type Read } from "./esun/client.js";
 import * as convert from "./esun/convert.js";
 import { cancelPlaintext, changePricePlaintext, fromBase64, importSigningKey, newOrderPlaintext, orderTime, signPlaintext } from "./esun/sign.js";
 import type { Market, OrderObject, OrderRef, PriceFlag, TransactionRange } from "./esun/types.js";
@@ -101,8 +101,6 @@ function failure(err: unknown, write: boolean): CallResult & { ok: false } {
   return { ok: false, error: "Unexpected error talking to E.SUN", maybeSent: write };
 }
 
-/** As E.SUN writes its codes: a gateway's own are numbers, and this server's have one letter */
-const ESUN_CODE = /^[A-Z]{2,3}\d{4,5}$/;
 /** Documented as E.SUN's: too many requests (AGR…), and the trading system is down */
 const OUT_OF_ORDER = /^(?:AGR\d+|AG00004)$/;
 /**

@@ -42,7 +42,7 @@ export interface Prepared {
 }
 
 export interface Outcome {
-  /** "declined": the person said no. "refused": this server didn't send it. "failed": E.SUN didn't take it. */
+  /** "declined": the person said no. "refused": this server didn't send it. "failed": E.SUN didn't take it. "unconfirmed": it may have. */
   status: "sent" | "declined" | "refused" | "failed" | "unconfirmed";
   message: string;
   /** Which of the owner's limits it went over */
@@ -210,18 +210,19 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
     }
   } catch (err) {
     const e = writeError(err);
+    const what = `${e.message}${e.code ? ` (${e.code})` : ""}`;
     if (e.maybeSent) {
       // Booked against the budget: it may exist at E.SUN
       outcome = {
         status: "unconfirmed",
-        message: `E.SUN's answer didn't come back (${e.message}). The order may or may not have gone through: check today's orders before trying again. Don't send it again until then.`,
+        message: `There's no clear answer from E.SUN: ${what}. The order may or may not have gone through: check today's orders before trying again. Don't send it again until then.`,
       };
     } else {
       // Kept booked if this fails: the budget errs on the side of less
       if (reservation.amountTwd > 0) await vault.releaseOrder(reservation.day, reservation.amountTwd, ticket.money).catch(() => undefined);
       if (e.code === KEY_CHANGED) outcome = { status: "refused", message: "The E.SUN key was changed after this was prepared, so it wasn't carried out. Nothing was changed at E.SUN. Prepare it again if you still want it." };
       else if (e.code === LOGIN_REFUSED) outcome = { status: "failed", message: `${e.message} Nothing was changed at E.SUN. Check the E.SUN login in this server's settings first.` };
-      else outcome = { status: "failed", message: `E.SUN refused it: ${e.message}${e.code ? ` (${e.code})` : ""}. Nothing was changed.` };
+      else outcome = { status: "failed", message: `It didn't go through: ${what}. It changed nothing at E.SUN.` };
     }
   }
   // From here nothing may throw: the caller would say nothing was sent. A

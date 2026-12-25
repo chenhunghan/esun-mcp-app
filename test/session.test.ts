@@ -313,6 +313,19 @@ describe("the E.SUN session", () => {
     expect(esun.calls.filter((c) => c.path === "/trade/order")).toHaveLength(1);
   });
 
+  it("tells of an order that a gateway's answer hides as unconfirmed, and keeps its amount booked", async () => {
+    const { env, vault, account } = await withOrders();
+    const send = async () => execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);
+    esun.overrides.set("/trade/order", () => Response.json({ error: { code: 504, message: "Gateway Timeout" } }, { status: 504 }));
+    expect(await send()).toMatchObject({ status: "unconfirmed", message: expect.stringMatching(/Gateway Timeout \(504\).* check today's orders/) });
+    expect((await vault.budget()).usedTwd).toBe(BUY.shares * BUY.price);
+    // The token is refused, and the new login can't be reached: the order never left
+    esun.overrides.set("/trade/order", () => new Response("", { status: 401 }));
+    esun.overrides.set("/User/Login", () => Promise.reject(new TypeError("network")));
+    expect(await send()).toMatchObject({ status: "failed", message: "It didn't go through: Couldn't reach E.SUN. It changed nothing at E.SUN." });
+    expect((await vault.budget()).usedTwd).toBe(BUY.shares * BUY.price);
+  });
+
   it("treats a non-zero return code as unconfirmed", async () => {
     const { client } = await setup();
     esun.overrides.set("/trade/order", () => Response.json({ data: { ordDate: "20241231", ordTime: "0930", ordType: "2", ordno: "", retcode: "9999", retmsg: "rejected", workDate: "20241231" } }));

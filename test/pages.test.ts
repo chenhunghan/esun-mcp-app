@@ -1173,7 +1173,7 @@ describe("approving an order", () => {
       throw new EsunError("Not enough money to buy", "AGR0021");
     };
     await answer(await place());
-    expect(await p.see("Approve", "3 Refused by E.SUN")).toContain("It didn't go through E.SUN refused it: Not enough money to buy (AGR0021). Nothing was changed.");
+    expect(await p.see("Approve", "3 Refused by E.SUN")).toContain("It wasn't accepted It didn't go through: Not enough money to buy (AGR0021). It changed nothing at E.SUN.");
 
     esun.client.placeOrder = async () => {
       throw new EsunError("timed out", undefined, true);

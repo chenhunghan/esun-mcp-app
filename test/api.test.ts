@@ -83,6 +83,27 @@ describe("E.SUN API client", () => {
     expect(await garbled.api.post("T", "/trade/order", {}).catch((e: unknown) => e)).toMatchObject({ maybeSent: true });
   });
 
+  it("takes only E.SUN's own no to a write as one that changed nothing", async () => {
+    const after = async (status: number, body: string) => {
+      const { api: a } = api(() => new Response(body, { status }));
+      const e = (await a.post("T", "/trade/order", {}).catch((err: unknown) => err)) as EsunError;
+      return { maybeSent: e.maybeSent, code: e.code, status: e.status };
+    };
+    const error = (code: string | number) => JSON.stringify({ error: { code, message: "m" } });
+    for (const [status, code] of [[400, "AG00000"], [400, "990001"], [400, "LOT0513"], [403, "AGA0002"], [429, "AGR0002"], [401, "AWA0005"]] as const) {
+      expect(await after(status, error(code)), code).toEqual({ maybeSent: false, code, status });
+    }
+    for (const status of [401, 429]) expect((await after(status, "")).maybeSent, String(status)).toBe(false);
+
+    // Something in front of E.SUN answered, or E.SUN stopped halfway: it may have the order
+    for (const [status, code] of [[500, "AG99999"], [503, "AG00004"], [502, 14], [504, 504], [408, 408], [408, "AG00004"], [403, 403]] as const) {
+      expect(await after(status, error(code)), `${status} ${code}`).toEqual({ maybeSent: true, code: String(code), status });
+    }
+    for (const status of [302, 303, 400, 403, 404, 408, 409, 500]) expect((await after(status, "")).maybeSent, String(status)).toBe(true);
+    // Every request has its own nonce, so one used before means that this very request arrived before
+    expect(await after(400, error("AGA0004"))).toMatchObject({ maybeSent: true, code: "AGA0004" });
+  });
+
   it("knows a refusal before the order was looked at isn't a send", async () => {
     const { api: a } = api(() => new Response("", { status: 401 }));
     expect(await a.post("T", "/trade/order", {}).catch((e: unknown) => e)).toMatchObject({ maybeSent: false, status: 401 });

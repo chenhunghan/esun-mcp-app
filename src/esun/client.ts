@@ -72,6 +72,23 @@ export const KEY_CHANGED = "KEY_CHANGED";
 /** This server's own code: E.SUN refused the saved login, and nobody has asked to try it again */
 export const LOGIN_REFUSED = "LOGIN_REFUSED";
 
+/** As E.SUN writes its codes: a gateway's own are numbers, and this server's have one letter */
+export const ESUN_CODE = /^[A-Z]{2,3}\d{4,5}$/;
+/** The refusals of the system behind E.SUN's API, such as a session that's closed */
+const TRADING_CODE = /^\d{6}$/;
+
+/**
+ * Whether this answer to an order, change or cancel means that E.SUN didn't
+ * carry it out: it refused the token or the pace before it looked, or says no
+ * with a code of its own. After any other answer the order may exist, also
+ * after "Invalid Nonce" (AGA0004): each request has its own nonce, so one used
+ * before means that this very request arrived before.
+ */
+export function surelyRefused(status: number, code = ""): boolean {
+  if (code === "AGA0004" || status === 408 || status < 400 || status >= 500) return false;
+  return status === 401 || status === 429 || ESUN_CODE.test(code) || TRADING_CODE.test(code);
+}
+
 /** An E.SUN call failed. `code` is E.SUN's own (A00001…, O00001…) when known. */
 export class EsunError extends Error {
   constructor(

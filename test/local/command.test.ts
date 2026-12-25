@@ -257,7 +257,7 @@ describe("the command on the owner's own computer", { timeout: 30_000 }, () => {
     const a = await bareAssistant();
     await reset();
     expect(await a.exit).toBe(1);
-    expect(computer.servers()).toEqual([]);
+    await until("the server to end", () => computer.servers().length === 0);
     expect(readFileSync(data).includes("simulation")).toBe(false);
     await isNew();
 

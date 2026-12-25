@@ -4,6 +4,8 @@ import { Sealer } from "../src/crypto.js";
 import { encryptionKey, vaultOf } from "../src/env.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
+import { readEvents, recordOrderChanges } from "../src/events.js";
+import { orders } from "../src/format.js";
 import { marketFor } from "../src/market.js";
 import { decline, describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
@@ -286,6 +288,18 @@ describe("an order at the day's closing price", () => {
     expect(sent.mock.calls.map(([o]) => [o.price, o.priceFlag])).toEqual([["", "0"]]);
     expect((await owner.budget("practice")).usedTwd + (await owner.budget("real")).usedTwd + (await owner.budget("demo")).usedTwd).toBe(60_900);
     expect((await prepareCancel(env, ORIGIN, account, orderNo!, "all")).description).toContain("at the day's closing price)");
+  });
+
+  it("is never told as one at 0.00", async () => {
+    at(14, 5);
+    const { env, account, owner } = await demo();
+    await owner.saveSettings({ perOrderLimitTwd: 60_900 });
+    await execute(env, account, (await preparePlace(env, ORIGIN, account, CLOSING)).id);
+    await recordOrderChanges(env, account, true);
+    expect((await readEvents(env, 0)).map((e) => e.data.message)).toEqual([expect.stringContaining("(buy 2884 at the day's closing price, 2000 shares)")]);
+    const row = orders((await account.orders(true)).data).at(-1);
+    expect(row).toMatchObject({ session: "after_hours" });
+    expect(row).not.toHaveProperty("price");
   });
 
   it.each([

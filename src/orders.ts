@@ -188,7 +188,9 @@ export async function execute(env: Env, account: Account, id: string, opened?: O
     await vault.settleTicket(id, JSON.stringify(outcome));
     return outcome;
   }
-  const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined);
+  // Not told by the amount: a small order's rise can round to 0 too
+  const shrinks = ticket.kind === "cancel" || (ticket.kind === "change_price" && ticket.price < Number(ticket.ref.odPrice));
+  const reservation = await vault.reserveOrder(ticket.kind === "cancel" ? 0 : ticket.amountTwd, ticket.kind === "change_price" ? ticket.orderValueTwd : undefined, shrinks);
   if (!reservation.ok) {
     const outcome: Outcome = { status: "refused", message: `${reservation.message} Nothing was sent to E.SUN.`, limit: reservation.reason };
     await vault.settleTicket(id, JSON.stringify(outcome));

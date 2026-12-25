@@ -88,8 +88,8 @@ export class EsunVault extends DurableObject<Env> {
   cacheDrop(prefix?: string) {
     return this.vault.cacheDrop(prefix);
   }
-  reserveOrder(amountTwd: number, orderValueTwd?: number) {
-    return this.vault.reserveOrder(amountTwd, orderValueTwd);
+  reserveOrder(amountTwd: number, orderValueTwd?: number, shrinks?: boolean) {
+    return this.vault.reserveOrder(amountTwd, orderValueTwd, shrinks);
   }
   releaseOrder(day: string, amountTwd: number) {
     return this.vault.releaseOrder(day, amountTwd);

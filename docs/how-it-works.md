@@ -216,7 +216,7 @@ sequenceDiagram
 ```
 
 - **The question names the environment**: the simulation, or production with real money.
-- **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing. Only a limit order's price can be changed.
+- **A price change** books the rise in its open shares' value against today's limit. The whole order (filled shares at what they filled at) must stay within the per-order limit. A lower price books nothing. It and a cancel go through also when the owner has set the day's limit below what's used. Only a limit order's price can be changed.
 - **A price change or cancel** is prepared from today's orders as E.SUN lists them at that moment. If the read limit is reached, it's refused rather than prepared from the cached copy.
 
 ### 4b. Confirming on the approval page (the default, works in every app)
@@ -429,6 +429,7 @@ sequenceDiagram
 - **`verify/stream-reconnect.tla.ts`** and **`verify/stream-close.tla.ts`:** open orders are still read when E.SUN's connections last only a minute or two, and a last fill is recorded before the stream sleeps. Restated too.
 - **`verify/account.tla.ts`:** a read racing an order never keeps an answer from before the order.
 - **`verify/budget.tla.ts`:** orders placed, partly filled and repriced in any order stay within the per-order and daily limits, and never cost more than is booked.
+- **`verify/limits.tla.ts`:** the owner sets the day's limit below what's used while price changes wait. Cancels and lower prices still go through, and nothing that makes an order bigger does.
 
 ## What's not verified yet
 

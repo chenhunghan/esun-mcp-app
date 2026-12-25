@@ -324,12 +324,12 @@ export class Vault {
   // ---- Order budget ----
 
   /**
-   * Checks the owner's limits and books the order's value against today's
-   * budget in one step. Call `releaseOrder` if E.SUN never received it.
-   * Changes and cancels pass amountTwd 0: they count against the hourly limit only.
+   * Checks the owner's limits and books `amountTwd` against today's budget in
+   * one step; `orderValueTwd` is what the per-order limit applies to. Call
+   * `releaseOrder` if E.SUN never received it. `shrinks`: a cancel or a lower
+   * price, which goes through also when the day's limit is below what's used.
    */
-  /** Books `amountTwd` against today's budget; `orderValueTwd` is what the per-order limit applies to. */
-  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd): Promise<Reservation> {
+  async reserveOrder(amountTwd: number, orderValueTwd = amountTwd, shrinks = false): Promise<Reservation> {
     const s = await this.settings();
     if (s.orders !== "on") {
       return { ok: false, reason: "orders_off", message: "Orders are turned off in the settings." };
@@ -339,7 +339,7 @@ export class Vault {
     }
     const day = taipeiDay(this.now());
     const used = (await this.storage.get<number>(`budget:${day}`)) ?? 0;
-    if (used + amountTwd > s.dailyLimitTwd) {
+    if (!shrinks && used + amountTwd > s.dailyLimitTwd) {
       return {
         ok: false,
         reason: "daily",

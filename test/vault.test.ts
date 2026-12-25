@@ -50,6 +50,19 @@ describe("order budget", () => {
     expect((await vault.budget()).usedTwd).toBe(0);
   });
 
+  it("holds what makes an order smaller to the switch and the hour, but to no amount", async () => {
+    await vault.saveSettings({ ...on, actionsPerHour: 3 });
+    expect((await vault.reserveOrder(50_000)).ok).toBe(true);
+    await vault.saveSettings({ dailyLimitTwd: 10_000 });
+    expect(await vault.reserveOrder(0)).toMatchObject({ ok: false, reason: "daily" });
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: true, usedTwd: 50_000 });
+    await vault.saveSettings({ orders: "off" });
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: false, reason: "orders_off" });
+    await vault.saveSettings({ orders: "on" });
+    expect((await vault.reserveOrder(0, 0, true)).ok).toBe(true);
+    expect(await vault.reserveOrder(0, 0, true)).toMatchObject({ ok: false, reason: "hourly" });
+  });
+
   it("limits orders, changes and cancels an hour", async () => {
     await vault.saveSettings({ ...on, actionsPerHour: 2 });
     expect((await vault.reserveOrder(0)).ok).toBe(true);

@@ -231,6 +231,30 @@ describe("a price change", () => {
     expect((await execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 35.05)).id)).status).toBe("refused");
   });
 
+  it("goes through at a lower price, and so does a cancel, once the day's limit is below what's used", async () => {
+    const { env, client, account, owner } = await setup();
+    const place = async () => execute(env, account, (await preparePlace(env, ORIGIN, account, ONE_LOT)).id);
+    const placed = await place();
+    await place();
+    await owner.saveSettings({ dailyLimitTwd: 30_000 });
+    const change = async (price: number) => execute(env, account, (await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, price)).id);
+    expect(await change(25.05)).toMatchObject({ status: "refused", limit: "daily" });
+    expect((await change(24)).status).toBe("sent");
+    expect((await execute(env, account, (await prepareCancel(env, ORIGIN, account, placed.orderNo!, "all")).id)).status).toBe("sent");
+    expect(client.placed[0]).toMatchObject({ odPrice: 24, celQtyShare: 1000 });
+    expect((await owner.budget()).usedTwd).toBe(50_000);
+  });
+
+  it("is still held by the day's limit at a higher price when that rounds to nothing more", async () => {
+    const { env, client, account, owner } = await setup();
+    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1, session: "intraday_odd" })).id);
+    await owner.saveSettings({ dailyLimitTwd: 1 });
+    const up = await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 25.05);
+    expect(up.description).not.toContain("books");
+    expect(await execute(env, account, up.id)).toMatchObject({ status: "refused", limit: "daily" });
+    expect(client.calls).not.toContain("modifyPrice");
+  });
+
   it("counts filled shares at what they filled at, after a lower price", async () => {
     const { env, client, account } = await setup();
     const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);

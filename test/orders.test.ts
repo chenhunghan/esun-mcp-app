@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Account, POLICIES } from "../src/account.js";
 import { Sealer } from "../src/crypto.js";
-import { encryptionKey } from "../src/env.js";
+import { encryptionKey, vaultOf } from "../src/env.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { marketFor } from "../src/market.js";
@@ -14,7 +14,7 @@ const BUY: OrderRequest = { symbol: "2884", side: "buy", shares: 2000, price: 25
 
 async function setup(orders: "on" | "off" = "on", client = new FakeEsun(), extra: Parameters<typeof testEnv>[0] = {}) {
   const env = testEnv(extra);
-  const owner = env.VAULT.get(env.VAULT.idFromName("owner"));
+  const owner = vaultOf(env);
   await owner.saveSettings({ ...DEFAULT_SETTINGS, orders });
   return { env, owner, client, account: new Account(env, client) };
 }

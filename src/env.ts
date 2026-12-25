@@ -48,8 +48,17 @@ export interface Env {
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
+export function demoMode(env: Env): boolean {
+  return env.ESUN_DEMO === "1";
+}
+
+/**
+ * On Cloudflare the demo keeps everything apart, so nothing that's set in it is
+ * there for the real account. On the owner's own computer it has a folder of its
+ * own. The login and the order stream have no demo: made-up data needs neither.
+ */
 export function vaultOf(env: Env) {
-  return env.VAULT.get(env.VAULT.idFromName("owner"));
+  return env.VAULT.get(env.VAULT.idFromName(demoMode(env) && !env.OWN_COMPUTER ? "demo" : "owner"));
 }
 
 export type VaultStub = ReturnType<typeof vaultOf>;

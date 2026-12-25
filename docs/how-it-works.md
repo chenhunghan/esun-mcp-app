@@ -123,6 +123,8 @@ sequenceDiagram
 
 **What seals the data:** the `TOKEN_ENCRYPTION_KEY` secret. If that isn't set, the server uses a key it generated once and keeps in a separate `EsunVault` instance named `keyring`.
 
+**Demo mode** (`ESUN_DEMO=1`) keeps everything in an instance of its own, named `demo`, so nothing that's set or done in it stays for the real account, and that one's login, settings and waiting orders are there again when it's off. On the owner's own computer it has a folder of its own instead.
+
 **Between the steps** the key file, the password and the certificate wait in the vault, each sealed. They're never in a page, an address or a cookie.
 
 - They belong to one set of steps: choosing a key file starts a new set, and a page from an older set is told to start again, so two windows can't mix one key with another's password. The address of a step names its set too.

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
 import { Sealer } from "../src/crypto.js";
-import type { Env } from "../src/env.js";
+import { accountFor } from "../src/backend.js";
+import { vaultOf, type Env } from "../src/env.js";
 import { LOGIN_UNREADABLE, NotConfiguredError } from "../src/esun/client.js";
 import { toBase64 } from "../src/esun/sign.js";
 import { execute, preparePlace } from "../src/orders.js";
@@ -571,6 +572,41 @@ describe("a login E.SUN refused", () => {
       expect(esun.logins() - before, `${status} ${body}`).toBe(logins);
       if (logins === 1) expect(await session.check("a press", 1)).toEqual({ message: "E.SUN refused the login", code: "HTTP 401" });
     }
+  });
+});
+
+describe("demo mode over a real login", () => {
+  it("never asks the real account, and leaves its login, settings, limits and waiting orders as they were", async () => {
+    const { env, account, vault, client, wake } = await withOrders();
+    await saveCredentials(env, PRODUCTION);
+    await vault.saveSettings({ orders: "on", dailyLimitTwd: 80_000 });
+    expect((await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1000 })).id)).status).toBe("sent");
+    const waiting = await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1000 });
+    const before = structuredClone([await vault.credentials(), await vault.settings(), await vault.budget("real")]);
+    const asked = esun.calls.length;
+    const woken = wake.mock.calls.length;
+
+    env.ESUN_DEMO = "1";
+    const demo = accountFor(env);
+    expect(await vaultOf(env).settings()).toMatchObject({ orders: "off", confirm: DEFAULT_SETTINGS.confirm });
+    await vaultOf(env).saveSettings({ orders: "on", dailyLimitTwd: 500_000, perOrderLimitTwd: 500_000, confirm: "chat" });
+    expect((await execute(env, demo, (await preparePlace(env, ORIGIN, demo, BUY)).id)).status).toBe("sent");
+    const kept = await preparePlace(env, ORIGIN, demo, BUY);
+    expect((await execute(env, demo, waiting.id)).status).toBe("refused");
+    await vaultOf(env).clearCredentials();
+    expect(esun.calls).toHaveLength(asked);
+    expect(wake).toHaveBeenCalledTimes(woken);
+
+    delete env.ESUN_DEMO;
+    expect([await vault.credentials(), await vault.settings(), await vault.budget("real")]).toEqual(before);
+    expect((await execute(env, account, kept.id)).status).toBe("refused");
+    expect((await execute(env, account, waiting.id)).status).toBe("sent");
+    expect((await client.orders()).data.length).toBeGreaterThan(0);
+  });
+
+  it("on the owner's own computer stays in the demo folder's vault", () => {
+    const env = testEnv({ ESUN_DEMO: "1", OWN_COMPUTER: true } as unknown as Partial<Env>);
+    expect(vaultOf(env)).toBe(env.VAULT.get(env.VAULT.idFromName("owner")));
   });
 });
 

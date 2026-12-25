@@ -2,6 +2,7 @@ import type { ClientOptions } from "@modelcontextprotocol/client";
 import { describe, expect, it, vi } from "vitest";
 import { Account } from "../src/account.js";
 import { FakeEsun } from "../src/esun/fake.js";
+import { vaultOf } from "../src/env.js";
 import { DEFAULT_SETTINGS, type OrderSettings } from "../src/vault.js";
 import { assistantOf, text } from "./support/client.js";
 import { ORIGIN, testEnv } from "./support/env.js";
@@ -84,7 +85,7 @@ describe("MCP server", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const env = testEnv({ ESUN_DEMO: "1" });
-      await env.VAULT.get(env.VAULT.idFromName("owner")).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
+      await vaultOf(env).saveSettings({ ...DEFAULT_SETTINGS, orders: "on" });
       const client = await assistantOf(env, new Account(env, new FakeEsun()));
       const prepare = async (hour: number) => {
         vi.setSystemTime(Date.UTC(2026, 11, 21, hour - 8));

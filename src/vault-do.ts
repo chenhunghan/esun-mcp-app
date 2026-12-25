@@ -1,7 +1,8 @@
 /**
  * The vault as a Durable Object (SQLite storage): "owner" (everything the
- * server keeps, see ./vault.ts) and "keyring" (the generated encryption key).
- * Both share one class: another class would need a new migration in every
+ * server keeps, see ./vault.ts), "demo" (the same for demo mode) and "keyring"
+ * (the generated encryption key).
+ * All share one class: another class would need a new migration in every
  * deployed copy's config.
  */
 import { DurableObject } from "cloudflare:workers";

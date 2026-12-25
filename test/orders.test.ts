@@ -4,6 +4,7 @@ import { Sealer } from "../src/crypto.js";
 import { encryptionKey } from "../src/env.js";
 import { EsunError, NotConfiguredError } from "../src/esun/client.js";
 import { FakeEsun } from "../src/esun/fake.js";
+import { marketFor } from "../src/market.js";
 import { decline, describeTicket, execute, prepareCancel, prepareChangePrice, preparePlace, ticketOutcome } from "../src/orders.js";
 import type { OrderRequest } from "../src/esun/rules.js";
 import { DEFAULT_SETTINGS } from "../src/vault.js";
@@ -250,6 +251,15 @@ describe("an order ticket", () => {
     for (const price of [31, 25]) await expect(preparePlace(env, ORIGIN, account, { ...BUY, price })).resolves.toMatchObject({ bandUnchecked: true });
   });
 
+  it("says that the price wasn't checked when market data has no limit band", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MORNING });
+    const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
+    const facts = await marketFor(env).ticker("2884");
+    const ticker = vi.spyOn(marketFor(env), "ticker").mockResolvedValue({ ...facts, limitUp: null });
+    const prepared = await preparePlace(env, ORIGIN, account, { ...BUY, price: 31 }).finally(() => ticker.mockRestore());
+    expect(prepared.bandUnchecked).toBe(true);
+  });
+
   it("holds a new price to today's limit band while the order's session trades", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: MORNING });
     const { env, account } = await setup("on", new FakeEsun(), { ESUN_DEMO: "1" });
@@ -268,6 +278,9 @@ describe("an order to change or cancel", () => {
       expect((await prepareCancel(env, ORIGIN, account, number, "all")).ticket).toMatchObject({ ref: { ordNo: "A0001" } });
       expect((await prepareChangePrice(env, ORIGIN, account, number, 24.9)).ticket).toMatchObject({ ref: { ordNo: "A0001" } });
     }
+    // Zeros stand for no number
+    another!.preOrdNo = "00000";
+    await expect(prepareCancel(env, ORIGIN, account, "00000", "all")).rejects.toThrow(/No order 00000 today/);
     // A number that an order has today comes first
     another!.ordNo = "P0000123";
     expect((await prepareCancel(env, ORIGIN, account, "P0000123", "all")).description).toContain("at 24");

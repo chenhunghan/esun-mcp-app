@@ -8,7 +8,7 @@ import { asksForCertificate, demoMode } from "./backend.js";
 import { Sealer, UnsealError, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { EsunError, KEY_CHANGED, LOGIN_REFUSED, moneyIn, NotConfiguredError, type Money, type OpenedKey } from "./esun/client.js";
-import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, PRE_ORDER, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
+import { cancelQuantity, describeOrder, notional, openShares, orderNumber, OrderRuleError, PRE_ORDER, preOrderNumber, priceChangeBooking, SESSIONS, toOrderObject, toOrderRef, type OrderRequest } from "./esun/rules.js";
 import { stockToday, type StockToday } from "./market.js";
 import type { OrderObject, OrderRef, OrderResult } from "./esun/types.js";
 import { tradesToday, wakeStream } from "./stream.js";
@@ -86,12 +86,11 @@ async function saveTicket(env: Env, origin: string, { key, money, where }: Await
 async function checkLimitBand(env: Env, symbol: string, price: number, apCode: string): Promise<{ bandUnchecked: boolean; stock?: StockName }> {
   const stock = await stockToday(env, symbol);
   const now = Date.now();
-  const bandUnchecked = !stock || stock.date !== taipeiDay(now) || !tradesToday(apCode, now);
-  const band = bandUnchecked ? null : stock.band;
+  const band = stock?.date === taipeiDay(now) && tradesToday(apCode, now) ? stock.band : null;
   if (band && (price > band.limitUp || price < band.limitDown)) {
     throw new OrderRuleError(`${price.toFixed(2)} TWD is outside today's limit band for ${symbol} (${band.limitDown.toFixed(2)}–${band.limitUp.toFixed(2)} TWD). E.SUN would refuse it.`);
   }
-  return { bandUnchecked, ...(stock && { stock: { name: stock.name, nameEn: stock.nameEn } }) };
+  return { bandUnchecked: !band, ...(stock && { stock: { name: stock.name, nameEn: stock.nameEn } }) };
 }
 
 export async function preparePlace(env: Env, origin: string, account: Account, request: OrderRequest, memo = ""): Promise<Prepared> {
@@ -108,7 +107,7 @@ async function findOrder(account: Account, orderNo: string): Promise<OrderResult
   // An older copy may miss a fill or a new price, and the person would confirm what it says
   if (stale) throw new EsunError(`Today's orders can be read only so often, so order ${orderNo} can't be checked right now, and this wasn't sent. Try again in a minute.`);
   // A pre-order gets an order number when it trades; the person may only know the first one
-  const o = data.find((r) => orderNumber(r) === orderNo) ?? data.find((r) => r.preOrdNo === orderNo);
+  const o = data.find((r) => orderNumber(r) === orderNo) ?? data.find((r) => preOrderNumber(r) === orderNo);
   if (!o) throw new EsunError(`No order ${orderNo} today.`);
   return o;
 }

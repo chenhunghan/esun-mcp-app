@@ -7,6 +7,14 @@ export type OrderRow = ReturnType<typeof orders>[number];
 const keyOf = (o: OrderRow) => `${o.date}:${o.preOrderNo ?? o.orderNo}`;
 
 /**
+ * Whether `o` can be what became of pre-order `p`: numbers may be given out
+ * again. Its price may change since, and its trade type reads differently. An
+ * emerging-board order reads 0 shares while it trades.
+ */
+const became = (p: OrderRow, o: OrderRow) =>
+  p.status === "1" && p.openShares > 0 && p.symbol === o.symbol && p.side === o.side && p.session === o.session && (p.orderedShares === o.orderedShares || !o.orderedShares);
+
+/**
  * What an earlier copy has of this order. A pre-order gets an order number, and
  * maybe another date, once it trades. Version 0.3 kept one number of each row,
  * so its copy may have the order twice: under each.
@@ -16,7 +24,7 @@ function earlier(before: OrderRow[], o: OrderRow): OrderRow[] {
     (p) =>
       keyOf(p) === keyOf(o) ||
       (o.preOrderNo !== undefined &&
-        ((p.orderNo === o.preOrderNo && p.status === "1" && p.openShares > 0 && p.symbol === o.symbol && p.side === o.side) ||
+        ((p.orderNo === o.preOrderNo && became(p, o)) ||
           (!p.preOrderNo && p.orderNo === o.orderNo && p.date === o.date && p.time === o.time))),
   );
 }

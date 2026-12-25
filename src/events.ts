@@ -101,10 +101,11 @@ export interface RecordedEvent {
 export async function readEvents(env: Env, afterSeq: number, limit = 50): Promise<RecordedEvent[]> {
   const sealer = new Sealer(() => encryptionKey(env));
   const read: RecordedEvent[] = [];
-  for (let after = afterSeq; read.length < limit; ) {
-    const wanted = limit - read.length;
-    const stored = await vaultOf(env).events(after, wanted);
+  const atOnce = Math.max(limit, 100);
+  for (let after = afterSeq; ; ) {
+    const stored = await vaultOf(env).events(after, atOnce);
     for (const e of stored) {
+      if (read.length === limit) return read;
       try {
         const event = await sealer.open<OrderEvent>("event", e.sealed);
         const money = MONEY[e.eventId.split(":")[0]!];
@@ -113,10 +114,9 @@ export async function readEvents(env: Env, afterSeq: number, limit = 50): Promis
         if (!(err instanceof UnsealError)) throw err;
       }
     }
-    if (stored.length < wanted) break;
+    if (stored.length < atOnce) return read;
     after = stored.at(-1)!.seq;
   }
-  return read;
 }
 
 /** The Events extension for one request (state lives in the vault, not in this isolate). */

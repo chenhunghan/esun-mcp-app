@@ -191,6 +191,11 @@ export function orderNumber(o: Pick<OrderResult, "ordNo" | "preOrdNo">): string 
   return o.ordNo || o.preOrdNo;
 }
 
+/** The number an order had while it was a pre-order, or "": zeros stand for none, as in E.SUN's other fields. */
+export function preOrderNumber(o: Pick<OrderResult, "preOrdNo">): string {
+  return /[^0]/.test(o.preOrdNo) ? o.preOrdNo : "";
+}
+
 /** ordStatus of an order placed outside trading hours, waiting for the next session */
 export const PRE_ORDER = "1";
 

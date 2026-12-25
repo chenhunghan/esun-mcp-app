@@ -60,6 +60,29 @@ describe("order events", () => {
     ]);
   });
 
+  it("are read many at a time when there are many to pass over", async () => {
+    const env = testEnv();
+    const o = await anOrder();
+    const see = (from: number, count: number) => recordOrderChanges(env, listing(Array.from({ length: count }, (_, i) => ({ ...o, ordNo: `A${String(from + i).padStart(4, "0")}` }))));
+    await see(1, 120);
+    env.TOKEN_ENCRYPTION_KEY = "b".repeat(64);
+    await see(201, 3);
+    const asked = vi.spyOn(vaultOf(env), "events");
+    expect((await readEvents(env, 0, 2)).map((e) => e.data.orderNo)).toEqual(["A0201", "A0202"]);
+    expect(asked.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it("are recorded for each order when E.SUN fills an empty pre-order number with zeros", async () => {
+    const env = testEnv();
+    const o = { ...(await anOrder()), preOrdNo: "00000" };
+    const both = (filled: number) => listing([{ ...o, ordNo: "A0001", matQtyShare: 2000, matQty: 2 }, { ...o, ordNo: "A0002", matQtyShare: filled, matQty: filled / 1000 }]);
+    await recordOrderChanges(env, both(0));
+    await recordOrderChanges(env, both(1000));
+    const events = (await readEvents(env, 0, 100)).map((e) => e.data);
+    expect(events.map((e) => `${e.kind} ${e.orderNo}`)).toEqual(["accepted A0001", "filled A0001", "accepted A0002", "filled A0002"]);
+    expect(events.some((e) => e.preOrderNo)).toBe(false);
+  });
+
   it("are never passed over because the server's key can't be used at all", async () => {
     const env = testEnv();
     await recordOrderChanges(env, listing([await anOrder()]));
@@ -168,5 +191,17 @@ describe("an order placed in the evening, which gets another number the next day
     await recordOrderChanges(other, listing([cancelled]));
     await recordOrderChanges(other, listing([{ ...nextDay(), ordDate: "20261222" }]));
     expect((await said(other)).filter((e) => e.startsWith("accepted"))).toEqual(["accepted P0000123", "accepted A0001"]);
+    // An emerging-board order reads 0 shares while it trades
+    const emerging = testEnv();
+    await recordOrderChanges(emerging, listing([{ ...evening, apCode: "4" }]));
+    await recordOrderChanges(emerging, listing([{ ...nextDay(), apCode: "4", orgQtyShare: 0, orgQty: 0, ordDate: "20261221" }]));
+    expect(await said(emerging)).toEqual(["accepted P0000123"]);
+    // One that still waited when it was last seen, and another size or session with its number days later
+    for (const differs of [{ orgQtyShare: 3000, orgQty: 3 }, { apCode: "2" }]) {
+      const later = testEnv();
+      await recordOrderChanges(later, listing([evening]));
+      await recordOrderChanges(later, listing([{ ...nextDay(), ...differs, ordDate: "20261224" }]));
+      expect(await said(later)).toEqual(["accepted P0000123", "accepted A0001"]);
+    }
   });
 });

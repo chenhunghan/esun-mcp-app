@@ -5,7 +5,7 @@
  * confirmed.
  */
 import type { Answer } from "./account.js";
-import { countsShares, hasError, openShares, orderNumber, SESSIONS, TRADES } from "./esun/rules.js";
+import { countsShares, hasError, openShares, orderNumber, preOrderNumber, SESSIONS, TRADES } from "./esun/rules.js";
 import type { Balance, FillSummary, Holding, MarketStatus, OrderHistoryEntry, OrderResult, Settlement, TradeStatus } from "./esun/types.js";
 
 const num = (s: string): number => {
@@ -61,7 +61,7 @@ export function orders(rows: (OrderResult | OrderHistoryEntry)[]) {
     return {
       orderNo: today ? orderNumber(today) : o.ordNo,
       // What it was called when it was placed outside trading hours
-      ...(today?.ordNo && today.preOrdNo ? { preOrderNo: today.preOrdNo } : {}),
+      ...(today?.ordNo && preOrderNumber(today) ? { preOrderNo: preOrderNumber(today) } : {}),
       date: isoDate(o.ordDate || (today?.workDate ?? "")),
       time: o.ordTime,
       symbol: o.stockNo,

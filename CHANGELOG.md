@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.3.0...esun-mcp-app-v0.4.0) (2026-12-25)
+
+
+### Features
+
+* assistants may use this in routines, and are told to be proactive ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+
+
+### Bug Fixes
+
+* a no in the chat stops the order, and never denies one that was sent before ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* a saved login that can't be opened any more is asked for again, not blamed on E.SUN ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* an order can be cancelled, or its price lowered, once the day's limit is below what's used ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* an order for a later trading day isn't held to today's price limits ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* an order placed outside trading hours is found by either of its numbers, and announced only once ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* an order that may have reached E.SUN is never told as refused ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* an order that waits for a later trading day is watched on that day, also after a holiday ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* ETNs and REITs can be ordered at all their valid prices ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* fills of the last month or three months include today's ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* order updates can be read again after the server's key changed ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* practice orders don't use up the day's limit for real money ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* the time to try again is right after the hourly limit was lowered ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+* whether today is a trading day isn't answered for yesterday after midnight ([b1dc21a](https://github.com/chenhunghan/esun-mcp-app/commit/b1dc21a13b8be51507d1386234828731724017c9))
+
 ## [0.3.0](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.2.0...esun-mcp-app-v0.3.0) (2026-12-23)
 
 

@@ -8,9 +8,10 @@ import { Sealer } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import type { EsunClient, Read } from "./esun/client.js";
 import type { Market, TransactionRange } from "./esun/types.js";
+import { taipeiDay } from "./vault.js";
 
 interface Policy {
-  /** Serve the cached answer without asking E.SUN while it's younger than this */
+  /** Serve the cached answer without asking E.SUN while it's younger than this, and from the same day in Taiwan */
   freshMs: number;
   /** E.SUN's limit, kept a little under */
   limit: number;
@@ -79,7 +80,7 @@ export class Account {
       }
     }
     const now = this.now();
-    if (hit && !force && now - hit.at < policy.freshMs) return { money: hit.money, data: hit.data, asOf: hit.at, stale: false };
+    if (hit && !force && now - hit.at < policy.freshMs && taipeiDay(hit.at) === taipeiDay(now)) return { money: hit.money, data: hit.data, asOf: hit.at, stale: false };
     const room = await this.vault.rateLimit(`esun:${kind}`, policy.limit, policy.windowMs);
     if (!room.ok) {
       if (hit) return { money: hit.money, data: hit.data, asOf: hit.at, stale: true };

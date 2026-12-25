@@ -45,6 +45,24 @@ describe("cached answers", () => {
     expect(await later.inventories()).toMatchObject({ money: "practice", stale: true });
   });
 
+  it("are asked for again on another day in Taiwan, so that today is today", async () => {
+    // Sunday 23:50 there
+    let now = Date.UTC(2026, 11, 20, 15, 50);
+    const esun = new FakeEsun();
+    const account = new Account(testEnv({}, () => now), esun, () => now);
+    const asked = () => esun.calls.filter((c) => c === "marketStatus").length;
+    await account.marketStatus();
+    now += 9 * 60_000;
+    await account.marketStatus();
+    expect(asked()).toBe(1);
+    now += 60_000;
+    expect(await account.marketStatus()).toMatchObject({ asOf: now, stale: false });
+    expect(asked()).toBe(2);
+    now += 59 * 60_000;
+    await account.marketStatus();
+    expect(asked()).toBe(2);
+  });
+
   it("are asked for again when an earlier version kept them without saying whose money it was", async () => {
     const env = testEnv();
     const kept = await new Sealer(() => encryptionKey(env)).seal("cache:inventories", { data: [], at: Date.now() });

@@ -50,14 +50,14 @@ export class OrderRuleError extends Error {
 
 const SYMBOL = /^[0-9A-Z]{4,6}$/;
 
-/** ETFs and ETNs: codes starting 00 trade in finer ticks. */
-export function isEtf(symbol: string): boolean {
-  return symbol.startsWith("00");
+/** ETFs (00…), ETNs (02…) and REITs (01…T) trade in finer ticks. Other certificates starting 01 have those of shares. */
+function hasFineTicks(symbol: string): boolean {
+  return /^0[02]|^01\d{3}T$/.test(symbol);
 }
 
 /** The tick size at a price, in hundredths of a TWD (TWSE/TPEx rules since 2005; ETFs since 2015). */
 export function tickCents(price: number, symbol: string): number {
-  if (isEtf(symbol)) return price < 50 ? 1 : 5;
+  if (hasFineTicks(symbol)) return price < 50 ? 1 : 5;
   if (price < 10) return 1;
   if (price < 50) return 5;
   if (price < 100) return 10;

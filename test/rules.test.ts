@@ -92,6 +92,11 @@ describe("tickCents", () => {
   it("follows the TWSE ladder", () => {
     expect([9.99, 10, 49.95, 50, 99.9, 100, 499.5, 500, 999, 1000].map((p) => tickCents(p, "2330"))).toEqual([1, 5, 5, 10, 10, 50, 50, 100, 100, 500]);
   });
+
+  it("gives ETFs, ETNs and REITs their finer steps, but not other certificates", () => {
+    for (const symbol of ["0050", "00632R", "020011", "02001L", "01002T"]) expect([10.01, 49.99, 50, 178.5].map((p) => tickCents(p, symbol)), symbol).toEqual([1, 1, 5, 5]);
+    for (const symbol of ["01001P", "01001S", "0100", "2002"]) expect([9.99, 10, 50].map((p) => tickCents(p, symbol)), symbol).toEqual([1, 5, 10]);
+  });
 });
 
 describe("describeOrder", () => {

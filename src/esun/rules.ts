@@ -137,9 +137,12 @@ export function toOrderObject(req: OrderRequest, sharesPerLot: number): OrderObj
   };
 }
 
-/** The order's value in TWD at its limit price, for the daily budget. */
-export function notional(req: Pick<OrderRequest, "shares" | "price">): number {
-  return Math.round(req.shares * req.price);
+/** In hundredths of a TWD: exact at a limit price, and never less than it is at an average price, which may have more decimals */
+const valueCents = (o: { shares: number; price: number }) => Math.ceil(Number((o.shares * o.price * 100).toFixed(4)));
+
+/** The value at this price in whole TWD, rounded up: the owner's limits say "at most". */
+export function notional(o: { shares: number; price: number }): number {
+  return Math.ceil(valueCents(o) / 100);
 }
 
 /** One line a person can check: "Buy 2,000 shares (2 lots) of 2884 at 25.00 TWD, ROD, cash, regular session". */
@@ -219,11 +222,11 @@ export function openShares(o: ShareCounts): number {
  */
 export function priceChangeBooking(o: ShareCounts & Pick<OrderResult, "odPrice" | "avgPrice">, price: number): { amountTwd: number; orderValueTwd: number } {
   const open = openShares(o);
-  const amountTwd = Math.max(0, notional({ shares: open, price }) - notional({ shares: open, price: o.odPrice }));
-  if (amountTwd === 0) return { amountTwd: 0, orderValueTwd: 0 };
+  if (open === 0 || price <= o.odPrice) return { amountTwd: 0, orderValueTwd: 0 };
+  const amountTwd = Math.ceil((valueCents({ shares: open, price }) - valueCents({ shares: open, price: o.odPrice })) / 100);
   // Shares that filled before a lower price filled above it; the limit price stands in when no average is given
   const filledAt = Math.max(o.avgPrice, o.odPrice);
-  return { amountTwd, orderValueTwd: notional({ shares: o.matQtyShare, price: filledAt }) + notional({ shares: open, price }) };
+  return { amountTwd, orderValueTwd: Math.ceil((valueCents({ shares: o.matQtyShare, price: filledAt }) + valueCents({ shares: open, price })) / 100) };
 }
 
 /**

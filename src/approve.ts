@@ -11,7 +11,7 @@ import { approve } from "./approval.js";
 import { asksForCertificate } from "./backend.js";
 import type { Env } from "./env.js";
 import type { Money } from "./esun/client.js";
-import { SESSIONS, TRADES } from "./esun/rules.js";
+import { notional, SESSIONS, TRADES } from "./esun/rules.js";
 import { ask, escapeHtml, field, page, pinField, takesLong, TICK, whose } from "./html.js";
 import { confirmedAlike, decline, describeTicket, ticketOutcome, whatCame, type Outcome, type StockName, type Ticket } from "./orders.js";
 import { pinIsDigits, sameOrigin } from "./pin.js";
@@ -82,7 +82,7 @@ function shown(ticket: Ticket): Shown {
       const what = `${shares(ticket.openShares)} of ${stock}`;
       return {
         title: `Change the price to ${price}?`,
-        big: twd(Math.round(ticket.openShares * ticket.price)),
+        big: twd(notional({ shares: ticket.openShares, price: ticket.price })),
         line: `To ${buy ? "buy" : "sell"} ${what}. The price is ${now} now, ${number}.`,
         yes: "Change it",
         no: `Keep ${now}`,

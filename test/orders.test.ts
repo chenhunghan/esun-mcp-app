@@ -359,12 +359,14 @@ describe("a price change", () => {
     expect((await owner.budget()).usedTwd).toBe(50_000);
   });
 
-  it("is still held by the day's limit at a higher price when that rounds to nothing more", async () => {
+  it("is still held by the day's limit at a higher price that adds less than 1 TWD", async () => {
     const { env, client, account, owner } = await setup();
-    const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1, session: "intraday_odd" })).id);
-    await owner.saveSettings({ dailyLimitTwd: 1 });
+    const placeOne = async () => execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, shares: 1, session: "intraday_odd" })).id);
+    const placed = await placeOne();
+    await placeOne();
+    await owner.saveSettings({ dailyLimitTwd: 50 });
     const up = await prepareChangePrice(env, ORIGIN, account, placed.orderNo!, 25.05);
-    expect(up.description).not.toContain("books");
+    expect(up.ticket).toMatchObject({ amountTwd: 1, orderValueTwd: 26 });
     expect(await execute(env, account, up.id)).toMatchObject({ status: "refused", limit: "daily" });
     expect(client.calls).not.toContain("modifyPrice");
   });

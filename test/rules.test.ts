@@ -106,7 +106,7 @@ describe("describeOrder", () => {
   });
 });
 
-import { cancelQuantity, openShares, toOrderRef } from "../src/esun/rules.js";
+import { cancelQuantity, openShares, priceChangeBooking, toOrderRef } from "../src/esun/rules.js";
 import type { OrderResult } from "../src/esun/types.js";
 
 // An intraday odd-lot order as E.SUN reports it: 1005 shares is 1.005 lots, which × 1000 is 1004.999… in floating point
@@ -178,5 +178,16 @@ describe("changing and cancelling placed orders", () => {
     expect(cancelQuantity({ apCode: "1" }, "all", 1000)).toBe(0);
     expect(() => cancelQuantity({ apCode: "1" }, 1500, 1000)).toThrow(OrderRuleError);
     expect(() => cancelQuantity({ apCode: "5" }, 0, 1000)).toThrow(OrderRuleError);
+  });
+});
+
+describe("what counts against the owner's limits", () => {
+  it("is every started TWD, and no more than that", () => {
+    expect([[100, 1.1], [1, 40.45], [9, 40.05], [499_000, 27.85]].map(([shares, price]) => notional({ shares: shares!, price: price! }))).toEqual([110, 41, 361, 13_897_150]);
+    const small = { orgQtyShare: 9, matQtyShare: 0, celQtyShare: 0, odPrice: 40, avgPrice: 0 };
+    expect(priceChangeBooking(small, 40.05)).toEqual({ amountTwd: 1, orderValueTwd: 361 });
+    expect(priceChangeBooking(small, 40)).toEqual({ amountTwd: 0, orderValueTwd: 0 });
+    // 1 share at 40 and 2 at 41 cost 122: the average has more decimals than a price
+    expect(priceChangeBooking({ ...small, matQtyShare: 3, avgPrice: 122 / 3 }, 41)).toEqual({ amountTwd: 6, orderValueTwd: 368 });
   });
 });

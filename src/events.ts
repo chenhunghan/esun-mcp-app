@@ -21,6 +21,8 @@ export const ORDER_EVENT = "esun.order_updated";
 export const OrderEventPayload = z.object({
   kind: z.enum(["accepted", "filled", "cancelled", "error"]),
   orderNo: z.string(),
+  /** The number it had when it was placed outside trading hours */
+  preOrderNo: z.string().optional(),
   symbol: z.string(),
   side: z.enum(["buy", "sell"]),
   price: z.number(),

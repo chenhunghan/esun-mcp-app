@@ -349,6 +349,7 @@ sequenceDiagram
 - **Why it disconnects otherwise:** a Durable Object holding an outbound socket can't hibernate, so it's billed for every second it stays connected.
 - **Frames don't create events directly.** The re-read and comparison are the same ones the pollers run, so a change gets one event ID whichever side sees it first. They ask E.SUN itself, not the few seconds old cached copy.
 - **Orders are told apart by environment, date and number,** since E.SUN's numbers start over. An event ID looks like `production:2026-12-21:A0001:filled:1000`. Its first part also gives each update its `money`, so earlier ones stay the earlier account's after a new key.
+- **An order placed outside trading hours** has a pre-order number, and gets an order number once it trades. It's followed by the first one, so it isn't announced again. Both numbers find it for a price change or a cancel.
 - **When the key is replaced,** orders read with the old one aren't recorded. The last copy stays only if the new key is for the same account and environment.
 - **Checks that race:** a check records only against the copy it compared with. If another check recorded first, it compares again. The copy never goes back, so an answer that arrives late can't report the same shares twice.
 
@@ -424,6 +425,7 @@ sequenceDiagram
 - **`verify/session.tla.ts`:** one new login per refused token per key, a new key is tested with its own login, and a login E.SUN refused is tried again only by the owner, not when they asked about an earlier one. It restates the session object's logic, since the checker can't load the Workers runtime.
 - **`verify/events.tla.ts`:** the stream and a poll racing on a filling order record each share once.
 - **`verify/event-dates.tla.ts`:** two trading days with a reused order number and an order that keeps its earlier date. Each order gets its "accepted" event, and fills add up.
+- **`verify/pre-order-number.tla.ts`:** an evening's order gets its order number, and maybe another date, the next day, while the server may be updated from a version that kept one number of each order. It's announced once and each filled share is recorded once.
 - **`verify/event-key.tla.ts`:** a check running while the key is replaced never leaves the old account's orders in the copy.
 - **`verify/ticket-key.tla.ts`:** the key is replaced at any moment while an order is prepared, confirmed or sent. The order goes only to the environment the person was shown, and orders allowed for practice stay off with real money until the owner turns them on again.
 - **`verify/certificate-password.tla.ts`:** two approval pages take right and wrong certificate passwords at once while the key is replaced. Only the page that got a right password takes the order or books it, the order is sent at most once, and it's signed with the key of the account the person was shown.

@@ -40,6 +40,7 @@ description: How to read an E.SUN Securities (玉山證券) account and place Ta
 
 ## Watching orders
 - \`esun_order_updates\` lists what changed (accepted, filled, cancelled, errors) since a sequence number you keep. Apps that support MCP Events can subscribe to \`esun.order_updated\` instead.
+- An order placed outside trading hours gets another number once it trades; \`preOrderNo\` is the first one. Both work for a price change or a cancel.
 - E.SUN limits order queries to about 12 a minute; don't poll faster than every 10 seconds.
 `;
 

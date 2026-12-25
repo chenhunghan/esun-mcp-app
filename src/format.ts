@@ -60,6 +60,8 @@ export function orders(rows: (OrderResult | OrderHistoryEntry)[]) {
     const today = "workDate" in o ? o : null;
     return {
       orderNo: today ? orderNumber(today) : o.ordNo,
+      // What it was called when it was placed outside trading hours
+      ...(today?.ordNo && today.preOrdNo ? { preOrderNo: today.preOrdNo } : {}),
       date: isoDate(o.ordDate || (today?.workDate ?? "")),
       time: o.ordTime,
       symbol: o.stockNo,

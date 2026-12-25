@@ -4,16 +4,33 @@ import type { orders } from "./format.js";
 export type OrderRow = ReturnType<typeof orders>[number];
 
 /** E.SUN starts its order numbers over, so a number alone may be another day's order. */
-const keyOf = (o: OrderRow) => `${o.date}:${o.orderNo}`;
+const keyOf = (o: OrderRow) => `${o.date}:${o.preOrderNo ?? o.orderNo}`;
+
+/**
+ * What an earlier copy has of this order. A pre-order gets an order number, and
+ * maybe another date, once it trades. Version 0.3 kept one number of each row,
+ * so its copy may have the order twice: under each.
+ */
+function earlier(before: OrderRow[], o: OrderRow): OrderRow[] {
+  return before.filter(
+    (p) =>
+      keyOf(p) === keyOf(o) ||
+      (o.preOrderNo !== undefined &&
+        ((p.orderNo === o.preOrderNo && p.status === "1" && p.openShares > 0 && p.symbol === o.symbol && p.side === o.side) ||
+          (!p.preOrderNo && p.orderNo === o.orderNo && p.date === o.date && p.time === o.time))),
+  );
+}
+
+const most = (rows: OrderRow[], count: "filledShares" | "cancelledShares") => Math.max(0, ...rows.map((p) => p[count]));
 
 /** The events between two copies of today's orders. */
 export function diffOrders(before: OrderRow[], after: OrderRow[]): { id: string; event: OrderEvent }[] {
-  const prev = new Map(before.map((o) => [keyOf(o), o]));
   const out: { id: string; event: OrderEvent }[] = [];
   for (const o of after) {
-    const p = prev.get(keyOf(o));
+    const known = earlier(before, o);
     const base = {
       orderNo: o.orderNo,
+      ...(o.preOrderNo && { preOrderNo: o.preOrderNo }),
       symbol: o.symbol,
       side: o.side as "buy" | "sell",
       price: o.price,
@@ -23,10 +40,10 @@ export function diffOrders(before: OrderRow[], after: OrderRow[]): { id: string;
       openShares: o.openShares,
     };
     const what = `${o.side} ${o.symbol} at ${o.price.toFixed(2)}`;
-    if (!p) {
+    if (!known.length) {
       out.push({ id: `${keyOf(o)}:accepted`, event: { ...base, kind: "accepted", message: `Order ${o.orderNo} (${what}, ${o.orderedShares} shares) is at E.SUN.` } });
     }
-    const filledBefore = p?.filledShares ?? 0;
+    const filledBefore = most(known, "filledShares");
     if (o.filledShares > filledBefore) {
       const done = o.openShares === 0 && o.cancelledShares === 0;
       out.push({
@@ -40,14 +57,14 @@ export function diffOrders(before: OrderRow[], after: OrderRow[]): { id: string;
         },
       });
     }
-    const cancelledBefore = p?.cancelledShares ?? 0;
+    const cancelledBefore = most(known, "cancelledShares");
     if (o.cancelledShares > cancelledBefore) {
       out.push({
         id: `${keyOf(o)}:cancelled:${o.cancelledShares}`,
         event: { ...base, kind: "cancelled", shares: o.cancelledShares - cancelledBefore, message: `${o.cancelledShares - cancelledBefore} shares of order ${o.orderNo} (${what}) cancelled.` },
       });
     }
-    if ("error" in o && o.error && !(p && "error" in p && p.error === o.error)) {
+    if (o.error && !known.some((p) => p.error === o.error)) {
       out.push({ id: `${keyOf(o)}:error:${o.error}`, event: { ...base, kind: "error", error: o.error, message: `Order ${o.orderNo} (${what}): ${o.error}` } });
     }
   }
@@ -61,18 +78,14 @@ export function diffOrders(before: OrderRow[], after: OrderRow[]): { id: string;
  * while its date is the newest; earlier days' orders go once E.SUN stops listing them.
  */
 export function mergeOrders(before: OrderRow[], after: OrderRow[]): OrderRow[] {
-  const prev = new Map(before.map((o) => [keyOf(o), o]));
-  const seen = new Set(after.map(keyOf));
+  const seen = new Set(after.flatMap((o) => earlier(before, o)));
   const newest = [...before, ...after].reduce((day, o) => (o.date > day ? o.date : day), "");
-  const rows = before.filter((o) => !seen.has(keyOf(o)) && o.date === newest);
+  const rows = before.filter((o) => !seen.has(o) && o.date === newest);
   for (const o of after) {
-    const p = prev.get(keyOf(o));
-    if (!p) {
-      rows.push(o);
-      continue;
-    }
-    const merged: OrderRow = { ...o, filledShares: Math.max(o.filledShares, p.filledShares), cancelledShares: Math.max(o.cancelledShares, p.cancelledShares) };
-    if (!merged.error && p.error) merged.error = p.error;
+    const same = [o, ...earlier(before, o)];
+    const merged: OrderRow = { ...o, filledShares: most(same, "filledShares"), cancelledShares: most(same, "cancelledShares") };
+    const error = same.find((p) => p.error)?.error;
+    if (error) merged.error = error;
     rows.push(merged);
   }
   return rows;

@@ -41,7 +41,7 @@ What the real runs taught us, beyond E.SUN's docs:
 - **No replay protection:** the same signed bytes sent twice made two orders. This is why writes must never be retried.
 - **The simulation fills orders,** although E.SUN's docs say it never does. In trading hours 23 of 29 orders filled whole at once, at their own price; the other 6 stood, with no pattern we can see. An order without a limit price fills at 0.0.
 - **Prices are never checked,** in or outside trading hours: any price, on or off the ladder or the day's band, was accepted. So the simulation can't show whether our own price checks match production's.
-- **Pre-orders** can't be repriced or partly cancelled (`AG00006`). The next day they have an order number as well, keep their pre-order number, and fill like the others.
+- **Pre-orders** can't be repriced or partly cancelled (`AG00006`). The next day they have an order number as well, keep their pre-order number, and fill like the others. Both numbers find an order here.
 - **A fill message counts shares** where the order row counts lots, and can come before the order's own message. Our client only takes the order number from it and reads the orders again, so neither matters to it.
 - **After the close,** at 14:58, a regular order becomes a pre-order; odd lots and after-hours sessions are refused with a 6-digit code and a Chinese message. At 15:29 every session takes pre-orders.
 - **Clock:** a timestamp 5 seconds off is accepted and one 20 seconds off refused (HTTP 401 `AWA0005`), either way. At 10 seconds the runs disagree.

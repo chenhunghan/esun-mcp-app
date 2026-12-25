@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Account } from "../src/account.js";
 import { saveCredentials, type Credentials } from "../src/credentials.js";
+import { Sealer } from "../src/crypto.js";
+import { encryptionKey, vaultOf } from "../src/env.js";
 import { FakeEsun } from "../src/esun/fake.js";
 import { toOrderObject } from "../src/esun/rules.js";
 import type { OrderResult } from "../src/esun/types.js";
 import { readEvents, recordOrderChanges } from "../src/events.js";
+import { orders as format } from "../src/format.js";
 import { testEnv } from "./support/env.js";
 
 /** An account whose today's orders are this one order, with this many shares filled. */
@@ -84,5 +87,63 @@ describe("order events", () => {
 
     const fills = (await readEvents(env, 0, 100)).filter((e) => e.data.kind === "filled");
     expect(fills.map((e) => e.data.shares)).toEqual([2000, 1000]);
+  });
+});
+
+describe("an order placed in the evening, which gets another number the next day", () => {
+  const FRIDAY = "20261218";
+  afterEach(() => void vi.useRealTimers());
+
+  async function days(date: string) {
+    const o = { ...(await anOrder()), ordDate: FRIDAY, ordTime: "200000" };
+    const evening = { ...o, ordNo: "", preOrdNo: "P0000123", ordStatus: "1", workDate: "20261221" };
+    const nextDay = (filled = 0) => ({ ...evening, ordNo: "A0001", ordStatus: "2", ordDate: date, matQtyShare: filled, matQty: filled / 1000 });
+    return { o, evening, nextDay };
+  }
+  const said = async (env: ReturnType<typeof testEnv>) => (await readEvents(env, 0, 100)).map((e) => `${e.data.kind} ${e.data.orderNo} ${e.data.shares ?? ""}`.trim());
+
+  const dates = [["keeps its date", FRIDAY], ["gets the new day's date", "20261221"]] as const;
+
+  it.each(dates)("is announced once when it %s, and its fills say both numbers", async (_, date) => {
+    const env = testEnv();
+    const { evening, nextDay } = await days(date);
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 18, 12), toFake: ["Date"] });
+    await recordOrderChanges(env, listing([evening]));
+    // Nobody looked over the weekend
+    vi.setSystemTime(Date.UTC(2026, 11, 21, 2));
+    await recordOrderChanges(env, listing([nextDay()]));
+    await recordOrderChanges(env, listing([nextDay(1000)]));
+    await recordOrderChanges(env, listing([nextDay(1000)]));
+    expect(await said(env)).toEqual(["accepted P0000123", "filled A0001 1000"]);
+    expect((await readEvents(env, 0, 100)).at(-1)!.data.preOrderNo).toBe("P0000123");
+  });
+
+  it.each(dates)("isn't announced or counted again from the copy an earlier version kept, when it %s", async (_, date) => {
+    const env = testEnv();
+    const { evening, nextDay } = await days(date);
+    // It took them for two orders, and knew only one number of each
+    const rows = [...(date === FRIDAY ? format([evening]) : []), ...format([nextDay(1000)])].map(({ preOrderNo: _new, ...r }) => r);
+    const vault = vaultOf(env);
+    await vault.commitOrderChanges(0, [], await new Sealer(() => encryptionKey(env)).seal("cache:order-snapshot", { rows }), 86_400_000, 0);
+    await recordOrderChanges(env, listing([nextDay(1000)]));
+    expect(await said(env)).toEqual([]);
+    await recordOrderChanges(env, listing([nextDay(2000)]));
+    await recordOrderChanges(env, listing([nextDay(2000)]));
+    expect(await said(env)).toEqual(["filled A0001 1000"]);
+  });
+
+  it("isn't taken for an order that had one of its numbers", async () => {
+    const env = testEnv();
+    const { o, evening, nextDay } = await days(FRIDAY);
+    // Friday's own A0001, and a pre-order that was cancelled before its number was given out again
+    const daytime = { ...o, ordNo: "A0001", ordTime: "093000", stockNo: "0050" };
+    const cancelled = { ...evening, ordTime: "180000", celQtyShare: 2000, celQty: 2 };
+    await recordOrderChanges(env, listing([daytime]));
+    await recordOrderChanges(env, listing([nextDay()]));
+    expect(await said(env)).toEqual(["accepted A0001", "accepted A0001"]);
+    const other = testEnv();
+    await recordOrderChanges(other, listing([cancelled]));
+    await recordOrderChanges(other, listing([{ ...nextDay(), ordDate: "20261222" }]));
+    expect((await said(other)).filter((e) => e.startsWith("accepted"))).toEqual(["accepted P0000123", "accepted A0001"]);
   });
 });

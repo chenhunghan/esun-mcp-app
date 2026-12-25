@@ -104,7 +104,8 @@ async function findOrder(account: Account, orderNo: string): Promise<OrderResult
   const { data, stale } = await account.orders(true);
   // An older copy may miss a fill or a new price, and the person would confirm what it says
   if (stale) throw new EsunError(`Today's orders can be read only so often, so order ${orderNo} can't be checked right now, and this wasn't sent. Try again in a minute.`);
-  const o = data.find((r) => orderNumber(r) === orderNo);
+  // A pre-order gets an order number when it trades; the person may only know the first one
+  const o = data.find((r) => orderNumber(r) === orderNo) ?? data.find((r) => r.preOrdNo === orderNo);
   if (!o) throw new EsunError(`No order ${orderNo} today.`);
   return o;
 }

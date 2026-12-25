@@ -233,6 +233,20 @@ describe("an order ticket", () => {
 });
 
 describe("an order to change or cancel", () => {
+  it("is found by the number it was placed with in the evening, and by the one it has since", async () => {
+    const { env, client, account } = await setup();
+    for (let i = 0; i < 2; i++) await execute(env, account, (await preparePlace(env, ORIGIN, account, { ...BUY, price: 25 - i })).id);
+    const [o, another] = client.placed;
+    Object.assign(o!, { preOrdNo: "P0000123", ordNo: "A0001" });
+    for (const number of ["P0000123", "A0001"]) {
+      expect((await prepareCancel(env, ORIGIN, account, number, "all")).ticket).toMatchObject({ ref: { ordNo: "A0001" } });
+      expect((await prepareChangePrice(env, ORIGIN, account, number, 24.9)).ticket).toMatchObject({ ref: { ordNo: "A0001" } });
+    }
+    // A number that an order has today comes first
+    another!.ordNo = "P0000123";
+    expect((await prepareCancel(env, ORIGIN, account, "P0000123", "all")).description).toContain("at 24");
+  });
+
   it("isn't taken from an older copy when E.SUN's read limit is reached", async () => {
     const { env, client, account } = await setup();
     const placed = await execute(env, account, (await preparePlace(env, ORIGIN, account, BUY)).id);

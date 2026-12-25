@@ -452,7 +452,9 @@ export class Vault {
 
   /** The sealed copy of today's orders that changes were last found against, and its version. */
   async orderSnapshot(): Promise<{ sealed: string | null; version: number }> {
-    return { sealed: await this.cacheGet(ORDER_SNAPSHOT), version: (await this.storage.get<number>("order-snapshot-version")) ?? 0 };
+    // Also past its time: a pre-order may wait over a long holiday
+    const kept = await this.storage.get<{ sealed: string }>(`cache:${ORDER_SNAPSHOT}`);
+    return { sealed: kept?.sealed ?? null, version: (await this.storage.get<number>("order-snapshot-version")) ?? 0 };
   }
 
   /**

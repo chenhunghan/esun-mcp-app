@@ -16,7 +16,6 @@ function part(text: string, heading: string): string {
   if (!found) throw new Error(`No part "${heading}"`);
   return found;
 }
-const names = (text: string) => [...new Set(text.match(/\besun_\w+/g))].sort();
 
 async function tools() {
   const testing = testEnv();
@@ -49,13 +48,13 @@ it("follows the address it's asked at, and answers at no odd one", async () => {
   for (const at of ["/muse.md", "/?for=muse"]) expect((await visit(`https://a\`b.example${at}`)).status).toBe(404);
 });
 
-it("lets Muse use what only reads, and has it ask before anything else", async () => {
+it("leaves the list of tools to the server, and has Muse ask before anything that doesn't only read", async () => {
   const [text, all] = [await guide(), await tools()];
-  const reads = (only: boolean) => all.filter((t) => (t.annotations?.readOnlyHint === true) === only).map((t) => t.name).sort();
-  expect(names(part(text, "Allow the tools that only read"))).toEqual(reads(true));
-  expect(names(part(text, "Ask the user each time"))).toEqual(reads(false));
-  expect(names(text)).toEqual(all.map((t) => t.name).sort());
-  expect(names(part(text, "Check"))).toEqual(["esun_holdings"]);
+  // The server gives the list of tools: one in the guide misses what an update adds, and so does an allow-list
+  expect(all.filter(({ name }) => text.includes(name))).toEqual([]);
+  expect(text).not.toMatch(/allow-?list|\ballow\s+(?:these|it|them|all|the)\b|allowed for good/i);
+  const ask = part(text, "Ask the user each time");
+  for (const said of ["to buy or sell", "change the price", "cancel", "also in a routine", "any tool that isn't marked as only reading"]) expect(ask).toContain(said);
 });
 
 it("tells every assistant to be proactive about information, in routines too, and never about orders", async () => {
@@ -69,7 +68,6 @@ it("tells every assistant to be proactive about information, in routines too, an
     expect(text).toMatch(/Not orders, price changes or cancels: /);
   }
   expect(said.match(/Be proactive[^\n]*?ask each time\./)![0].split(" ").length).toBeLessThanOrEqual(60);
-  expect(part(await guide(), "Ask the user each time")).toContain("Never allow these without asking, also not in a routine:");
   expect(part(await guide(), "Check")).toContain("routine");
 });
 

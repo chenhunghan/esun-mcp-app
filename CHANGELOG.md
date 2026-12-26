@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.4.1...esun-mcp-app-v0.4.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **muse:** leave the list of tools to the server ([#23](https://github.com/chenhunghan/esun-mcp-app/issues/23)) ([163b7c0](https://github.com/chenhunghan/esun-mcp-app/commit/163b7c0575bb8c5528f118d8d786fcba0623b4c9))
+
 ## [0.4.1](https://github.com/chenhunghan/esun-mcp-app/compare/esun-mcp-app-v0.4.0...esun-mcp-app-v0.4.1) (2026-12-25)
 
 
